@@ -2,6 +2,11 @@
 
 Lo más reciente arriba.
 
+- 2026-12-03: release 0.5.0. Ya se había empaquetado e instalado un 0.4.0
+  (sin explorador ni confirmación al cerrar) y la release con esas dos
+  funciones salió por error con la misma versión; el MSI no actualiza sobre
+  una versión igual, así que pasa a 0.5.0.
+
 - 2026-12-03: confirmación al cerrar. Cerrar una pestaña, un panel o quitar
   un proyecto con terminales en ejecución abre un diálogo (`close_dialog.rs`)
   que lista las terminales afectadas y el agente detectado en cada una con su
