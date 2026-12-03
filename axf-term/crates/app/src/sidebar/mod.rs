@@ -1,0 +1,229 @@
+//! Barra lateral: proyectos y sus terminales, con resumen de agentes, filtro
+//! por tipo (Todo/Agentes/Shells) y navegación por teclado. La búsqueda de
+//! terminales vive en la paleta de comandos.
+//!
+//! - `rows`: modelo puro de filas.
+//! - `agent_card`: fila rica de una terminal con agente.
+//! - `render`: cabecera, filas y pie.
+
+mod agent_card;
+mod render;
+pub(crate) mod rows;
+
+use std::time::Duration;
+
+use axf_agents::AgentState;
+use axf_ui::gpui::{
+    AnyElement, Context, Entity, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window,
+    div,
+};
+use axf_ui::theme;
+
+use crate::actions::{SIDEBAR_CONTEXT, sidebar as nav};
+use crate::model::AppModel;
+use crate::tab_info;
+use rows::{RowKey, SidebarFilter, SidebarRow, TabEntry, build_rows};
+
+/// Cada cuánto se repinta el tiempo en curso de los agentes.
+const ELAPSED_TICK: Duration = Duration::from_secs(1);
+
+/// Eventos hacia la ventana.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SidebarEvent {
+    /// La sidebar suelta el foco (Esc): volver a la terminal.
+    Dismiss,
+}
+
+/// Vista de la sidebar.
+pub(crate) struct SidebarView {
+    model: Entity<AppModel>,
+    filter: SidebarFilter,
+    focus: FocusHandle,
+    /// Fila seleccionada con el teclado.
+    cursor: Option<RowKey>,
+    scroll: ScrollHandle,
+}
+
+impl std::fmt::Debug for SidebarView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SidebarView")
+            .field("filter", &self.filter)
+            .finish_non_exhaustive()
+    }
+}
+
+impl axf_ui::gpui::EventEmitter<SidebarEvent> for SidebarView {}
+
+impl Focusable for SidebarView {
+    fn focus_handle(&self, _: &axf_ui::gpui::App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl SidebarView {
+    pub(crate) fn new(model: Entity<AppModel>, cx: &mut Context<'_, Self>) -> Self {
+        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        // El tiempo en curso de los agentes avanza aunque el modelo no cambie.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(ELAPSED_TICK).await;
+                let alive = this.update(cx, |this, cx| {
+                    if this.has_running_agents(cx) {
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        Self {
+            model,
+            filter: SidebarFilter::All,
+            focus: cx.focus_handle(),
+            cursor: None,
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    /// Cambia el filtro por tipo.
+    pub(crate) fn set_filter(&mut self, filter: SidebarFilter, cx: &mut Context<'_, Self>) {
+        self.filter = filter;
+        cx.notify();
+    }
+
+    /// Enfoca la lista para navegar con flechas.
+    pub(crate) fn focus_list(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.cursor.is_none() {
+            let focused = self.model.read(cx).workspace.focused().tab;
+            self.cursor = focused
+                .map(RowKey::Tab)
+                .or_else(|| self.rows(cx).first().map(SidebarRow::key));
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn has_running_agents(&self, cx: &Context<'_, Self>) -> bool {
+        let model = self.model.read(cx);
+        model.workspace.tabs().any(|(tab, _)| {
+            matches!(
+                model.agents.state(tab),
+                Some(AgentState::Working | AgentState::NeedsAttention)
+            )
+        })
+    }
+
+    fn rows(&self, cx: &Context<'_, Self>) -> Vec<SidebarRow> {
+        let model = self.model.read(cx);
+        build_rows(
+            &model.workspace,
+            |tab, data| tab_info::entry(model, tab, data, cx),
+            self.filter,
+        )
+    }
+
+    /// Todas las pestañas, sin filtro (para el resumen de agentes).
+    fn all_entries(&self, cx: &Context<'_, Self>) -> Vec<TabEntry> {
+        let model = self.model.read(cx);
+        model
+            .workspace
+            .tabs()
+            .map(|(tab, data)| tab_info::entry(model, tab, data, cx))
+            .collect()
+    }
+
+    fn move_cursor(&mut self, delta: isize, cx: &mut Context<'_, Self>) {
+        let rows = self.rows(cx);
+        if rows.is_empty() {
+            return;
+        }
+        let current = self
+            .cursor
+            .and_then(|key| rows.iter().position(|row| row.key() == key));
+        let next = match current {
+            Some(index) => (index as isize + delta).clamp(0, rows.len() as isize - 1) as usize,
+            None => 0,
+        };
+        self.cursor = Some(rows[next].key());
+        cx.notify();
+    }
+
+    fn activate_cursor(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        match self.cursor {
+            Some(RowKey::Tab(tab)) => {
+                self.model
+                    .update(cx, |model, cx| model.activate_tab(tab, window, cx));
+            }
+            Some(RowKey::Project(project)) => {
+                self.model
+                    .update(cx, |model, cx| model.toggle_project(project, cx));
+            }
+            None => {}
+        }
+    }
+
+    fn set_cursor_expanded(&mut self, expanded: bool, cx: &mut Context<'_, Self>) {
+        let Some(RowKey::Project(project)) = self.cursor else {
+            return;
+        };
+        let is_expanded = self.model.read(cx).workspace.is_expanded(project);
+        if is_expanded != expanded {
+            self.model
+                .update(cx, |model, cx| model.toggle_project(project, cx));
+        }
+    }
+}
+
+impl Render for SidebarView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let metrics = theme::metrics(cx);
+        let ui = theme::tokens(cx);
+        let rows = self.rows(cx);
+        let list_focused = self.focus.is_focused(window);
+        let empty = rows.is_empty();
+        let list: Vec<AnyElement> = rows
+            .iter()
+            .map(|row| self.render_row(row, list_focused, cx))
+            .collect();
+        let empty_state = empty.then(|| self.render_empty(cx));
+        div()
+            .id("sidebar")
+            .key_context(SIDEBAR_CONTEXT)
+            .track_focus(&self.focus)
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(ui.chrome)
+            .on_action(cx.listener(|this, _: &nav::Next, _, cx| this.move_cursor(1, cx)))
+            .on_action(cx.listener(|this, _: &nav::Previous, _, cx| this.move_cursor(-1, cx)))
+            .on_action(
+                cx.listener(|this, _: &nav::Activate, window, cx| this.activate_cursor(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &nav::Collapse, _, cx| this.set_cursor_expanded(false, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &nav::Expand, _, cx| this.set_cursor_expanded(true, cx)),
+            )
+            .on_action(cx.listener(|_, _: &nav::Escape, _, cx| cx.emit(SidebarEvent::Dismiss)))
+            .child(self.render_header(cx))
+            .child(
+                div()
+                    .id("sidebar-list")
+                    .flex()
+                    .flex_col()
+                    .gap(metrics.hairline())
+                    .flex_1()
+                    .min_h_0()
+                    .px(metrics.spacing_xs())
+                    .pb(metrics.spacing_sm())
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .children(list)
+                    .children(empty_state),
+            )
+    }
+}

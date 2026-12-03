@@ -1,0 +1,85 @@
+//! Sección Terminal: fuente, tamaño, interlineado, historial y cursor.
+
+use axf_ui::components::{SelectField, SwitchField};
+use axf_ui::gpui::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div};
+
+use super::SettingsView;
+use super::controls::{hint, row, section_title, slider};
+
+impl SettingsView {
+    pub(super) fn render_terminal(&mut self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let config = self.draft.config().clone();
+        let default_profile = config
+            .default_profile()
+            .map_or_else(String::new, |profile| profile.name.clone());
+        let view = cx.entity().downgrade();
+        let blink = SwitchField::new("settings-cursor-blink")
+            .checked(config.terminal.cursor_blink)
+            .label("Parpadeo del cursor")
+            .on_click(move |checked, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.draft.set_cursor_blink(*checked);
+                    this.preview(cx);
+                    cx.notify();
+                })
+                .ok();
+            });
+        div()
+            .flex()
+            .flex_col()
+            .child(section_title(
+                "Terminal",
+                "Tipografía y comportamiento de todas las terminales.",
+                cx,
+            ))
+            .child(row(
+                "Fuente",
+                Some("Monoespaciada; los glifos que falten salen de la cadena de respaldo."),
+                SelectField::new(&self.term_font)
+                    .full_width()
+                    .accessibility_label("Fuente de la terminal"),
+                cx,
+            ))
+            .child(row(
+                "Tamaño",
+                None,
+                slider(
+                    &self.sliders.term_size,
+                    "Tamaño de la fuente de la terminal",
+                    format!("{} px", config.terminal.font_size),
+                    cx,
+                ),
+                cx,
+            ))
+            .child(row(
+                "Interlineado",
+                None,
+                slider(
+                    &self.sliders.line_height,
+                    "Interlineado",
+                    format!("{:.2}×", config.terminal.line_height),
+                    cx,
+                ),
+                cx,
+            ))
+            .child(row(
+                "Historial",
+                Some("Líneas por terminal. Solo afecta a terminales nuevas."),
+                slider(
+                    &self.sliders.scrollback,
+                    "Líneas de historial",
+                    format!("{}", config.terminal.scrollback_lines),
+                    cx,
+                ),
+                cx,
+            ))
+            .child(row("Cursor", None, blink, cx))
+            .child(hint(
+                format!(
+                    "Perfil predeterminado: {default_profile}. Se cambia en la sección Perfiles."
+                ),
+                cx,
+            ))
+            .into_any_element()
+    }
+}

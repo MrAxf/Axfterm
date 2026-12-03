@@ -1,0 +1,362 @@
+//! Filas de la sidebar: modelo puro derivado del workspace y del estado de
+//! agentes. La vista solo pinta lo que sale de aquí.
+
+use std::time::{Duration, SystemTime};
+
+use axf_agents::{AgentState, AttentionKind};
+use axf_workspace::{ProjectId, Tab, TabId, Workspace};
+
+/// Filtro por tipo de terminal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SidebarFilter {
+    /// Todas las terminales.
+    #[default]
+    All,
+    /// Solo pestañas con algún agente.
+    Agents,
+    /// Solo pestañas sin agentes.
+    Shells,
+}
+
+/// Agente dominante de una pestaña, ya resuelto para pintar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AgentBadge {
+    /// Nombre visible («Claude Code»).
+    pub(crate) label: String,
+    /// Id de icono (`brand/claude`).
+    pub(crate) icon: String,
+    /// Estado dominante.
+    pub(crate) state: AgentState,
+    /// Mensaje del agente (motivo de la atención, progreso…).
+    pub(crate) message: Option<String>,
+    /// Número de agentes en la pestaña.
+    pub(crate) count: usize,
+    /// Motivo de la atención, si la pide.
+    pub(crate) attention: Option<AttentionKind>,
+    /// Progreso 0–100 reportado.
+    pub(crate) progress: Option<u8>,
+    /// Inicio de la sesión dominante.
+    pub(crate) started_at: SystemTime,
+}
+
+impl AgentBadge {
+    /// Tiempo a mostrar: solo mientras trabaja o espera (después confunde).
+    pub(crate) fn elapsed(&self, now: SystemTime) -> Option<String> {
+        matches!(self.state, AgentState::Working | AgentState::NeedsAttention)
+            .then(|| now.duration_since(self.started_at).ok())
+            .flatten()
+            .map(format_elapsed)
+    }
+}
+
+/// `45 s`, `4:12`, `1:02:03`.
+pub(crate) fn format_elapsed(elapsed: Duration) -> String {
+    let total = elapsed.as_secs();
+    let (hours, minutes, seconds) = (total / 3600, (total / 60) % 60, total % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else if minutes > 0 {
+        format!("{minutes}:{seconds:02}")
+    } else {
+        format!("{seconds} s")
+    }
+}
+
+/// Recuento de pestañas por estado de agente, en orden de urgencia, con la
+/// primera pestaña de cada estado (destino del clic).
+pub(crate) fn summarize(entries: &[TabEntry]) -> Vec<(AgentState, usize, TabId)> {
+    let mut summary: Vec<(AgentState, usize, TabId)> = Vec::new();
+    for entry in entries {
+        let Some(agent) = &entry.agent else {
+            continue;
+        };
+        match summary.iter_mut().find(|(state, ..)| *state == agent.state) {
+            Some((_, count, _)) => *count += 1,
+            None => summary.push((agent.state, 1, entry.tab)),
+        }
+    }
+    summary.retain(|(state, ..)| !matches!(state, AgentState::Stopped | AgentState::Idle));
+    summary.sort_by_key(|(state, ..)| std::cmp::Reverse(state.priority()));
+    summary
+}
+
+/// Datos de una pestaña para la sidebar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TabEntry {
+    /// Pestaña.
+    pub(crate) tab: TabId,
+    /// Título visible.
+    pub(crate) title: String,
+    /// Id de icono del perfil.
+    pub(crate) icon: String,
+    /// Agente dominante, si hay alguno.
+    pub(crate) agent: Option<AgentBadge>,
+    /// `true` si el proceso de la terminal terminó.
+    pub(crate) exited: bool,
+    /// Directorio actual relativo a la raíz del proyecto, si difiere.
+    pub(crate) cwd: Option<String>,
+}
+
+/// Una fila de la sidebar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SidebarRow {
+    /// Cabecera de proyecto.
+    Project {
+        /// Proyecto.
+        id: ProjectId,
+        /// Nombre visible.
+        name: String,
+        /// Distro WSL u otro detalle del host.
+        host: Option<String>,
+        /// Desplegado.
+        expanded: bool,
+        /// Pestañas visibles bajo el proyecto con el filtro actual.
+        count: usize,
+        /// Estado de agente más urgente entre sus pestañas.
+        urgent: Option<AgentState>,
+    },
+    /// Terminal bajo un proyecto.
+    Tab {
+        /// Proyecto al que pertenece.
+        project: ProjectId,
+        /// Datos de la pestaña.
+        entry: TabEntry,
+        /// Es la pestaña enfocada.
+        active: bool,
+    },
+}
+
+impl SidebarRow {
+    /// Clave estable para ids de elementos y selección por teclado.
+    pub(crate) fn key(&self) -> RowKey {
+        match self {
+            Self::Project { id, .. } => RowKey::Project(*id),
+            Self::Tab { entry, .. } => RowKey::Tab(entry.tab),
+        }
+    }
+}
+
+/// Identidad de una fila.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum RowKey {
+    /// Cabecera de proyecto.
+    Project(ProjectId),
+    /// Terminal.
+    Tab(TabId),
+}
+
+/// Construye las filas visibles.
+///
+/// - El orden de proyectos es el del workspace; dentro de cada proyecto, el de
+///   apertura de las pestañas, salvo en el filtro Agentes, donde manda la
+///   urgencia.
+/// - Un proyecto sin pestañas visibles solo aparece en el filtro Todo (para
+///   poder abrir terminales en él).
+pub(crate) fn build_rows(
+    workspace: &Workspace,
+    entry: impl Fn(TabId, &Tab) -> TabEntry,
+    filter: SidebarFilter,
+) -> Vec<SidebarRow> {
+    let focused = workspace.focused().tab;
+    let mut rows = Vec::new();
+    for project in workspace.projects() {
+        let mut entries: Vec<TabEntry> = workspace
+            .tabs_of_project(project.id)
+            .into_iter()
+            .filter_map(|tab_id| workspace.tab(tab_id).map(|tab| entry(tab_id, tab)))
+            .filter(|entry| match filter {
+                SidebarFilter::All => true,
+                SidebarFilter::Agents => entry.agent.is_some(),
+                SidebarFilter::Shells => entry.agent.is_none(),
+            })
+            .collect();
+        if filter == SidebarFilter::Agents {
+            entries.sort_by_key(|entry| {
+                std::cmp::Reverse(
+                    entry
+                        .agent
+                        .as_ref()
+                        .map_or(0, |agent| agent.state.priority()),
+                )
+            });
+        }
+        let show_empty = filter == SidebarFilter::All;
+        if entries.is_empty() && !show_empty {
+            continue;
+        }
+        let urgent = entries
+            .iter()
+            .filter_map(|entry| entry.agent.as_ref().map(|agent| agent.state))
+            .max_by_key(|state| state.priority());
+        let expanded = filter == SidebarFilter::Agents || workspace.is_expanded(project.id);
+        rows.push(SidebarRow::Project {
+            id: project.id,
+            name: project.name.clone(),
+            host: project.host.wsl_distro().map(str::to_owned),
+            expanded,
+            count: entries.len(),
+            urgent,
+        });
+        if expanded {
+            rows.extend(entries.into_iter().map(|entry| SidebarRow::Tab {
+                project: project.id,
+                active: focused == Some(entry.tab),
+                entry,
+            }));
+        }
+    }
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axf_config::ProfileId;
+    use axf_workspace::ProjectHost;
+
+    struct Fixture {
+        workspace: Workspace,
+        api: ProjectId,
+        web: ProjectId,
+        shell: TabId,
+        claude: TabId,
+        codex: TabId,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = std::env::temp_dir();
+        let mut workspace = Workspace::empty();
+        let api_root = dir.join("axf-rows-api");
+        let web_root = dir.join("axf-rows-web");
+        std::fs::create_dir_all(&api_root).expect("dir");
+        std::fs::create_dir_all(&web_root).expect("dir");
+        let api = workspace
+            .add_project(&api_root, ProjectHost::Local, None)
+            .expect("api");
+        let web = workspace
+            .add_project(&web_root, ProjectHost::Local, None)
+            .expect("web");
+        let pwsh = ProfileId::new("pwsh");
+        let shell = workspace
+            .open_tab(api, pwsh.clone(), "pwsh", None)
+            .expect("tab")
+            .tab;
+        let claude = workspace
+            .open_tab(api, pwsh.clone(), "claude", None)
+            .expect("tab")
+            .tab;
+        let codex = workspace
+            .open_tab(web, pwsh, "codex", None)
+            .expect("tab")
+            .tab;
+        Fixture {
+            workspace,
+            api,
+            web,
+            shell,
+            claude,
+            codex,
+        }
+    }
+
+    fn entry_for(fx: &Fixture) -> impl Fn(TabId, &Tab) -> TabEntry + '_ {
+        move |tab, data| {
+            let state = if tab == fx.claude {
+                Some(AgentState::NeedsAttention)
+            } else if tab == fx.codex {
+                Some(AgentState::Working)
+            } else {
+                None
+            };
+            TabEntry {
+                tab,
+                title: data.title.clone(),
+                icon: "ui/terminal-2".into(),
+                agent: state.map(|state| AgentBadge {
+                    label: data.title.clone(),
+                    icon: String::new(),
+                    state,
+                    message: None,
+                    count: 1,
+                    attention: None,
+                    progress: None,
+                    started_at: SystemTime::UNIX_EPOCH,
+                }),
+                exited: false,
+                cwd: None,
+            }
+        }
+    }
+
+    fn tabs(rows: &[SidebarRow]) -> Vec<TabId> {
+        rows.iter()
+            .filter_map(|row| match row {
+                SidebarRow::Tab { entry, .. } => Some(entry.tab),
+                SidebarRow::Project { .. } => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn all_filter_lists_every_tab_grouped() {
+        let fx = fixture();
+        let rows = build_rows(&fx.workspace, entry_for(&fx), SidebarFilter::All);
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[0].key(), RowKey::Project(fx.api));
+        assert_eq!(tabs(&rows), vec![fx.shell, fx.claude, fx.codex]);
+        match &rows[0] {
+            SidebarRow::Project { urgent, count, .. } => {
+                assert_eq!(*urgent, Some(AgentState::NeedsAttention));
+                assert_eq!(*count, 2);
+            }
+            SidebarRow::Tab { .. } => panic!("cabecera esperada"),
+        }
+    }
+
+    #[test]
+    fn agents_and_shells_filters() {
+        let fx = fixture();
+        let agents = build_rows(&fx.workspace, entry_for(&fx), SidebarFilter::Agents);
+        assert_eq!(tabs(&agents), vec![fx.claude, fx.codex]);
+        let shells = build_rows(&fx.workspace, entry_for(&fx), SidebarFilter::Shells);
+        assert_eq!(tabs(&shells), vec![fx.shell]);
+        assert!(
+            !shells
+                .iter()
+                .any(|row| row.key() == RowKey::Project(fx.web))
+        );
+    }
+
+    #[test]
+    fn collapsed_project_hides_tabs_but_keeps_urgency() {
+        let mut fx = fixture();
+        fx.workspace.set_expanded(fx.api, false).expect("proyecto");
+        let rows = build_rows(&fx.workspace, entry_for(&fx), SidebarFilter::All);
+        assert_eq!(tabs(&rows), vec![fx.codex]);
+    }
+
+    #[test]
+    fn elapsed_is_compact() {
+        assert_eq!(format_elapsed(Duration::from_secs(45)), "45 s");
+        assert_eq!(format_elapsed(Duration::from_secs(252)), "4:12");
+        assert_eq!(format_elapsed(Duration::from_secs(3723)), "1:02:03");
+    }
+
+    #[test]
+    fn summary_counts_by_state_in_urgency_order() {
+        let fx = fixture();
+        let entry = entry_for(&fx);
+        let entries: Vec<TabEntry> = [fx.shell, fx.claude, fx.codex]
+            .into_iter()
+            .map(|tab| entry(tab, fx.workspace.tab(tab).expect("tab")))
+            .collect();
+        let summary = summarize(&entries);
+        assert_eq!(
+            summary,
+            vec![
+                (AgentState::NeedsAttention, 1, fx.claude),
+                (AgentState::Working, 1, fx.codex)
+            ]
+        );
+    }
+}

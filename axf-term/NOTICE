@@ -1,0 +1,27 @@
+Axfterm
+Copyright (c) 2026 Juan Andrés
+
+Axfterm se distribuye bajo licencia dual MIT OR Apache-2.0 (ver LICENSE-MIT y
+LICENSE-APACHE). Este aviso recoge el software y los assets de terceros
+incorporados.
+
+Crates de Rust
+--------------
+
+- GPUI / gpui-pre y gpui-kit (Apache-2.0) — interfaz.
+- alacritty_terminal (Apache-2.0) — motor VT y estado de pantalla.
+- portable-pty (MIT) — PTY multiplataforma (ConPTY en Windows).
+- sysinfo (MIT) — árbol de procesos para detectar agentes.
+- async-channel, thiserror, anyhow, serde, serde_json, toml, toml_edit,
+  notify, tracing, tracing-subscriber, windows-sys (MIT OR Apache-2.0).
+
+Las versiones exactas se fijan en `Cargo.lock`.
+
+Assets
+------
+
+- Tabler Icons (MIT) — https://github.com/tabler/tabler-icons
+  Vendorizados en `crates/ui/assets/icons/tabler/` (ver su README).
+- simple-icons (CC0 1.0) — https://github.com/simple-icons/simple-icons
+  Vendorizados en `crates/ui/assets/icons/simple/` (ver su README). Las marcas
+  pertenecen a sus propietarios y se usan solo para identificar el programa.

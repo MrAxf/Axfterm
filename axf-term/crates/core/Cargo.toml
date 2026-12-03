@@ -1,0 +1,25 @@
+[package]
+name = "axf_core"
+description = "Núcleo de terminal sin GPUI: PTY, motor VT, OSC y snapshots"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+# Arnés headless para tests y benchmarks (`EngineBench`).
+testing = []
+
+[dependencies]
+alacritty_terminal.workspace = true
+async-channel.workspace = true
+portable-pty.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+axf_core = { path = ".", features = ["testing"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,213 @@
+//! Pestañas: abrir, duplicar, cerrar, mover y actualizar título, perfil y
+//! directorio.
+
+use axf_config::ProfileId;
+
+use crate::tab::Tab;
+use crate::{PaneId, ProjectId, TabId, TerminalId, WorkspaceError};
+
+use super::{Focus, Workspace};
+
+/// Resultado de crear una pestaña: la app arranca el PTY de `terminal`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NewTab {
+    /// Pestaña creada.
+    pub tab: TabId,
+    /// Terminal asociada (nueva, sin PTY todavía).
+    pub terminal: TerminalId,
+    /// Panel que la contiene.
+    pub pane: PaneId,
+}
+
+impl Workspace {
+    /// Abre una pestaña del proyecto al final de `pane` (o del panel
+    /// enfocado) y le da el foco. `title` es el título inicial, normalmente el
+    /// nombre del perfil. Despliega el proyecto en la sidebar.
+    pub fn open_tab(
+        &mut self,
+        project: ProjectId,
+        profile: ProfileId,
+        title: impl Into<String>,
+        pane: Option<PaneId>,
+    ) -> Result<NewTab, WorkspaceError> {
+        if self.project(project).is_none() {
+            return Err(WorkspaceError::UnknownProject(project));
+        }
+        let pane = pane.unwrap_or(self.focus.pane);
+        if !self.panes.contains_key(&pane) {
+            return Err(WorkspaceError::UnknownPane(pane));
+        }
+        let tab = self.ids.take_tab();
+        let terminal = self.ids.take_terminal();
+        self.tabs
+            .insert(tab, Tab::new(project, terminal, profile, title));
+        self.place_tab(tab, pane, usize::MAX)?;
+        self.collapsed.remove(&project);
+        Ok(NewTab {
+            tab,
+            terminal,
+            pane,
+        })
+    }
+
+    /// Duplica una pestaña junto a la original con el mismo proyecto, perfil,
+    /// títulos y directorio, pero con una terminal nueva.
+    pub fn duplicate_tab(&mut self, tab: TabId) -> Result<NewTab, WorkspaceError> {
+        let pane = self
+            .pane_of_tab(tab)
+            .ok_or(WorkspaceError::UnknownTab(tab))?;
+        let mut copy = self
+            .tabs
+            .get(&tab)
+            .ok_or(WorkspaceError::UnknownTab(tab))?
+            .clone();
+        let new_tab = self.ids.take_tab();
+        let terminal = self.ids.take_terminal();
+        copy.terminal_id = terminal;
+        self.tabs.insert(new_tab, copy);
+        let index = self
+            .pane(pane)
+            .and_then(|state| state.tabs.iter().position(|id| *id == tab))
+            .map_or(usize::MAX, |index| index + 1);
+        self.place_tab(new_tab, pane, index)?;
+        Ok(NewTab {
+            tab: new_tab,
+            terminal,
+            pane,
+        })
+    }
+
+    /// Cierra una pestaña. Si su panel queda vacío y no es el último, colapsa.
+    pub fn close_tab(&mut self, tab: TabId) -> Result<(), WorkspaceError> {
+        let pane = self
+            .pane_of_tab(tab)
+            .ok_or(WorkspaceError::UnknownTab(tab))?;
+        if let Some(state) = self.panes.get_mut(&pane) {
+            state.remove_tab(tab);
+        }
+        self.tabs.remove(&tab);
+        if !self.collapse_if_empty(pane) && self.focus.pane == pane {
+            self.focus_on_pane(pane);
+        }
+        Ok(())
+    }
+
+    /// Mueve una pestaña a `index` (acotado) de otro panel o del mismo, y la
+    /// enfoca. No toca `project_id`, `terminal_id` ni el PTY. Si el panel
+    /// origen queda vacío, colapsa.
+    pub fn move_tab(
+        &mut self,
+        tab: TabId,
+        target: PaneId,
+        index: usize,
+    ) -> Result<(), WorkspaceError> {
+        let source = self
+            .pane_of_tab(tab)
+            .ok_or(WorkspaceError::UnknownTab(tab))?;
+        if !self.panes.contains_key(&target) {
+            return Err(WorkspaceError::UnknownPane(target));
+        }
+        if let Some(state) = self.panes.get_mut(&source) {
+            state.remove_tab(tab);
+        }
+        self.place_tab(tab, target, index)?;
+        if source != target {
+            self.collapse_if_empty(source);
+        }
+        Ok(())
+    }
+
+    /// Reordena una pestaña dentro de su panel.
+    pub fn reorder_tab(&mut self, tab: TabId, index: usize) -> Result<(), WorkspaceError> {
+        let pane = self
+            .pane_of_tab(tab)
+            .ok_or(WorkspaceError::UnknownTab(tab))?;
+        self.move_tab(tab, pane, index)
+    }
+
+    /// Título propuesto por el shell (OSC 0/2), salvo que el usuario haya
+    /// renombrado la pestaña. Devuelve `true` si cambió.
+    pub fn set_tab_title(&mut self, tab: TabId, title: impl Into<String>) -> bool {
+        let Some(tab) = self.tabs.get_mut(&tab) else {
+            return false;
+        };
+        let title = title.into();
+        if tab.custom_title || title.is_empty() || title == tab.title {
+            return false;
+        }
+        tab.title = title;
+        true
+    }
+
+    /// Renombra una pestaña; a partir de aquí el título del shell no la pisa.
+    pub fn rename_tab(&mut self, tab: TabId, title: &str) -> Result<(), WorkspaceError> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(WorkspaceError::EmptyTitle);
+        }
+        let tab = self.tab_mut(tab)?;
+        tab.title = title.to_owned();
+        tab.custom_title = true;
+        Ok(())
+    }
+
+    /// Devuelve una pestaña a su título automático (nombre del perfil).
+    pub fn reset_tab_title(&mut self, tab: TabId) -> Result<(), WorkspaceError> {
+        let tab = self.tab_mut(tab)?;
+        tab.title = tab.auto_title.clone();
+        tab.custom_title = false;
+        Ok(())
+    }
+
+    /// Cambia el perfil de una pestaña y su título automático.
+    ///
+    /// La app solo lo usa tras una elección explícita (perfil borrado o
+    /// reinicio); nunca cambia el perfil de un PTY vivo por sorpresa.
+    pub fn set_tab_profile(
+        &mut self,
+        tab: TabId,
+        profile: ProfileId,
+        title: &str,
+    ) -> Result<(), WorkspaceError> {
+        let tab = self.tab_mut(tab)?;
+        tab.profile_id = profile;
+        tab.auto_title = title.to_owned();
+        if !tab.custom_title {
+            tab.title = title.to_owned();
+        }
+        Ok(())
+    }
+
+    /// Registra el último directorio conocido (OSC 7). Una cadena vacía lo
+    /// borra. Devuelve `true` si cambió.
+    pub fn set_tab_cwd(&mut self, tab: TabId, cwd: Option<String>) -> bool {
+        let Some(tab) = self.tabs.get_mut(&tab) else {
+            return false;
+        };
+        let cwd = cwd.filter(|cwd| !cwd.trim().is_empty());
+        if tab.cwd == cwd {
+            return false;
+        }
+        tab.cwd = cwd;
+        true
+    }
+
+    fn tab_mut(&mut self, tab: TabId) -> Result<&mut Tab, WorkspaceError> {
+        self.tabs
+            .get_mut(&tab)
+            .ok_or(WorkspaceError::UnknownTab(tab))
+    }
+
+    /// Coloca una pestaña ya registrada en `pane`, la activa y la enfoca.
+    fn place_tab(&mut self, tab: TabId, pane: PaneId, index: usize) -> Result<(), WorkspaceError> {
+        self.panes
+            .get_mut(&pane)
+            .ok_or(WorkspaceError::UnknownPane(pane))?
+            .insert_tab(index, tab);
+        self.focus = Focus {
+            pane,
+            tab: Some(tab),
+        };
+        Ok(())
+    }
+}

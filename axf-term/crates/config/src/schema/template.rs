@@ -1,0 +1,158 @@
+//! Plantilla comentada de `config.toml` que se escribe una sola vez en el
+//! primer arranque, con los perfiles descubiertos.
+
+use crate::profiles::{Discovery, Profile};
+use serde::Serialize;
+
+/// Cuerpo fijo de la plantilla. `__DEFAULT_PROFILE__` se sustituye.
+const TEMPLATE_BODY: &str = r#"# Axfterm — configuración de usuario.
+#
+# Este archivo es la interfaz de configuración: se recarga en caliente al
+# guardar. Un campo desconocido o fuera de rango es un error visible y se
+# conserva la última configuración válida.
+schema_version = 1
+
+[ui]
+# Tema por nombre: built-in (One Dark, Monokai, Cobalt2) o un archivo de themes/.
+theme = "One Dark"
+# Fuente de la interfaz; sin valor se usa la recomendada de la plataforma.
+# font_family = "Segoe UI"
+# Tamaño base en píxeles lógicos (11–24). Todo tamaño de la UI se deriva de él.
+font_size = 14.0
+# Escala global de la UI (0.8–2.0). El DPI del monitor se aplica aparte.
+scale = 1.0
+
+[terminal]
+# Perfil de las pestañas nuevas. Debe existir en [[profiles]].
+default_profile = "__DEFAULT_PROFILE__"
+# Fuente monoespaciada, independiente de la UI.
+# font_family = "Cascadia Mono"
+# Tamaño de celda en píxeles (8–32).
+font_size = 13.0
+# Multiplicador de altura de línea (1.0–2.5).
+line_height = 1.0
+# Líneas de historial por terminal (0–50000).
+scrollback_lines = 10000
+# Cursor: block | bar | underline.
+cursor_style = "block"
+cursor_blink = true
+
+[agents]
+# Detección local de agentes de IA (sin red).
+enabled = true
+# Intervalo del escaneo de procesos en milisegundos (500–5000).
+scan_interval_ms = 1500
+# Avisar cuando un agente espera una respuesta.
+notify_on_attention = true
+
+# Agentes propios, además de los integrados:
+# [[agents.custom]]
+# id = "aider"
+# label = "Aider"
+# binaries = ["aider", "aider.exe"]
+# script_markers = []
+# icon = "tabler/robot"
+# resume_args = ["--restore-chat-history"]
+
+[keymap]
+# Atajos por acción: `"accion" = "atajo"` o una lista de atajos.
+# "tab.new" = "ctrl-shift-t"
+# "pane.split-right" = ["ctrl-shift-d", "ctrl-alt-right"]
+# Quita los atajos por defecto de una acción:
+# unbind = ["app.quit"]
+
+# Perfiles de terminal en orden de menú. `command` es una línea con el
+# ejecutable y sus argumentos: sin shell, sin variables y sin operadores.
+# `icon` es un id de catálogo (brand/git, tabler/terminal-2) o una imagen.
+"#;
+
+/// Plantilla completa con los perfiles descubiertos y el perfil por defecto
+/// preferido (`pwsh` > `powershell` > `git-bash` > el primero).
+pub fn default_template(discovery: &Discovery) -> String {
+    let default_profile = discovery.default_profile();
+    let mut text = TEMPLATE_BODY.replace("__DEFAULT_PROFILE__", default_profile.as_str());
+
+    #[derive(Serialize)]
+    struct Profiles<'a> {
+        profiles: &'a [Profile],
+    }
+    let profiles = discovery.profiles_only();
+    match toml::to_string(&Profiles {
+        profiles: &profiles,
+    }) {
+        Ok(body) => text.push_str(&body),
+        Err(error) => {
+            tracing::error!("no se pudieron serializar los perfiles de la plantilla: {error}");
+        }
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profiles::{DetectedProfile, Profile};
+    use crate::schema::{CONFIG_SCHEMA_VERSION, parse_str};
+
+    fn discovery(profiles: &[Profile]) -> Discovery {
+        Discovery {
+            profiles: profiles
+                .iter()
+                .cloned()
+                .map(|profile| DetectedProfile {
+                    profile,
+                    executable: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn template_parses_and_uses_the_preferred_default() {
+        let discovery = discovery(&[
+            Profile::new("cmd", "Símbolo del sistema", r"C:\Windows\System32\cmd.exe"),
+            Profile::new(
+                "git-bash",
+                "Git Bash",
+                r#""C:\Program Files\Git\bin\bash.exe" --login -i"#,
+            )
+            .with_icon("brand/git"),
+            Profile::new("wsl-ubuntu", "Ubuntu (WSL)", "wsl.exe -d Ubuntu")
+                .with_icon("brand/ubuntu"),
+        ]);
+        let template = default_template(&discovery);
+        let config = parse_str(&template, "plantilla").expect("plantilla válida");
+        assert_eq!(config.schema_version, CONFIG_SCHEMA_VERSION);
+        assert_eq!(config.terminal.default_profile.as_str(), "git-bash");
+        assert_eq!(config.profiles, discovery.profiles_only());
+        assert!(template.contains("# Perfiles de terminal"));
+        assert!(template.contains("[[agents.custom]]"));
+    }
+
+    #[test]
+    fn template_with_real_discovery_is_valid() {
+        let discovery =
+            crate::profiles::discover_with(crate::profiles::Platform::current(), &NoWsl);
+        parse_str(&default_template(&discovery), "plantilla").expect("plantilla válida");
+    }
+
+    struct NoWsl;
+
+    impl crate::profiles::DiscoveryHost for NoWsl {
+        fn var(&self, name: &str) -> Option<std::ffi::OsString> {
+            std::env::var_os(name)
+        }
+
+        fn is_file(&self, path: &std::path::Path) -> bool {
+            path.is_file()
+        }
+
+        fn git_install_path(&self) -> Option<std::path::PathBuf> {
+            None
+        }
+
+        fn wsl_distros(&self) -> Result<Vec<String>, String> {
+            Err("omitido".into())
+        }
+    }
+}

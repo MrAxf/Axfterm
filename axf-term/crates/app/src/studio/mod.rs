@@ -1,0 +1,222 @@
+//! Axfterm Studio: demo fija y capturas PNG para revisar la UI.
+//!
+//! Solo se compila con la feature `studio` y nunca entra en release. El
+//! lanzador (`scripts/studio.ps1`) apunta `AXFTERM_CONFIG_DIR` a un directorio
+//! propio, así que jamás toca la config ni la sesión del usuario.
+//!
+//! Flujo: `--studio-shots <dir>` sustituye la sesión por la demo, abre la
+//! ventana a 1440×900, recorre las escenas de [`SCENES`], guarda un PNG por
+//! escena y sale.
+
+mod fixture;
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use axf_ui::gpui::{AnyWindowHandle, App, AsyncApp, Context, Entity, Window};
+
+use crate::actions::OpenPalette;
+use crate::model::Startup;
+use crate::settings::draft::SettingsSection;
+use crate::workspace_view::WorkspaceView;
+
+pub(crate) use fixture::{Seed, SeededAgent, started_at};
+
+/// Espera antes de cada captura: deja que los PTY pinten y el layout asiente.
+const SETTLE: Duration = Duration::from_millis(1_500);
+/// Espera tras el arranque: shells y primera salida.
+const BOOT: Duration = Duration::from_millis(4_000);
+
+/// Opciones de arranque.
+#[derive(Clone, Debug)]
+pub(crate) struct Launch {
+    /// Directorio de los PNG.
+    pub(crate) shots: PathBuf,
+    /// Solo estas escenas (vacío = todas).
+    pub(crate) only: Vec<String>,
+}
+
+/// Una escena: preparación + nombre del PNG.
+#[derive(Clone, Copy, Debug)]
+enum Scene {
+    /// Workspace de la demo con un tema.
+    Theme(&'static str),
+    /// One Dark con otro tamaño base de fuente.
+    Font(f32),
+    /// Paleta abierta.
+    Palette,
+    /// Panel de ajustes abierto en una sección.
+    Settings(SettingsSection),
+    /// Workspace vacío: pantalla de bienvenida.
+    Welcome,
+}
+
+const SCENES: &[(&str, Scene)] = &[
+    ("one-dark", Scene::Theme("One Dark")),
+    ("one-light", Scene::Theme("One Light")),
+    ("monokai", Scene::Theme("Monokai")),
+    ("monokai-light", Scene::Theme("Monokai Light")),
+    ("cobalt2", Scene::Theme("Cobalt2")),
+    ("cobalt2-light", Scene::Theme("Cobalt2 Light")),
+    ("font-12", Scene::Font(12.0)),
+    ("font-17", Scene::Font(17.0)),
+    ("palette", Scene::Palette),
+    ("settings", Scene::Settings(SettingsSection::Appearance)),
+    (
+        "settings-terminal",
+        Scene::Settings(SettingsSection::Terminal),
+    ),
+    (
+        "settings-profiles",
+        Scene::Settings(SettingsSection::Profiles),
+    ),
+    (
+        "settings-shortcuts",
+        Scene::Settings(SettingsSection::Shortcuts),
+    ),
+    ("settings-agents", Scene::Settings(SettingsSection::Agents)),
+    ("welcome", Scene::Welcome),
+];
+
+/// Interpreta `--studio-shots <dir>` y `--studio-only a,b`; los quita de
+/// `args`. Devuelve `None` si Studio no se pidió.
+pub(crate) fn parse_args(args: &mut Vec<std::ffi::OsString>) -> Option<Launch> {
+    let mut launch: Option<Launch> = None;
+    let mut index = 0;
+    while index < args.len() {
+        let flag = args[index].to_string_lossy().to_string();
+        let value = || args.get(index + 1).map(|v| v.to_string_lossy().to_string());
+        match flag.as_str() {
+            "--studio-shots" => {
+                let dir = value().map(PathBuf::from).unwrap_or_else(default_dir);
+                launch.get_or_insert_with(empty_launch).shots = dir;
+                args.drain(index..(index + 2).min(args.len()));
+            }
+            "--studio-only" => {
+                let only = value().unwrap_or_default();
+                launch.get_or_insert_with(empty_launch).only = only
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                args.drain(index..(index + 2).min(args.len()));
+            }
+            _ => index += 1,
+        }
+    }
+    launch
+}
+
+fn default_dir() -> PathBuf {
+    PathBuf::from("target").join("studio").join("shots")
+}
+
+fn empty_launch() -> Launch {
+    Launch {
+        shots: default_dir(),
+        only: Vec::new(),
+    }
+}
+
+/// Sustituye la sesión cargada por la demo y desactiva su guardado.
+///
+/// Devuelve lo que hay que sembrar en el modelo cuando exista.
+pub(crate) fn prepare(startup: &mut Startup) -> anyhow::Result<Seed> {
+    let home = startup
+        .paths
+        .config
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let demo = fixture::demo(&home, &startup.config)?;
+    startup.workspace = demo.workspace;
+    startup.save_session = false;
+    startup.open_folders.clear();
+    // Sin parpadeo: cada captura debe mostrar el cursor.
+    startup.config.terminal.cursor_blink = false;
+    Ok(demo.seed)
+}
+
+/// Recorre las escenas, captura cada una y cierra la app.
+pub(crate) async fn run(
+    launch: Launch,
+    handle: AnyWindowHandle,
+    view: Entity<WorkspaceView>,
+    cx: &mut AsyncApp,
+) {
+    let window = Target { handle, view };
+    timer(cx, BOOT).await;
+    let _ = window.update(cx, |view, window, cx| {
+        view.studio_type_in_shells(window, cx)
+    });
+    timer(cx, SETTLE).await;
+    for (name, scene) in SCENES {
+        if !launch.only.is_empty() && !launch.only.iter().any(|only| only == name) {
+            continue;
+        }
+        let prepared = window.update(cx, |view, window, cx| {
+            view.studio_reset(window, cx);
+            match scene {
+                Scene::Theme(theme) => view.studio_appearance(theme, 14.0, cx),
+                Scene::Font(size) => view.studio_appearance("One Dark", *size, cx),
+                Scene::Palette => {
+                    view.studio_appearance("One Dark", 14.0, cx);
+                    window.dispatch_action(Box::new(OpenPalette), cx);
+                }
+                Scene::Settings(section) => {
+                    view.studio_appearance("One Dark", 14.0, cx);
+                    view.studio_settings_section(*section, window, cx);
+                }
+                Scene::Welcome => {
+                    view.studio_appearance("One Dark", 14.0, cx);
+                    view.studio_close_all(window, cx);
+                }
+            }
+        });
+        if prepared.is_err() {
+            break;
+        }
+        timer(cx, SETTLE).await;
+        let path = launch.shots.join(format!("{name}.png"));
+        let result = handle.update(cx, |_, window, cx| {
+            axf_ui::studio::capture_png(window, cx, &path)
+        });
+        match result {
+            Ok(Ok((width, height))) => {
+                tracing::info!("studio: {} ({width}×{height})", path.display());
+            }
+            Ok(Err(error)) => tracing::error!("studio: {name}: {error}"),
+            Err(error) => {
+                tracing::error!("studio: ventana cerrada: {error}");
+                break;
+            }
+        }
+    }
+    cx.update(|cx| cx.quit());
+}
+
+/// Ventana + vista raíz: `open_window` de gpui-kit no da un `WindowHandle`
+/// tipado.
+#[derive(Clone)]
+struct Target {
+    handle: AnyWindowHandle,
+    view: Entity<WorkspaceView>,
+}
+
+impl Target {
+    fn update<R>(
+        &self,
+        cx: &mut AsyncApp,
+        f: impl FnOnce(&mut WorkspaceView, &mut Window, &mut Context<'_, WorkspaceView>) -> R,
+    ) -> anyhow::Result<R> {
+        let view = self.view.clone();
+        self.handle.update(cx, move |_, window, cx: &mut App| {
+            view.update(cx, |view, cx| f(view, window, cx))
+        })
+    }
+}
+
+async fn timer(cx: &mut AsyncApp, duration: Duration) {
+    cx.background_executor().timer(duration).await;
+}

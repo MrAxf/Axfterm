@@ -1,0 +1,574 @@
+//! Vista raíz de la ventana: barra de título, sidebar, grupo de paneles,
+//! overlays (paleta, diálogo WSL) y avisos. Enruta las acciones de la app al
+//! modelo; no contiene lógica de dominio.
+
+use axf_ui::components::Toast;
+use axf_ui::gpui::prelude::FluentBuilder as _;
+use axf_ui::gpui::{
+    Animation, AnimationExt as _, AnyElement, AppContext as _, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathPromptOptions,
+    Pixels, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    ease_out_quint,
+};
+use axf_ui::theme;
+use axf_workspace::{Direction, SplitAxis};
+
+use crate::actions::{self, WORKSPACE_CONTEXT};
+use crate::model::{AppModel, ModelEvent};
+use crate::palette::{Palette, PaletteCommand, PaletteEvent};
+use crate::panes::PaneGroupView;
+use crate::settings::{SettingsEvent, SettingsView};
+use crate::sidebar::rows::SidebarFilter;
+use crate::sidebar::{SidebarEvent, SidebarView};
+use crate::statusbar::StatusBarView;
+use crate::titlebar::{self, TitlebarState};
+use crate::wsl_dialog::{WslDialog, WslDialogEvent};
+
+#[cfg(feature = "studio")]
+mod studio_hooks;
+
+/// Ancho guardado de la sidebar en la base de 14 px (se escala con la fuente).
+const SIDEBAR_BASE_WIDTH: f32 = 260.0;
+
+/// Overlay modal abierto.
+enum Overlay {
+    Palette {
+        view: Entity<Palette>,
+        _subscription: Subscription,
+    },
+    Wsl {
+        view: Entity<WslDialog>,
+        _subscription: Subscription,
+    },
+    Settings {
+        view: Entity<SettingsView>,
+        _subscription: Subscription,
+    },
+}
+
+/// Vista raíz.
+pub(crate) struct WorkspaceView {
+    model: Entity<AppModel>,
+    sidebar: Entity<SidebarView>,
+    panes: Entity<PaneGroupView>,
+    statusbar: Entity<StatusBarView>,
+    overlay: Option<Overlay>,
+    sidebar_visible: bool,
+    statusbar_visible: bool,
+    focus: FocusHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl std::fmt::Debug for WorkspaceView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkspaceView")
+            .field("sidebar_visible", &self.sidebar_visible)
+            .finish_non_exhaustive()
+    }
+}
+
+impl WorkspaceView {
+    pub(crate) fn new(
+        model: Entity<AppModel>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let sidebar = cx.new(|cx| SidebarView::new(model.clone(), cx));
+        let panes = cx.new(|cx| PaneGroupView::new(model.clone(), cx));
+        let statusbar = cx.new(|cx| StatusBarView::new(model.clone(), cx));
+        let subscriptions = vec![
+            cx.observe(&model, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                &model,
+                window,
+                |this, model, event, window, cx| match event {
+                    ModelEvent::FocusTerminal(terminal) => {
+                        match model.read(cx).terminal_view(*terminal).cloned() {
+                            Some(view) => view.update(cx, |view, cx| view.focus(window, cx)),
+                            None => window.focus(&this.focus, cx),
+                        }
+                    }
+                    ModelEvent::AppearanceChanged => {
+                        model.update(cx, |model, cx| model.restyle_terminals(window, cx));
+                    }
+                    ModelEvent::ConfigFileChanged => {}
+                },
+            ),
+            cx.subscribe_in(&sidebar, window, |this, _, event, window, cx| match event {
+                SidebarEvent::Dismiss => this.focus_terminal(window, cx),
+            }),
+        ];
+        let view = Self {
+            model,
+            sidebar,
+            panes,
+            statusbar,
+            overlay: None,
+            sidebar_visible: true,
+            statusbar_visible: true,
+            focus: cx.focus_handle(),
+            _subscriptions: subscriptions,
+        };
+        window.focus(&view.focus, cx);
+        view.model.update(cx, |model, cx| model.start(window, cx));
+        view
+    }
+
+    fn focus_terminal(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let focused = self.model.read(cx).workspace.focused().tab;
+        match focused {
+            Some(tab) => self
+                .model
+                .update(cx, |model, cx| model.activate_tab(tab, window, cx)),
+            None => window.focus(&self.focus, cx),
+        }
+    }
+
+    fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if matches!(self.overlay, Some(Overlay::Settings { .. })) {
+            // Lo no guardado se descarta: la apariencia vuelve a la config.
+            self.model
+                .update(cx, |model, cx| model.set_preview(None, cx));
+        }
+        self.overlay = None;
+        self.focus_terminal(window, cx);
+        cx.notify();
+    }
+
+    fn open_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if matches!(self.overlay, Some(Overlay::Palette { .. })) {
+            self.close_overlay(window, cx);
+            return;
+        }
+        let model = self.model.clone();
+        let palette = cx.new(|cx| Palette::new(&model, window, cx));
+        let subscription = cx.subscribe_in(&palette, window, |this, _, event, window, cx| {
+            match event.clone() {
+                PaletteEvent::Dismiss => this.close_overlay(window, cx),
+                PaletteEvent::Run(command) => {
+                    this.close_overlay(window, cx);
+                    this.run_palette(command, window, cx);
+                }
+            }
+        });
+        self.overlay = Some(Overlay::Palette {
+            view: palette,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    fn open_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if matches!(self.overlay, Some(Overlay::Settings { .. })) {
+            self.close_overlay(window, cx);
+            return;
+        }
+        let model = self.model.clone();
+        let settings = cx.new(|cx| SettingsView::new(model, window, cx));
+        let subscription =
+            cx.subscribe_in(
+                &settings,
+                window,
+                |this, _, event, window, cx| match event {
+                    SettingsEvent::Dismiss => this.close_overlay(window, cx),
+                },
+            );
+        self.overlay = Some(Overlay::Settings {
+            view: settings,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    fn run_palette(
+        &mut self,
+        command: PaletteCommand,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match command {
+            PaletteCommand::Tab(tab) => self
+                .model
+                .update(cx, |model, cx| model.activate_tab(tab, window, cx)),
+            PaletteCommand::Action(spec) => window.dispatch_action((spec.build)(), cx),
+            PaletteCommand::Profile(profile) => {
+                self.model.update(cx, |model, cx| {
+                    model.new_tab(None, Some(profile), None, window, cx);
+                });
+            }
+            PaletteCommand::Theme(name) => self.model.update(cx, |model, cx| {
+                model.config.ui.theme = name;
+                model.apply_appearance(cx);
+                cx.notify();
+            }),
+        }
+    }
+
+    fn open_wsl_dialog(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if !cfg!(windows) {
+            return;
+        }
+        let mut distros: Vec<String> = self
+            .model
+            .read(cx)
+            .config
+            .profiles
+            .iter()
+            .filter_map(axf_config::Profile::wsl_distro)
+            .collect();
+        distros.dedup();
+        let dialog = cx.new(|cx| WslDialog::new(distros, window, cx));
+        let subscription =
+            cx.subscribe_in(&dialog, window, |this, _, event, window, cx| {
+                match event.clone() {
+                    WslDialogEvent::Cancel => this.close_overlay(window, cx),
+                    WslDialogEvent::Submit { distro, root } => {
+                        this.overlay = None;
+                        this.model.update(cx, |model, cx| {
+                            model.add_wsl_project(distro, root, window, cx);
+                        });
+                        cx.notify();
+                    }
+                }
+            });
+        self.overlay = Some(Overlay::Wsl {
+            view: dialog,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    fn add_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: Some("Añadir proyecto".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = receiver.await {
+                this.update_in(cx, |this, window, cx| {
+                    for path in paths {
+                        this.model
+                            .update(cx, |model, cx| model.add_local_project(path, window, cx));
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn with_model(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+        f: impl FnOnce(&mut AppModel, &mut Window, &mut Context<'_, AppModel>),
+    ) {
+        self.model.update(cx, |model, cx| f(model, window, cx));
+    }
+
+    fn set_filter(&mut self, filter: SidebarFilter, cx: &mut Context<'_, Self>) {
+        self.sidebar_visible = true;
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.set_filter(filter, cx));
+        cx.notify();
+    }
+
+    fn titlebar_state(&self, sidebar_width: Pixels, cx: &Context<'_, Self>) -> TitlebarState {
+        let model = self.model.read(cx);
+        let mut alerts: Option<(axf_agents::AgentState, usize)> = None;
+        for (tab, _) in model.workspace.tabs() {
+            let Some(state) = model
+                .agents
+                .state(tab)
+                .filter(|state| state.is_terminal_alert())
+            else {
+                continue;
+            };
+            alerts = match alerts {
+                Some((best, count)) if best == state => Some((best, count + 1)),
+                Some((best, count)) if best.priority() > state.priority() => Some((best, count)),
+                _ => Some((state, 1)),
+            };
+        }
+        let context = model.workspace.focused().tab.and_then(|tab| {
+            let tab = model.workspace.tab(tab)?;
+            let project = model.workspace.project(tab.project_id)?;
+            Some((project.name.clone(), tab.title.clone()))
+        });
+        TitlebarState {
+            sidebar_width: self.sidebar_visible.then_some(sidebar_width),
+            alerts,
+            context,
+        }
+    }
+
+    fn render_notices(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let metrics = theme::metrics(cx);
+        let notices = self.model.read(cx).notices.clone();
+        div()
+            .absolute()
+            .bottom(metrics.spacing_lg())
+            .right(metrics.spacing_lg())
+            .flex()
+            .flex_col()
+            .gap(metrics.spacing_sm())
+            .children(notices.into_iter().map(|notice| {
+                let id = notice.id;
+                let tab = notice.tab;
+                let toast = if notice.error {
+                    Toast::error(notice.text)
+                } else {
+                    Toast::new(notice.text)
+                };
+                let toast = match notice.detail {
+                    Some(detail) => toast.detail(detail),
+                    None => toast,
+                };
+                div()
+                    .id(("notice", id as usize))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.model.update(cx, |model, cx| {
+                            model.dismiss_notice(id, cx);
+                            if let Some(tab) = tab {
+                                model.activate_tab(tab, window, cx);
+                            }
+                        });
+                    }))
+                    .child(toast)
+            }))
+            .into_any_element()
+    }
+}
+
+impl Render for WorkspaceView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let metrics = theme::metrics(cx);
+        let ui = theme::tokens(cx);
+        let sidebar_width = metrics
+            .sidebar_width(SIDEBAR_BASE_WIDTH)
+            .min(window.viewport_size().width * 0.4);
+        let titlebar = titlebar::render(self.titlebar_state(sidebar_width, cx), window, cx);
+        let overlay = self.overlay.as_ref().map(|overlay| match overlay {
+            Overlay::Palette { view, .. } => view.clone().into_any_element(),
+            Overlay::Wsl { view, .. } => view.clone().into_any_element(),
+            Overlay::Settings { view, .. } => view.clone().into_any_element(),
+        });
+        let notices = self.render_notices(cx);
+
+        div()
+            .id("workspace")
+            .key_context(WORKSPACE_CONTEXT)
+            .track_focus(&self.focus)
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(ui.chrome)
+            .text_color(ui.text)
+            .font_family(theme::state(cx).fonts.ui.clone())
+            .on_action(cx.listener(|this, _: &actions::Quit, _, cx| {
+                this.model.update(cx, |model, _| model.save_now());
+                cx.quit();
+            }))
+            .on_action(cx.listener(|this, _: &actions::ToggleSidebar, window, cx| {
+                this.sidebar_visible = !this.sidebar_visible;
+                if !this.sidebar_visible {
+                    this.focus_terminal(window, cx);
+                }
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &actions::ToggleStatusBar, _, cx| {
+                this.statusbar_visible = !this.statusbar_visible;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &actions::FocusSidebar, window, cx| {
+                this.sidebar_visible = true;
+                this.sidebar
+                    .update(cx, |sidebar, cx| sidebar.focus_list(window, cx));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &actions::ShowAll, _, cx| {
+                this.set_filter(SidebarFilter::All, cx)
+            }))
+            .on_action(cx.listener(|this, _: &actions::ShowAgents, _, cx| {
+                this.set_filter(SidebarFilter::Agents, cx)
+            }))
+            .on_action(cx.listener(|this, _: &actions::ShowShells, _, cx| {
+                this.set_filter(SidebarFilter::Shells, cx)
+            }))
+            .on_action(cx.listener(|this, _: &actions::OpenPalette, window, cx| {
+                this.open_palette(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &actions::AddProject, window, cx| {
+                    this.add_project(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &actions::AddWslProject, window, cx| {
+                this.open_wsl_dialog(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &actions::NewTab, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    let pane = model.workspace.focused().pane;
+                    model.new_tab(None, None, Some(pane), window, cx);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::CloseTab, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    if let Some(tab) = model.workspace.focused().tab {
+                        model.close_tab(tab, window, cx);
+                    }
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::NextTab, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    model.cycle_tab(1, window, cx)
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::PreviousTab, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    model.cycle_tab(-1, window, cx)
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::RestartTab, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    if let Some(tab) = model.workspace.focused().tab {
+                        model.restart_terminal(tab, window, cx);
+                    }
+                });
+            }))
+            .on_action(
+                cx.listener(|this, _: &actions::MoveTabNextPane, window, cx| {
+                    this.with_model(window, cx, |model, window, cx| {
+                        model.move_tab_next_pane(window, cx)
+                    });
+                }),
+            )
+            .on_action(cx.listener(|this, _: &actions::SplitRight, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    model.split_focused(SplitAxis::Horizontal, window, cx);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::SplitDown, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    model.split_focused(SplitAxis::Vertical, window, cx);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::ClosePane, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    model.close_focused_pane(window, cx)
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::FocusLeft, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    model.focus_direction(Direction::Left, window, cx)
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::FocusRight, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    model.focus_direction(Direction::Right, window, cx)
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::FocusUp, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    model.focus_direction(Direction::Up, window, cx)
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::FocusDown, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    model.focus_direction(Direction::Down, window, cx)
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::NextAttention, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    match model.next_attention() {
+                        Some(tab) => model.activate_tab(tab, window, cx),
+                        None => {
+                            model.notify_info("Ningún agente necesita atención", None, None, cx)
+                        }
+                    }
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::NextTheme, _, cx| {
+                this.model.update(cx, |model, cx| model.next_theme(cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::OpenSettings, window, cx| {
+                this.open_settings(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &actions::OpenConfig, _, cx| {
+                let path = this.model.read(cx).paths.config.clone();
+                cx.open_with_system(&path);
+            }))
+            .child(titlebar)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .when(self.sidebar_visible, |this| {
+                        this.child(
+                            div()
+                                .flex_shrink_0()
+                                .h_full()
+                                .w(sidebar_width)
+                                .child(self.sidebar.clone()),
+                        )
+                    })
+                    // El área central deja un canal de chrome alrededor de las
+                    // tarjetas de los paneles.
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .pl(metrics.canvas_gap())
+                            .pr(metrics.canvas_gap())
+                            .when(!self.statusbar_visible, |this| {
+                                this.pb(metrics.canvas_gap())
+                            })
+                            .child(self.panes.clone()),
+                    ),
+            )
+            .when(self.statusbar_visible, |this| {
+                this.child(self.statusbar.clone())
+            })
+            .when_some(overlay, |this, overlay| {
+                // El fondo ocluye el ratón: ni clics, ni rueda ni movimiento
+                // llegan a la terminal de debajo (le robarían el foco). Un clic
+                // fuera del overlay lo cierra.
+                this.child(
+                    div()
+                        .id("overlay-backdrop")
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .justify_center()
+                        .pt(metrics.titlebar_height() * 2.5)
+                        .bg(ui.overlay.opacity(0.75))
+                        .occlude()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
+                        )
+                        .child(
+                            div()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .child(overlay)
+                                .with_animation(
+                                    "overlay-in",
+                                    Animation::new(metrics.motion_base())
+                                        .with_easing(ease_out_quint()),
+                                    move |this, delta| {
+                                        this.opacity(delta)
+                                            .mt(-metrics.spacing_sm() * (1.0 - delta))
+                                    },
+                                ),
+                        ),
+                )
+            })
+            .child(notices)
+    }
+}

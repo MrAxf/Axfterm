@@ -1,0 +1,170 @@
+//! Modelo de la app: workspace + terminales vivas + agentes + config.
+//!
+//! Es una `Entity` compartida por todas las vistas. Las vistas leen de aquí y
+//! piden cambios con métodos de alto nivel; cada cambio notifica a los
+//! observadores y programa el guardado de la sesión.
+
+mod agents;
+mod commands;
+mod notices;
+mod persist;
+mod reload;
+mod settings;
+#[cfg(feature = "studio")]
+mod studio;
+mod terminals;
+
+use std::collections::HashMap;
+
+use axf_config::{Config, ConfigPaths, Profile};
+use axf_ui::gpui::{Context, EventEmitter};
+use axf_ui::theme::ThemeCatalog;
+use axf_workspace::{TerminalId, Workspace};
+
+pub(crate) use agents::AgentHost;
+pub(crate) use notices::Notice;
+use persist::Persist;
+pub(crate) use settings::{SaveOutcome, SaveRequest};
+pub(crate) use terminals::TerminalSlot;
+
+/// Datos cargados antes de abrir la ventana (fuera de GPUI).
+#[derive(Debug)]
+pub(crate) struct Startup {
+    pub(crate) config: Config,
+    /// Texto de `config.toml` leído al arrancar (`None` si no existe).
+    pub(crate) config_text: Option<String>,
+    pub(crate) paths: ConfigPaths,
+    pub(crate) themes: ThemeCatalog,
+    pub(crate) workspace: Workspace,
+    /// `false` si el archivo de sesión no debe sobrescribirse (versión futura).
+    pub(crate) save_session: bool,
+    pub(crate) warnings: Vec<String>,
+    /// Carpetas recibidas por línea de comandos: se abren como proyectos.
+    pub(crate) open_folders: Vec<std::path::PathBuf>,
+}
+
+/// Eventos para las vistas que necesitan la ventana.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ModelEvent {
+    /// Dar foco de teclado a la terminal (creándola si hace falta).
+    FocusTerminal(TerminalId),
+    /// El tema o las fuentes cambiaron: re-estilar terminales.
+    AppearanceChanged,
+    /// Se volvió a leer `config.toml` (`disk_text` / `disk_config`).
+    ConfigFileChanged,
+}
+
+/// Estado compartido de la ventana.
+pub(crate) struct AppModel {
+    /// Proyectos, paneles, pestañas y foco.
+    pub(crate) workspace: Workspace,
+    /// Última config válida.
+    pub(crate) config: Config,
+    /// Config del panel de ajustes en vista previa: manda en la apariencia
+    /// mientras existe.
+    pub(crate) preview: Option<Config>,
+    /// Último texto leído o escrito de `config.toml`.
+    pub(crate) disk_text: Option<String>,
+    /// Config de `disk_text`, si es válida.
+    pub(crate) disk_config: Option<Config>,
+    /// Rutas de config, sesión y temas.
+    pub(crate) paths: ConfigPaths,
+    /// Temas disponibles.
+    pub(crate) themes: ThemeCatalog,
+    /// Terminales creadas (perezosas: una pestaña restaurada no arranca su
+    /// shell hasta que se muestra).
+    terminals: HashMap<TerminalId, TerminalSlot>,
+    /// Detección de agentes.
+    pub(crate) agents: AgentHost,
+    /// Avisos visibles.
+    pub(crate) notices: Vec<Notice>,
+    /// Último error de recarga de `config.toml` (se conserva la config válida).
+    pub(crate) config_error: Option<String>,
+    next_notice: u64,
+    persist: Persist,
+    /// Carpetas pendientes de abrir cuando exista la ventana.
+    pending_folders: Vec<std::path::PathBuf>,
+    /// Studio: shells de la demo en las que se escribe algo.
+    #[cfg(feature = "studio")]
+    studio_shells: Vec<axf_workspace::TabId>,
+}
+
+impl std::fmt::Debug for AppModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppModel")
+            .field("tabs", &self.workspace.tab_count())
+            .field("terminals", &self.terminals.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl EventEmitter<ModelEvent> for AppModel {}
+
+impl AppModel {
+    /// Construye el modelo y arranca sus tareas de fondo.
+    pub(crate) fn new(startup: Startup, cx: &mut Context<'_, Self>) -> Self {
+        let agents = AgentHost::new(&startup.config);
+        let disk_config = startup.config_text.as_deref().and_then(|text| {
+            axf_config::parse_str(text, &startup.paths.config.display().to_string()).ok()
+        });
+        let mut model = Self {
+            workspace: startup.workspace,
+            config: startup.config,
+            preview: None,
+            disk_text: startup.config_text,
+            disk_config,
+            paths: startup.paths,
+            themes: startup.themes,
+            terminals: HashMap::new(),
+            agents,
+            notices: Vec::new(),
+            config_error: None,
+            next_notice: 0,
+            persist: Persist::new(startup.save_session),
+            pending_folders: startup.open_folders,
+            #[cfg(feature = "studio")]
+            studio_shells: Vec::new(),
+        };
+        for warning in startup.warnings {
+            model.notify_warning(warning, cx);
+        }
+        model.start_agent_scanner(cx);
+        model.watch_config(cx);
+        model
+    }
+
+    /// Perfil por id, o el global por defecto.
+    pub(crate) fn profile_or_default(
+        &self,
+        id: Option<&axf_config::ProfileId>,
+    ) -> Option<&Profile> {
+        id.and_then(|id| self.config.profile(id))
+            .or_else(|| self.config.default_profile())
+    }
+
+    /// Primer foco tras abrir la ventana: abre las carpetas recibidas, o la
+    /// terminal restaurada, o una nueva si el workspace está vacío.
+    pub(crate) fn start(&mut self, window: &mut axf_ui::gpui::Window, cx: &mut Context<'_, Self>) {
+        let folders = std::mem::take(&mut self.pending_folders);
+        let opened = !folders.is_empty();
+        for folder in folders {
+            self.add_local_project(folder, window, cx);
+        }
+        if opened {
+            return;
+        }
+        match self.workspace.focused().tab {
+            Some(tab) => self.activate_tab(tab, window, cx),
+            None if self.workspace.tab_count() == 0 => {
+                self.new_tab(None, None, None, window, cx);
+            }
+            None => {}
+        }
+    }
+
+    /// Marca un cambio: repinta a los observadores y programa el guardado.
+    pub(crate) fn changed(&mut self, cx: &mut Context<'_, Self>) {
+        self.schedule_save(cx);
+        cx.notify();
+    }
+}

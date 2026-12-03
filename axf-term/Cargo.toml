@@ -1,0 +1,69 @@
+# Axfterm (reescritura) — workspace.
+#
+# Grafo de dependencias permitido (ver AGENTS.md):
+#   app       -> {ui, term_view, core, workspace, agents, config}
+#   term_view -> {core, ui}
+#   workspace -> {config, core}
+#   agents    : sin dependencias internas (la app traduce ProgramStatus)
+#   ui        : sin dependencias internas
+#   core, config: sin dependencias internas
+#
+# Solo `axf_ui` declara `gpui-kit`; el resto importa `axf_ui::gpui`.
+
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+authors = ["Juan Andrés"]
+publish = false
+
+[workspace.dependencies]
+gpui-kit = "=0.10.0"
+anyhow = "1"
+thiserror = "2"
+async-channel = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+toml_edit = "0.25"
+# `notify` 9 exige Rust 1.91 y rompe la MSRV 1.85.
+notify = "=8.2.1"
+tracing = "0.1"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "fmt",
+    "registry",
+    "std",
+] }
+alacritty_terminal = "=0.26.0"
+portable-pty = "=0.9.0"
+sysinfo = "=0.40.4"
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Registry",
+] }
+
+axf_core = { path = "crates/core" }
+axf_agents = { path = "crates/agents" }
+axf_config = { path = "crates/config" }
+axf_workspace = { path = "crates/workspace" }
+axf_ui = { path = "crates/ui" }
+axf_term_view = { path = "crates/term_view" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+unreachable_pub = "warn"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+unwrap_used = "warn"

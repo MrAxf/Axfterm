@@ -1,0 +1,21 @@
+[package]
+name = "axf_term_view"
+description = "Vista GPUI de terminal: TerminalElement, entrada, IME y selección"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-channel.workspace = true
+axf_core.workspace = true
+axf_ui.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+axf_core = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

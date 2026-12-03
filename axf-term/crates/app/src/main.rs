@@ -1,0 +1,209 @@
+//! Axfterm: terminal workspace nativo y keyboard-first.
+//!
+//! Arranque: rutas → logs → config (descubre perfiles la primera vez) →
+//! sesión → temas → ventana. Todo lo que toca disco ocurre aquí antes de
+//! abrir la ventana, o en tareas de fondo después.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod actions;
+mod appearance;
+mod fuzzy;
+mod icon_ids;
+mod keymap;
+mod logging;
+mod model;
+mod palette;
+mod panes;
+mod settings;
+mod sidebar;
+mod spawn_plan;
+mod statusbar;
+#[cfg(feature = "studio")]
+mod studio;
+mod tab_info;
+mod titlebar;
+mod workspace_view;
+mod wsl_dialog;
+
+use std::path::PathBuf;
+
+use axf_config::ConfigPaths;
+use axf_term_view::{SendBacktab, SendTab, TERMINAL_CONTEXT};
+use axf_ui::Assets;
+use axf_ui::gpui::{
+    App, AppContext as _, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, point,
+    px, size,
+};
+
+use actions::{
+    PALETTE_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT, palette as palette_nav,
+    settings as settings_nav, sidebar as nav,
+};
+use keymap::{ActiveKeymap, Keymap};
+use model::{AppModel, Startup};
+use workspace_view::WorkspaceView;
+
+/// Atajos internos (no configurables): navegación de paleta, sidebar y
+/// diálogos, y Tab/Shift+Tab para la terminal.
+pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("tab", SendTab, Some(TERMINAL_CONTEXT)),
+        KeyBinding::new("shift-tab", SendBacktab, Some(TERMINAL_CONTEXT)),
+        KeyBinding::new("down", palette_nav::Next, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("up", palette_nav::Previous, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("ctrl-n", palette_nav::Next, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("ctrl-p", palette_nav::Previous, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("tab", palette_nav::Next, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("shift-tab", palette_nav::Previous, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("escape", palette_nav::Cancel, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("escape", palette_nav::Cancel, Some(WSL_CONTEXT)),
+        KeyBinding::new("escape", settings_nav::Cancel, Some(SETTINGS_CONTEXT)),
+        KeyBinding::new("ctrl-s", settings_nav::Save, Some(SETTINGS_CONTEXT)),
+        KeyBinding::new(
+            "ctrl-tab",
+            settings_nav::NextSection,
+            Some(SETTINGS_CONTEXT),
+        ),
+        KeyBinding::new(
+            "ctrl-shift-tab",
+            settings_nav::PreviousSection,
+            Some(SETTINGS_CONTEXT),
+        ),
+        KeyBinding::new("down", nav::Next, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("up", nav::Previous, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("enter", nav::Activate, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("space", nav::Activate, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("left", nav::Collapse, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("right", nav::Expand, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("escape", nav::Escape, Some(SIDEBAR_CONTEXT)),
+    ]
+}
+
+/// Lee todo lo necesario antes de abrir la ventana.
+fn load_startup(paths: ConfigPaths) -> Startup {
+    let mut warnings = Vec::new();
+    if let Err(error) = paths.ensure() {
+        warnings.push(error.to_string());
+    }
+    let loaded = axf_config::load_or_create(&paths.config);
+    warnings.extend(loaded.warning);
+    let config_text = axf_config::read_config_text(&paths.config).unwrap_or_default();
+    let session = axf_workspace::load_or_recover(&paths.session);
+    warnings.extend(session.warning);
+    let themes = appearance::catalog(axf_ui::theme::load_dir(&paths.themes));
+    warnings.extend(
+        themes
+            .errors
+            .iter()
+            .map(|error| format!("Tema inválido: {error}")),
+    );
+    Startup {
+        config: loaded.config,
+        config_text,
+        paths,
+        themes,
+        workspace: session.workspace,
+        save_session: !session.preserve_file,
+        warnings,
+        open_folders: Vec::new(),
+    }
+}
+
+#[expect(
+    clippy::print_stderr,
+    reason = "fallo fatal de arranque, antes de que exista una ventana"
+)]
+fn main() {
+    let paths = match ConfigPaths::resolve() {
+        Ok(paths) => paths,
+        Err(error) => {
+            eprintln!("axfterm: no se encontró el directorio de configuración: {error}");
+            std::process::exit(1);
+        }
+    };
+    logging::init(&paths.logs);
+    #[cfg_attr(
+        not(feature = "studio"),
+        expect(unused_mut, reason = "Studio quita sus argumentos")
+    )]
+    let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    #[cfg(feature = "studio")]
+    let studio = studio::parse_args(&mut args);
+    let folders: Vec<PathBuf> = args
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|path| path.exists())
+        .collect();
+    let mut startup = load_startup(paths);
+    startup.open_folders = folders;
+    #[cfg(feature = "studio")]
+    let studio = match studio.map(|launch| studio::prepare(&mut startup).map(|seed| (launch, seed)))
+    {
+        Some(Ok(studio)) => Some(studio),
+        Some(Err(error)) => {
+            eprintln!("axfterm studio: {error}");
+            std::process::exit(1);
+        }
+        None => None,
+    };
+
+    axf_ui::gpui::application()
+        .with_assets(Assets)
+        .run(move |cx: &mut App| {
+            axf_ui::init(cx);
+            startup
+                .warnings
+                .extend(appearance::apply(cx, &startup.config, &startup.themes));
+            let keymap = Keymap::resolve(&startup.config.keymap);
+            keymap.install(cx);
+            startup.warnings.extend(keymap.errors.iter().cloned());
+            cx.set_global(ActiveKeymap(keymap));
+
+            #[cfg(feature = "studio")]
+            let window_size = if studio.is_some() {
+                size(px(1440.0), px(900.0))
+            } else {
+                size(px(1280.0), px(800.0))
+            };
+            #[cfg(not(feature = "studio"))]
+            let window_size = size(px(1280.0), px(800.0));
+            let bounds = Bounds::centered(None, window_size, cx);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Axfterm".into()),
+                    appears_transparent: true,
+                    traffic_light_position: Some(point(px(9.0), px(9.0))),
+                }),
+                app_owns_titlebar_drag: true,
+                window_min_size: Some(size(px(720.0), px(480.0))),
+                ..Default::default()
+            };
+            let opened = axf_ui::gpui::open_window(options, cx, move |window, cx| {
+                let model = cx.new(|cx| AppModel::new(startup, cx));
+                let closing = model.clone();
+                window.on_window_should_close(cx, move |_, cx| {
+                    closing.update(cx, |model, _| model.save_now());
+                    true
+                });
+                cx.new(|cx| WorkspaceView::new(model, window, cx))
+            });
+            match opened {
+                Err(error) => {
+                    tracing::error!("no se pudo abrir la ventana: {error}");
+                    cx.quit();
+                }
+                #[cfg(feature = "studio")]
+                Ok((handle, view)) => {
+                    if let Some((launch, seed)) = studio {
+                        view.update(cx, |view, cx| view.studio_seed(seed, cx));
+                        cx.spawn(async move |cx| studio::run(launch, handle, view, cx).await)
+                            .detach();
+                    }
+                }
+                #[cfg(not(feature = "studio"))]
+                Ok(_) => {}
+            }
+        });
+}

@@ -1,0 +1,229 @@
+//! Esquema de `config.toml` (versión 1).
+//!
+//! El archivo es la interfaz de configuración: se edita a mano y se recarga en
+//! caliente. Los campos desconocidos son un error para que un typo no se
+//! ignore en silencio, y los rangos se validan sin recortes silenciosos.
+
+mod keymap;
+mod load;
+pub mod ranges;
+mod template;
+mod validate;
+
+pub use keymap::{KeyChords, KeymapConfig, MAX_KEYMAP_ENTRIES};
+pub(crate) use load::read_source;
+pub use load::{LoadedConfig, load, load_or_create, load_or_create_with, parse_str};
+pub use template::default_template;
+
+use crate::profiles::{Profile, ProfileId, fallback_profile};
+use serde::{Deserialize, Serialize};
+
+/// Versión de esquema que entiende esta build.
+pub const CONFIG_SCHEMA_VERSION: u32 = 1;
+/// Tamaño máximo de `config.toml`.
+pub const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
+/// Líneas de scrollback configurables por terminal.
+pub const MAX_SCROLLBACK_LINES: u32 = 50_000;
+/// Máximo de agentes definidos por el usuario.
+pub const MAX_CUSTOM_AGENTS: usize = 32;
+
+/// Configuración completa.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    /// Versión del esquema (`schema_version = 1`).
+    #[serde(default = "schema_version")]
+    pub schema_version: u32,
+    /// Interfaz.
+    #[serde(default)]
+    pub ui: UiConfig,
+    /// Terminal.
+    #[serde(default)]
+    pub terminal: TerminalConfig,
+    /// Perfiles de terminal en orden de menú (`[[profiles]]`).
+    #[serde(default)]
+    pub profiles: Vec<Profile>,
+    /// Detección de agentes.
+    #[serde(default)]
+    pub agents: AgentsConfig,
+    /// Atajos de teclado.
+    #[serde(default)]
+    pub keymap: KeymapConfig,
+}
+
+fn schema_version() -> u32 {
+    CONFIG_SCHEMA_VERSION
+}
+
+impl Default for Config {
+    /// Configuración mínima válida con el perfil de respaldo de la plataforma.
+    fn default() -> Self {
+        Self::with_profiles(vec![fallback_profile()], None)
+    }
+}
+
+impl Config {
+    /// Configuración por defecto con unos perfiles dados. `default_profile`
+    /// cae en el primero si es `None`.
+    pub fn with_profiles(profiles: Vec<Profile>, default_profile: Option<ProfileId>) -> Self {
+        let default_profile = default_profile
+            .or_else(|| profiles.first().map(|profile| profile.id.clone()))
+            .unwrap_or_default();
+        Self {
+            schema_version: CONFIG_SCHEMA_VERSION,
+            ui: UiConfig::default(),
+            terminal: TerminalConfig {
+                default_profile,
+                ..TerminalConfig::default()
+            },
+            profiles,
+            agents: AgentsConfig::default(),
+            keymap: KeymapConfig::default(),
+        }
+    }
+
+    /// Perfil por id.
+    pub fn profile(&self, id: &ProfileId) -> Option<&Profile> {
+        self.profiles.iter().find(|profile| &profile.id == id)
+    }
+
+    /// Perfil por defecto (siempre existe en una config validada).
+    pub fn default_profile(&self) -> Option<&Profile> {
+        self.profile(&self.terminal.default_profile)
+    }
+}
+
+/// `[ui]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiConfig {
+    /// Tema activo por nombre (built-in o archivo de `themes/`).
+    pub theme: String,
+    /// Familia de la UI; `None` usa la cadena recomendada de la plataforma.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    /// Tamaño base de la UI en píxeles lógicos (11–24). Todo tamaño de la UI
+    /// se deriva de él.
+    pub font_size: f32,
+    /// Escala global de la UI (0.8–2.0), aparte del DPI del monitor.
+    pub scale: f32,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            theme: "One Dark".into(),
+            font_family: None,
+            font_size: 14.0,
+            scale: 1.0,
+        }
+    }
+}
+
+/// Forma del cursor del terminal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CursorStyle {
+    /// Bloque.
+    #[default]
+    Block,
+    /// Barra vertical.
+    Bar,
+    /// Subrayado.
+    Underline,
+}
+
+impl CursorStyle {
+    /// Valor textual en `config.toml`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Block => "block",
+            Self::Bar => "bar",
+            Self::Underline => "underline",
+        }
+    }
+}
+
+/// `[terminal]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TerminalConfig {
+    /// Perfil de las pestañas nuevas; si falta, el primero de `[[profiles]]`.
+    pub default_profile: ProfileId,
+    /// Familia monoespaciada; `None` usa la cadena recomendada.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    /// Tamaño de fuente del terminal (8–32).
+    pub font_size: f32,
+    /// Multiplicador de altura de línea (1.0–2.5).
+    pub line_height: f32,
+    /// Líneas de historial por terminal (0–50000).
+    pub scrollback_lines: u32,
+    /// Forma del cursor.
+    pub cursor_style: CursorStyle,
+    /// Parpadeo del cursor.
+    pub cursor_blink: bool,
+}
+
+impl Default for TerminalConfig {
+    fn default() -> Self {
+        Self {
+            default_profile: ProfileId::default(),
+            font_family: None,
+            font_size: 13.0,
+            line_height: 1.0,
+            scrollback_lines: 10_000,
+            cursor_style: CursorStyle::Block,
+            cursor_blink: true,
+        }
+    }
+}
+
+/// `[agents]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AgentsConfig {
+    /// Detección activa.
+    pub enabled: bool,
+    /// Intervalo del escaneo de procesos en milisegundos (500–5000).
+    pub scan_interval_ms: u64,
+    /// Avisar cuando un agente necesita al usuario.
+    pub notify_on_attention: bool,
+    /// Agentes definidos por el usuario (`[[agents.custom]]`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom: Vec<CustomAgent>,
+}
+
+impl Default for AgentsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            scan_interval_ms: 1500,
+            notify_on_attention: true,
+            custom: Vec::new(),
+        }
+    }
+}
+
+/// Agente definido por el usuario (`[[agents.custom]]`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomAgent {
+    /// Id estable (slug).
+    pub id: String,
+    /// Nombre visible.
+    pub label: String,
+    /// Nombres de ejecutable que lo identifican (`aider`, `aider.exe`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub binaries: Vec<String>,
+    /// Fragmentos del argv que lo identifican cuando corre bajo un intérprete
+    /// (`node .../my-agent/cli.js`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub script_markers: Vec<String>,
+    /// Icono: id de catálogo o ruta a una imagen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Argumentos que reanudan la última sesión (`--continue`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resume_args: Vec<String>,
+}

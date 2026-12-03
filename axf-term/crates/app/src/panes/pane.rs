@@ -1,0 +1,178 @@
+//! Un panel: su tira de pestañas y la terminal activa.
+//!
+//! El cuerpo acepta pestañas arrastradas: el centro las mueve aquí y los
+//! bordes crean un split (ver `drop_zone`).
+
+use axf_ui::components::{Button, EmptyState, SurfaceExt as _};
+use axf_ui::gpui::prelude::FluentBuilder as _;
+use axf_ui::gpui::{
+    AnyElement, Context, DragMoveEvent, Entity, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Render, ScrollHandle, Styled as _, Window, div, relative,
+};
+use axf_ui::{icons, theme};
+use axf_workspace::PaneId;
+
+use super::drag::TabDrag;
+use super::drop_zone::{DropZone, Rect, drop_zone};
+use crate::model::AppModel;
+
+/// Vista de un panel.
+pub(crate) struct PaneView {
+    pub(super) pane: PaneId,
+    pub(super) model: Entity<AppModel>,
+    pub(super) scroll: ScrollHandle,
+    hover_zone: Option<DropZone>,
+}
+
+impl std::fmt::Debug for PaneView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PaneView")
+            .field("pane", &self.pane)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PaneView {
+    pub(super) fn new(pane: PaneId, model: Entity<AppModel>, cx: &mut Context<'_, Self>) -> Self {
+        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        Self {
+            pane,
+            model,
+            scroll: ScrollHandle::new(),
+            hover_zone: None,
+        }
+    }
+
+    fn render_body(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        let model = self.model.read(cx);
+        let active = model
+            .workspace
+            .pane(self.pane)
+            .and_then(|pane| pane.active)
+            .and_then(|tab| Some((tab, model.workspace.tab(tab)?.terminal_id)));
+        let Some((tab, terminal)) = active else {
+            return super::welcome::render(&self.model, self.pane, cx);
+        };
+        if let Some(view) = model.terminal_view(terminal) {
+            return view.clone().into_any_element();
+        }
+        if let Some(error) = model.terminal_error(terminal) {
+            let error = error.to_owned();
+            return EmptyState::new(
+                icons::ALERT_TRIANGLE,
+                "No se pudo arrancar la terminal",
+                error,
+            )
+            .action(
+                Button::new("pane-retry", "Reintentar")
+                    .icon(icons::RESTART)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.model
+                            .update(cx, |model, cx| model.restart_terminal(tab, window, cx));
+                    })),
+            )
+            .into_any_element();
+        }
+        // Pestaña restaurada que aún no arrancó: se crea fuera del render.
+        cx.defer_in(window, move |this, window, cx| {
+            this.model.update(cx, |model, cx| {
+                model.ensure_terminal(tab, false, window, cx)
+            });
+        });
+        div().size_full().into_any_element()
+    }
+
+    fn render_drop_overlay(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let zone = self.hover_zone.filter(|_| cx.has_active_drag())?;
+        let ui = theme::tokens(cx);
+        let metrics = theme::metrics(cx);
+        let overlay = div()
+            .absolute()
+            .rounded(metrics.radius_lg())
+            .bg(ui.accent_soft)
+            .border_2()
+            .border_color(ui.accent_muted);
+        let overlay = match zone {
+            DropZone::Center => overlay.inset_0(),
+            DropZone::Left => overlay.top_0().left_0().h_full().w(relative(0.5)),
+            DropZone::Right => overlay.top_0().right_0().h_full().w(relative(0.5)),
+            DropZone::Top => overlay.top_0().left_0().w_full().h(relative(0.5)),
+            DropZone::Bottom => overlay.bottom_0().left_0().w_full().h(relative(0.5)),
+        };
+        Some(overlay.into_any_element())
+    }
+}
+
+impl Render for PaneView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let metrics = theme::metrics(cx);
+        let ui = theme::tokens(cx);
+        let focused = self.model.read(cx).workspace.focused().pane == self.pane;
+        let multi = self.model.read(cx).workspace.layout().leaves().len() > 1;
+        let pane = self.pane;
+        let edge = metrics.tab_drop_edge_ratio();
+        let strip = self.render_tab_strip(cx);
+        let body = self.render_body(window, cx);
+        let overlay = self.render_drop_overlay(cx);
+        let canvas = theme::terminal_palette(cx).background;
+        // Tarjeta de lienzo: con varios paneles, el enfocado lleva anillo y
+        // halo de acento; con uno solo no hace falta marcarlo.
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .canvas_surface(ui, metrics, focused && multi)
+            .bg(canvas)
+            .child(strip)
+            .child(
+                div()
+                    .id(("pane-body", pane.get()))
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(body)
+                    .children(overlay)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            let focused = this.model.read(cx).workspace.focused().pane == pane;
+                            if !focused {
+                                this.model
+                                    .update(cx, |model, cx| model.activate_pane(pane, window, cx));
+                            }
+                        }),
+                    )
+                    .on_drag_move(cx.listener(
+                        move |this, event: &DragMoveEvent<TabDrag>, _, cx| {
+                            let bounds = event.bounds;
+                            let rect = Rect {
+                                x: f32::from(bounds.origin.x),
+                                y: f32::from(bounds.origin.y),
+                                w: f32::from(bounds.size.width),
+                                h: f32::from(bounds.size.height),
+                            };
+                            let position = event.event.position;
+                            let inside = bounds.contains(&position);
+                            let zone = inside.then(|| {
+                                drop_zone(rect, f32::from(position.x), f32::from(position.y), edge)
+                            });
+                            if zone != this.hover_zone {
+                                this.hover_zone = zone;
+                                cx.notify();
+                            }
+                        },
+                    ))
+                    .on_drop(cx.listener(move |this, drag: &TabDrag, window, cx| {
+                        let zone = this.hover_zone.take().unwrap_or(DropZone::Center);
+                        let tab = drag.tab;
+                        this.model.update(cx, |model, cx| {
+                            model.drop_tab_on_pane(tab, pane, zone, window, cx);
+                        });
+                    }))
+                    .when(cx.has_active_drag(), |this| this.cursor_grabbing()),
+            )
+    }
+}

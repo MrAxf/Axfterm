@@ -1,0 +1,404 @@
+//! `TerminalElement`: elemento GPUI que pinta el grid de una `TerminalView`.
+//!
+//! - `layout`: métricas de celda (fuente, ancho, altura de línea).
+//! - `text`: colores de celda y runs de texto por fila.
+//! - `paint`: fondos, selección, enlaces, cursor y scrollbar.
+//! - `block_glyph`: elementos de bloque (U+2580–U+259F) como quads.
+//!
+//! `prepaint` informa del tamaño a la vista (resize del parser y del PTY) y
+//! shapea solo las filas sin caché; `paint` no shapea nada.
+
+mod block_glyph;
+mod layout;
+mod paint;
+mod text;
+
+pub(crate) use layout::{GridGeometry, Metrics, pixels_to_u16};
+
+use crate::debug::DebugRender;
+use crate::render_state::RenderState;
+use crate::view::TerminalView;
+use axf_core::{CursorShape, CursorSnapshot};
+use axf_ui::gpui::{
+    App, Bounds, Element, ElementId, Entity, GlobalElementId, Hitbox, HitboxBehavior,
+    InspectorElementId, IntoElement, LayoutId, Pixels, Point, ShapedLine, Size, Style, TextAlign,
+    TextRun, UnderlineStyle, Window, fill, point, px, size,
+};
+use paint::{GridPainter, paint_scrollbar};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+/// Elemento de render del grid. Se crea en cada `render` de la vista.
+pub(crate) struct TerminalElement {
+    pub(crate) view: Entity<TerminalView>,
+    pub(crate) state: Rc<RefCell<RenderState>>,
+    pub(crate) metrics: Metrics,
+    pub(crate) debug: DebugRender,
+    /// Texto de composición del IME, pintado sobre el cursor.
+    pub(crate) preedit: String,
+    /// Foco y fase del parpadeo del cursor.
+    pub(crate) cursor: CursorPaint,
+    /// Scrollbar overlay; `None` = oculta.
+    pub(crate) scrollbar: Option<ScrollbarPaint>,
+}
+
+/// Cómo pintar el cursor en este frame.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CursorPaint {
+    /// Terminal enfocada en una ventana activa: sin foco, cursor hueco.
+    pub(crate) focused: bool,
+    /// Fase visible del parpadeo.
+    pub(crate) visible: bool,
+}
+
+/// Cómo pintar la scrollbar overlay en este frame.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ScrollbarPaint {
+    /// Opacidad del desvanecido (0..=1).
+    pub(crate) opacity: f32,
+    /// Ancho del pulgar.
+    pub(crate) width: Pixels,
+    /// Ratón encima o arrastrando: pulgar más visible y con carril.
+    pub(crate) emphasized: bool,
+    /// Ancho del carril a la derecha del grid (el padding de la vista).
+    pub(crate) lane: Pixels,
+}
+
+/// Resultado de `prepaint`: filas shapeadas y geometría del frame.
+pub(crate) struct PrepaintState {
+    lines: Vec<(usize, ShapedLine)>,
+    preedit: Option<(ShapedLine, Point<Pixels>)>,
+    /// Glifo bajo un cursor de bloque sólido, en el color del fondo.
+    cursor_glyph: Option<ShapedLine>,
+    rows: usize,
+    cols: usize,
+    origin: Point<Pixels>,
+    /// Zona del grid para el cursor de ratón pedido con `OSC 22`.
+    hitbox: Hitbox,
+}
+
+impl TerminalElement {
+    /// Shapea las filas visibles reutilizando la caché de las no dañadas.
+    fn shape_rows(&self, visible: usize, window: &mut Window) -> Vec<(usize, ShapedLine)> {
+        let mut state = self.state.borrow_mut();
+        let mut lines = Vec::with_capacity(visible);
+        for row in 0..visible {
+            if let Some(cached) = state.cache[row].as_ref() {
+                lines.push((row, cached.clone()));
+                continue;
+            }
+            let RenderState {
+                cells,
+                combining,
+                cache,
+                scratch_text,
+                scratch_runs,
+                ..
+            } = &mut *state;
+            text::row_text_runs(
+                &cells[row],
+                &combining[row],
+                &self.metrics,
+                self.debug,
+                scratch_text,
+                scratch_runs,
+            );
+            let line = window.text_system().shape_line(
+                scratch_text.clone().into(),
+                self.metrics.font_size,
+                scratch_runs,
+                None,
+            );
+            cache[row] = Some(line.clone());
+            lines.push((row, line));
+        }
+        lines
+    }
+
+    /// Shapea el preedit del IME en la posición del cursor.
+    fn shape_preedit(
+        &self,
+        cursor: Option<CursorSnapshot>,
+        origin: Point<Pixels>,
+        window: &mut Window,
+    ) -> Option<(ShapedLine, Point<Pixels>)> {
+        if self.preedit.is_empty() {
+            return None;
+        }
+        let cursor = cursor.unwrap_or(CursorSnapshot {
+            line: 0,
+            column: 0,
+            shape: CursorShape::Block,
+        });
+        let run = TextRun {
+            len: self.preedit.len(),
+            font: self.metrics.font.clone(),
+            color: self.metrics.palette.foreground,
+            background_color: None,
+            underline: Some(UnderlineStyle {
+                thickness: px(1.0),
+                color: Some(self.metrics.palette.cursor),
+                wavy: false,
+            }),
+            strikethrough: None,
+        };
+        let line = window.text_system().shape_line(
+            self.preedit.clone().into(),
+            self.metrics.font_size,
+            &[run],
+            None,
+        );
+        let origin = point(
+            origin.x + self.metrics.cell_width * cursor.column,
+            origin.y + self.metrics.line_height * cursor.line,
+        );
+        Some((line, origin))
+    }
+}
+
+impl TerminalElement {
+    /// Shapea el carácter bajo un cursor de bloque sólido para pintarlo
+    /// invertido encima del bloque.
+    fn shape_cursor_glyph(&self, window: &mut Window) -> Option<ShapedLine> {
+        if !self.cursor.focused || !self.cursor.visible || !self.preedit.is_empty() {
+            return None;
+        }
+        let state = self.state.borrow();
+        let cursor = state
+            .cursor
+            .filter(|cursor| cursor.shape == CursorShape::Block)?;
+        let cell = state.cells.get(cursor.line)?.get(cursor.column)?;
+        // Los bloques bajo el cursor se pintan como quads en `paint`.
+        if cell.attrs.hidden
+            || cell.ch == ' '
+            || cell.ch == '\0'
+            || block_glyph::block_glyph(cell.ch).is_some()
+        {
+            return None;
+        }
+        let mut text = String::from(cell.ch);
+        for (column, extra) in &state.combining[cursor.line] {
+            if *column == cursor.column {
+                text.push(*extra);
+            }
+        }
+        let mut glyph_font = self.metrics.font.clone();
+        if cell.attrs.bold {
+            glyph_font = glyph_font.bold();
+        }
+        if cell.attrs.italic {
+            glyph_font = glyph_font.italic();
+        }
+        let run = TextRun {
+            len: text.len(),
+            font: glyph_font,
+            color: self.metrics.palette.background,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        Some(
+            window
+                .text_system()
+                .shape_line(text.into(), self.metrics.font_size, &[run], None),
+        )
+    }
+}
+
+impl Element for TerminalElement {
+    type RequestLayoutState = ();
+    type PrepaintState = PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let layout = window.request_layout(
+            Style {
+                size: Size::full(),
+                ..Default::default()
+            },
+            std::iter::empty(),
+            cx,
+        );
+        (layout, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let (cols, rows) = self.metrics.grid_for(bounds.size.width, bounds.size.height);
+
+        self.view
+            .update(cx, |view, _| view.observe_bounds(bounds, cols, rows));
+
+        let (visible, cursor) = {
+            let state = self.state.borrow();
+            (rows.min(state.rows), state.cursor)
+        };
+        let lines = self.shape_rows(visible, window);
+        let preedit = self.shape_preedit(cursor, bounds.origin, window);
+        let cursor_glyph = self.shape_cursor_glyph(window);
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+
+        PrepaintState {
+            lines,
+            preedit,
+            cursor_glyph,
+            rows,
+            cols,
+            origin: bounds.origin,
+            hitbox,
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let state = self.state.borrow();
+        // El cursor de ratón solo puede fijarse durante `paint`; se limita al
+        // grid para no cambiarlo sobre overlays ni sobre el resto de la ventana.
+        if let Some(style) = state.mouse_cursor {
+            window.set_cursor_style(style, &prepaint.hitbox);
+        }
+        let metrics = &self.metrics;
+        let line_height = metrics.line_height;
+        let rows = prepaint.rows.min(state.rows);
+        let painter = GridPainter {
+            origin: prepaint.origin,
+            cols: prepaint.cols.min(state.cols),
+            metrics,
+        };
+
+        window.paint_layer(bounds, |window| {
+            // Fondo del grid: las celdas con color por defecto deben usar la
+            // paleta del terminal aunque el contenedor tenga otro token.
+            window.paint_quad(fill(bounds, metrics.palette.background));
+
+            for row in 0..rows {
+                painter.row_background(&state.cells[row], row, self.debug, window);
+            }
+
+            if let Some(selection) = state.selection {
+                for row in 0..rows {
+                    painter.selection_row(selection, row, window);
+                }
+            }
+
+            for row in 0..rows {
+                painter.block_glyphs_row(&state.cells[row], row, window);
+            }
+
+            for (row, line) in &prepaint.lines {
+                if *row >= rows {
+                    continue;
+                }
+                let line_origin = point(painter.origin.x, painter.origin.y + line_height * *row);
+                let _ = line.paint(line_origin, line_height, TextAlign::Left, None, window, cx);
+            }
+
+            for row in 0..rows {
+                for link in &state.links[row] {
+                    painter.hyperlink(link, row, window);
+                }
+            }
+
+            if let Some(cursor) = state.cursor
+                && cursor.line < rows
+                && cursor.column < painter.cols
+            {
+                let cell = state.cells[cursor.line].get(cursor.column);
+                let wide = cell.is_some_and(|cell| cell.attrs.wide);
+                painter.cursor(cursor, self.cursor, wide, window);
+                // Bloque bajo un cursor de bloque sólido: invertido, como el
+                // glifo de `shape_cursor_glyph`.
+                if let Some(glyph) = cell
+                    .filter(|cell| !cell.attrs.hidden)
+                    .and_then(|cell| block_glyph::block_glyph(cell.ch))
+                    && self.cursor.focused
+                    && self.cursor.visible
+                    && self.preedit.is_empty()
+                    && cursor.shape == CursorShape::Block
+                {
+                    painter.block(
+                        glyph,
+                        cursor.column,
+                        cursor.line,
+                        metrics.palette.background,
+                        window,
+                    );
+                }
+                if let Some(glyph) = &prepaint.cursor_glyph {
+                    let origin = point(
+                        painter.origin.x + metrics.cell_width * cursor.column,
+                        painter.origin.y + line_height * cursor.line,
+                    );
+                    let _ = glyph.paint(origin, line_height, TextAlign::Left, None, window, cx);
+                }
+            }
+
+            if let Some((line, origin)) = &prepaint.preedit {
+                window.paint_quad(fill(
+                    Bounds::new(
+                        point(origin.x, origin.y),
+                        size(line.width().max(metrics.cell_width), line_height),
+                    ),
+                    metrics.palette.background.opacity(0.96),
+                ));
+                let _ = line.paint(*origin, line_height, TextAlign::Left, None, window, cx);
+            }
+
+            if let Some(scrollbar) = self.scrollbar {
+                paint_scrollbar(
+                    bounds,
+                    rows,
+                    state.display_offset,
+                    state.history_size,
+                    scrollbar,
+                    metrics,
+                    window,
+                );
+            }
+
+            if state.bell_flash {
+                window.paint_quad(fill(bounds, metrics.palette.cursor.opacity(0.06)));
+            }
+
+            if self.debug.row_lines {
+                painter.row_lines(rows, window);
+            }
+        });
+    }
+}
+
+impl IntoElement for TerminalElement {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
