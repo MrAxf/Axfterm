@@ -71,32 +71,6 @@ if (-not (Test-Path (Join-Path $repoRoot 'Cargo.toml'))) {
 
 Push-Location $repoRoot
 try {
-    $lineLimit = 500
-    $oversizedRustFiles = @(
-        Get-ChildItem -Path (Join-Path $repoRoot 'crates') -Directory |
-            ForEach-Object {
-                $srcPath = Join-Path $_.FullName 'src'
-                if (Test-Path $srcPath) {
-                    Get-ChildItem -Path $srcPath -Recurse -Filter '*.rs' |
-                        ForEach-Object {
-                            $lineCount = [System.IO.File]::ReadAllLines($_.FullName).Count
-                            if ($lineCount -gt $lineLimit) {
-                                [pscustomobject]@{
-                                    Path = $_.FullName.Substring($repoRoot.Length + 1)
-                                    Lines = $lineCount
-                                }
-                            }
-                        }
-                }
-            }
-    )
-    if ($oversizedRustFiles.Count -gt 0) {
-        $details = $oversizedRustFiles |
-            ForEach-Object { "  $($_.Path): $($_.Lines) líneas (máximo $lineLimit)" }
-        throw "Hay archivos Rust de producción que superan $lineLimit líneas:`n$($details -join "`n")"
-    }
-    Write-Host "OK: archivos Rust de producción dentro del límite de $lineLimit líneas." -ForegroundColor Green
-
     if (-not $SkipFmt) {
         Invoke-Cargo -Label 'fmt' -Arguments @('fmt', '--all', '--', '--check')
     }

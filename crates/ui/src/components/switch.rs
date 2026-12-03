@@ -81,10 +81,8 @@ impl RenderOnce for SwitchField {
         let state = theme::state(cx);
         let ui = state.theme.ui;
         let metrics = state.metrics;
-        let unit = f32::from(metrics.font_size);
-        let track_w = px(unit * 2.0);
-        let track_h = px(unit * 1.125);
-        let inset = px(unit * 0.125);
+        let (track_w, track_h) = metrics.switch_track();
+        let inset = metrics.switch_inset();
         let thumb = track_h - inset * 2.0;
         let travel = track_w - thumb - inset * 2.0;
         let radius = track_h * 0.5;

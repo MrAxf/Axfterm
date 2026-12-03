@@ -1,5 +1,11 @@
-//! Pestaña: icono, título, estado y cierre.
+//! Pestaña compacta para la tab strip de cada panel.
+//!
+//! Icono, título, punto de estado y cierre. El cierre aparece al pasar el
+//! ratón y, en la pestaña activa sin estado, siempre; con estado, el punto
+//! ocupa su carril y cede el sitio al cierre en hover. El drag, el drop y el
+//! menú contextual los añade la superficie que la contiene.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::gpui::prelude::FluentBuilder as _;
@@ -7,82 +13,73 @@ use crate::gpui::{
     App, ClickEvent, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, SharedString,
     StatefulInteractiveElement as _, Styled, Window, div,
 };
-use crate::theme;
+use crate::{brand, theme};
 
-use super::icon::{Icon, IconSize, ProfileIcon, ProfileIconSource};
-use super::pill::TabStatus;
-use super::{ClickHandler, ControlSize, IconButton};
+use super::icon::{IconSize, ProfileIcon, ProfileIconSource};
+use super::status::{StatusDot, TabStatus};
+use super::{ClickHandler, ControlSize, IconButton, tooltip};
 
-/// Pestaña presentacional. El drag, el drop y el menú contextual los añade la
-/// superficie que la contiene.
+/// Pestaña presentacional de un panel.
 #[derive(IntoElement)]
 #[expect(
     missing_debug_implementations,
     reason = "components con callbacks no derivan Debug"
 )]
-pub struct Tab {
+pub struct TabView {
     id: SharedString,
     title: SharedString,
-    icon: Option<&'static str>,
-    image_icon: Option<std::path::PathBuf>,
+    icon: Option<ProfileIconSource>,
     active: bool,
     focused: bool,
     status: Option<TabStatus>,
     closable: bool,
     full_width: bool,
+    on_click: Option<ClickHandler>,
     on_close: Option<ClickHandler>,
 }
 
-impl Tab {
+impl TabView {
     /// Crea una pestaña.
     pub fn new(id: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
             title: title.into(),
             icon: None,
-            image_icon: None,
             active: false,
             focused: false,
             status: None,
             closable: true,
             full_width: false,
+            on_click: None,
             on_close: None,
         }
     }
 
-    /// Icono de la pestaña.
+    /// Icono del registro (`icons::*`); las marcas conservan su color.
     pub fn icon(mut self, icon: &'static str) -> Self {
-        self.icon = Some(icon);
+        self.icon = Some(ProfileIconSource::Svg(icon));
         self
     }
 
-    /// Icono raster/SVG de un perfil; sustituye al icono Tabler.
-    pub fn image_icon(mut self, path: impl Into<std::path::PathBuf>) -> Self {
-        self.image_icon = Some(path.into());
+    /// Imagen en disco (icono de perfil); cae a Tabler si no carga.
+    pub fn image_icon(mut self, path: impl Into<PathBuf>) -> Self {
+        self.icon = Some(ProfileIconSource::Image(path.into()));
         self
     }
 
     /// Icono con origen explícito.
     pub fn icon_source(mut self, source: ProfileIconSource) -> Self {
-        match source {
-            ProfileIconSource::Svg(path) => {
-                self.icon = Some(path);
-                self.image_icon = None;
-            }
-            ProfileIconSource::Image(path) => {
-                self.image_icon = Some(path);
-            }
-        }
+        self.icon = Some(source);
         self
     }
 
-    /// Pestaña activa.
+    /// Pestaña activa de su panel.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
     }
 
-    /// Pestaña activa en el panel enfocado.
+    /// El panel de la pestaña tiene el foco (pinta el indicador de acento).
     pub fn focused(mut self, focused: bool) -> Self {
         self.focused = focused;
         self
@@ -100,9 +97,18 @@ impl Tab {
         self
     }
 
-    /// Ocupa todo el ancho de su contenedor (tab strip con ancho fijo).
+    /// Ocupa todo el ancho de su contenedor.
     pub fn full_width(mut self) -> Self {
         self.full_width = true;
+        self
+    }
+
+    /// Acción al pulsar la pestaña.
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(handler));
         self
     }
 
@@ -116,138 +122,131 @@ impl Tab {
     }
 }
 
-impl RenderOnce for Tab {
+impl RenderOnce for TabView {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = theme::state(cx);
         let ui = state.theme.ui;
         let metrics = state.metrics;
         let active = self.active;
         let focused = self.focused && active;
-        let status = self.status;
-        // La pestaña activa del panel enfocado comparte color con el cuerpo del
-        // terminal: parece abrirse hacia él.
-        let active_background = if focused {
-            ui.background
-        } else {
-            ui.surface_raised.opacity(0.55)
-        };
-        let hover_group = format!("{}-hover", self.id);
-        let hover_background = ui.surface_hover;
-        let icon_color = if focused { ui.accent } else { ui.muted };
-        let text_color = if active && focused { ui.text } else { ui.muted };
-        let icon_source = self
-            .image_icon
-            .clone()
-            .map(ProfileIconSource::Image)
-            .or_else(|| self.icon.map(ProfileIconSource::Svg));
+        let group = SharedString::from(format!("{}-group", self.id));
+        let text_color = if active { ui.text } else { ui.muted };
+        let token_icon = if focused { ui.accent } else { ui.muted };
 
-        let mut element = div()
-            .id(self.id.clone())
-            .group(hover_group.clone())
-            .relative()
-            .when(!self.title.is_empty(), |this| {
-                this.tooltip(super::tooltip::text_tooltip(self.title.clone()))
-            })
-            .flex()
-            .items_center()
-            .gap(metrics.spacing_xs())
-            .h(metrics.tab_height())
-            .px(metrics.spacing_sm())
-            .rounded_t(metrics.radius_md())
+        let icon = self.icon.map(|source| {
+            let color = match &source {
+                ProfileIconSource::Svg(path) => brand::icon_color(path, token_icon),
+                ProfileIconSource::Image(_) => token_icon,
+            };
+            ProfileIcon::new(source)
+                .size(IconSize::Custom(metrics.control_icon_sm()))
+                .color(color)
+        });
+
+        let title = div()
+            .flex_1()
+            .min_w_0()
             .overflow_hidden()
-            .cursor_pointer()
-            .text_color(text_color)
-            .when(self.full_width, |this| this.w_full())
-            .when(active, |this| this.bg(active_background))
-            .when(!active, |this| {
-                this.hover(move |this| this.bg(hover_background))
-                    .active(move |this| this.bg(ui.surface_active))
-            })
-            .when_some(icon_source, |this, source| {
-                this.child(
-                    div()
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size(metrics.tab_icon())
-                        .flex_shrink_0()
-                        .child(
-                            ProfileIcon::new(source)
-                                .size(IconSize::Custom(metrics.tab_icon()))
-                                .color(icon_color),
-                        ),
-                )
-            });
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .child(self.title.clone());
 
-        element = element.child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(self.title.clone()),
-        );
-
-        // El estado va como glifo propio entre el título y la "x": el icono de
-        // la app queda intacto y la información se lee sin superponerse.
-        if let Some(status) = status {
-            element = element.child(
-                div()
-                    .id(format!("{}-status", self.id))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(metrics.icon_md())
-                    .tooltip(super::tooltip::text_tooltip(status.label()))
-                    .child(
-                        Icon::new(status.icon())
-                            .size(IconSize::Sm)
-                            .color(status.tone().color(ui))
-                            .spin(status.is_spinning()),
-                    ),
-            );
-        }
-
-        if self.closable {
-            let on_close = self.on_close.clone();
-            let mut close = IconButton::new(
-                SharedString::from(format!("{}-close", self.id)),
-                crate::icons::CLOSE,
-            )
-            .size(ControlSize::Sm)
-            .tooltip("Cerrar pestaña");
-            if let Some(handler) = on_close {
-                close = close.on_click(move |event, window, cx| {
+        // Carril final: punto de estado y/o cierre en el mismo hueco.
+        let status = self.status;
+        let close_always = active && status.is_none();
+        let close = self.closable.then(|| {
+            let mut button = IconButton::new(format!("{}-close", self.id), crate::icons::CLOSE)
+                .size(ControlSize::Xs)
+                .tooltip("Cerrar pestaña");
+            if let Some(handler) = self.on_close.clone() {
+                button = button.on_click(move |event, window, cx| {
                     cx.stop_propagation();
                     handler(event, window, cx);
                 });
             }
-            // Con muchas pestañas el cierre de las inactivas solo aparece al
-            // pasar el ratón; la activa lo muestra siempre.
-            element = element.child(
-                div()
-                    .flex_shrink_0()
-                    .when(!active, |this| {
-                        this.opacity(0.0)
-                            .group_hover(hover_group.clone(), |this| this.opacity(1.0))
-                    })
-                    .child(close),
-            );
-        }
-        if focused {
-            element = element.child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .h(metrics.tab_indicator())
-                    .bg(ui.accent),
-            );
-        }
-        element
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(!close_always, |this| {
+                    this.opacity(0.0)
+                        .group_hover(group.clone(), |this| this.opacity(1.0))
+                })
+                .child(button)
+        });
+        let trailing = div()
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .size(metrics.control_height_xs())
+            .when_some(status, |this, status| {
+                this.child(
+                    div()
+                        .when(self.closable, |this| {
+                            this.group_hover(group.clone(), |this| this.opacity(0.0))
+                        })
+                        .child(StatusDot::new(status)),
+                )
+            })
+            .children(close);
+
+        let on_click = self.on_click.clone();
+        // Píldora: la activa se eleva (acento suave si su panel tiene el foco)
+        // y, con foco, lleva un subrayado corto de acento.
+        let selected_bg = if focused {
+            ui.accent_soft
+        } else {
+            ui.surface_raised
+        };
+        let underline = focused.then(|| {
+            div()
+                .absolute()
+                .left(metrics.spacing_sm())
+                .right(metrics.spacing_sm())
+                .bottom_0()
+                .h(metrics.selection_bar())
+                .rounded(metrics.radius_full())
+                .bg(ui.accent)
+        });
+        div()
+            .id(self.id.clone())
+            .group(group.clone())
+            .relative()
+            .flex()
+            .items_center()
+            .gap(metrics.spacing_xs())
+            .h(metrics.control_height_sm())
+            .pl(metrics.spacing_sm())
+            .pr(metrics.spacing_xxs())
+            .min_w(metrics.tab_min_width())
+            .max_w(metrics.tab_width())
+            .when(self.full_width, |this| this.w_full().max_w_full())
+            .rounded(metrics.radius_md())
+            .cursor_pointer()
+            .text_size(metrics.font_size * ControlSize::Sm.text_scale())
+            .text_color(text_color)
+            .when(!self.title.is_empty(), |this| {
+                let label = match status {
+                    Some(status) => format!("{} · {}", self.title, status.label()),
+                    None => self.title.to_string(),
+                };
+                this.tooltip(tooltip::text_tooltip(label))
+            })
+            .when(active, |this| this.bg(selected_bg))
+            .when(!active, |this| {
+                this.hover(move |this| this.bg(ui.text.opacity(0.06)).text_color(ui.text))
+                    .active(move |this| this.bg(ui.text.opacity(0.1)))
+            })
+            .when_some(on_click, |this, handler| {
+                this.on_click(move |event, window, cx| handler(event, window, cx))
+            })
+            .children(icon)
+            .child(title)
+            .child(trailing)
+            .children(underline)
     }
 }

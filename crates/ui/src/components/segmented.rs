@@ -124,10 +124,18 @@ impl RenderOnce for SegmentedControl {
         let id = self.id;
         let height = self.size.height(metrics);
         let text_size = metrics.font_size * self.size.text_scale();
+        // Pista hundida con el segmento elegido elevado encima.
+        let inset = metrics.spacing_xxs();
+        let height = height - inset * 2.0;
         let mut row = div()
             .flex()
             .items_center()
             .gap(metrics.hairline())
+            .p(inset)
+            .rounded(metrics.radius_md())
+            .bg(ui.background.opacity(0.7))
+            .border_1()
+            .border_color(ui.chrome_border.opacity(0.6))
             .when(self.full_width, |this| this.w_full())
             .when(!self.full_width, |this| this.flex_wrap());
         for (index, option) in self.options.iter().enumerate() {
@@ -166,10 +174,14 @@ impl RenderOnce for SegmentedControl {
                 .text_color(if checked { ui.text } else { ui.muted })
                 .role(Role::Button)
                 .aria_label(option.label.clone())
-                .when(checked, |this| this.bg(ui.surface_active))
+                .when(checked, |this| {
+                    this.bg(ui.surface_raised)
+                        .shadow(metrics.elevation_canvas(ui.shadow.opacity(0.5)))
+                })
                 .when(!checked, move |this| {
-                    this.hover(move |this| this.bg(ui.surface_hover))
-                        .active(move |this| this.bg(ui.surface_active))
+                    this.hover(move |this| {
+                        this.text_color(ui.text).bg(ui.surface_hover.opacity(0.5))
+                    })
                 })
                 .on_click(move |_, window, cx| {
                     if let Some(handler) = &click {

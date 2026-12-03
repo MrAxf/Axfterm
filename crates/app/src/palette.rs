@@ -1,147 +1,551 @@
-//! Modelo de la paleta de comandos: fuentes, filtrado difuso y selección.
-//!
-//! La paleta es la superficie keyboard-first del producto. Cada entrada lleva
-//! un `PaletteTarget` ejecutable; añadir una fuente futura (contenedores,
-//! puertos) es añadir variantes a `PaletteKind` y al recolector del shell, sin
-//! tocar el matcher ni el render.
+//! Paleta de comandos: un solo campo para saltar a una terminal, ejecutar una
+//! acción, abrir un agente o un perfil, o cambiar de tema.
 
-include!("palette_parts/01_palettemode.rs");
+use axf_agents::AgentKind;
+use axf_config::ProfileId;
+use axf_ui::components::{
+    ControlSize, Icon, IconSize, Kbd, ProfileIcon, ProfileIconSource, StatusDot, SurfaceExt as _,
+    TabStatus, TextField,
+};
+use axf_ui::gpui::component::input::{InputEvent, InputState};
+use axf_ui::gpui::prelude::FluentBuilder as _;
+use axf_ui::gpui::{
+    AnyElement, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    FontWeight, HighlightStyle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Window, div,
+};
+use axf_ui::{brand, icons, theme};
+use axf_workspace::TabId;
+
+use crate::actions::{self, ActionSpec, PALETTE_CONTEXT, palette as nav};
+use crate::fuzzy;
+use crate::keymap::ActiveKeymap;
+use crate::model::AppModel;
+use crate::tab_info;
+
+/// Máximo de resultados visibles.
+const MAX_RESULTS: usize = 40;
+
+/// Lo que ejecuta un elemento.
+#[derive(Clone, Debug)]
+pub(crate) enum PaletteCommand {
+    /// Enfocar una terminal.
+    Tab(TabId),
+    /// Ejecutar una acción del registro.
+    Action(&'static ActionSpec),
+    /// Abrir el CLI de un agente en el proyecto actual.
+    Agent(AgentKind),
+    /// Abrir una terminal con un perfil.
+    Profile(ProfileId),
+    /// Aplicar un tema (en memoria).
+    Theme(String),
+}
+
+/// Eventos hacia la ventana.
+#[derive(Clone, Debug)]
+pub(crate) enum PaletteEvent {
+    /// Cerrar sin hacer nada.
+    Dismiss,
+    /// Cerrar y ejecutar.
+    Run(PaletteCommand),
+}
+
+/// Grupo de un elemento: ordena las secciones y da la etiqueta.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Terminal,
+    Action,
+    Agent,
+    Profile,
+    Theme,
+}
+
+impl Kind {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Terminal => "Terminales",
+            Self::Action => "Acciones",
+            Self::Agent => "Agentes",
+            Self::Profile => "Perfiles",
+            Self::Theme => "Temas",
+        }
+    }
+
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Terminal => "Terminal",
+            Self::Action => "Acción",
+            Self::Agent => "Agente",
+            Self::Profile => "Perfil",
+            Self::Theme => "Tema",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Item {
+    kind: Kind,
+    label: String,
+    detail: Option<String>,
+    icon: &'static str,
+    keys: Option<String>,
+    status: Option<TabStatus>,
+    command: PaletteCommand,
+}
+
+/// Elemento visible: índice en `items` y caracteres de la etiqueta que
+/// coinciden con la consulta.
+#[derive(Clone, Debug)]
+struct Visible {
+    index: usize,
+    highlights: Vec<usize>,
+}
+
+/// Convierte índices de caracteres en rangos de bytes contiguos para resaltar.
+fn highlight_ranges(text: &str, indices: &[usize]) -> Vec<std::ops::Range<usize>> {
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    for (char_index, (byte, ch)) in text.char_indices().enumerate() {
+        if !indices.contains(&char_index) {
+            continue;
+        }
+        let end = byte + ch.len_utf8();
+        match ranges.last_mut() {
+            Some(last) if last.end == byte => last.end = end,
+            _ => ranges.push(byte..end),
+        }
+    }
+    ranges
+}
+
+/// Vista de la paleta.
+pub(crate) struct Palette {
+    input: Entity<InputState>,
+    items: Vec<Item>,
+    /// Elementos que pasan el filtro, ordenados.
+    visible: Vec<Visible>,
+    /// `true` sin consulta: se muestran cabeceras de sección.
+    grouped: bool,
+    selected: usize,
+    focus: FocusHandle,
+}
+
+impl std::fmt::Debug for Palette {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Palette")
+            .field("items", &self.items.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl EventEmitter<PaletteEvent> for Palette {}
+
+impl Focusable for Palette {
+    fn focus_handle(&self, _: &axf_ui::gpui::App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Palette {
+    pub(crate) fn new(
+        model: &Entity<AppModel>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Buscar terminales, acciones, agentes, perfiles o temas…")
+        });
+        cx.subscribe_in(&input, window, |this, _, event, _, cx| match event {
+            InputEvent::Change => this.refilter(cx),
+            InputEvent::PressEnter { .. } => this.accept(cx),
+            _ => {}
+        })
+        .detach();
+        input.update(cx, |state, cx| state.focus(window, cx));
+        let mut palette = Self {
+            input,
+            items: collect_items(model, cx),
+            visible: Vec::new(),
+            grouped: true,
+            selected: 0,
+            focus: cx.focus_handle(),
+        };
+        palette.refilter(cx);
+        palette
+    }
+
+    fn refilter(&mut self, cx: &mut Context<'_, Self>) {
+        let query = self.input.read(cx).value().to_string();
+        let mut scored: Vec<(i32, usize)> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| {
+                let haystack = match &item.detail {
+                    Some(detail) => format!("{} {detail}", item.label),
+                    None => item.label.clone(),
+                };
+                fuzzy::score(&query, &haystack).map(|found| (found.score, index))
+            })
+            .collect();
+        // Orden estable: a igual puntuación manda el orden de las fuentes.
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        self.grouped = query.trim().is_empty();
+        self.visible = scored
+            .into_iter()
+            .take(MAX_RESULTS)
+            .map(|(_, index)| Visible {
+                index,
+                highlights: fuzzy::score(&query, &self.items[index].label)
+                    .map(|found| found.indices)
+                    .unwrap_or_default(),
+            })
+            .collect();
+        self.selected = 0;
+        cx.notify();
+    }
+
+    fn step(&mut self, delta: isize, cx: &mut Context<'_, Self>) {
+        if self.visible.is_empty() {
+            return;
+        }
+        let len = self.visible.len() as isize;
+        self.selected = (self.selected as isize + delta).rem_euclid(len) as usize;
+        cx.notify();
+    }
+
+    fn accept(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(item) = self
+            .visible
+            .get(self.selected)
+            .and_then(|visible| self.items.get(visible.index))
+        {
+            cx.emit(PaletteEvent::Run(item.command.clone()));
+        }
+    }
+}
+
+fn collect_items(model: &Entity<AppModel>, cx: &Context<'_, Palette>) -> Vec<Item> {
+    let model = model.read(cx);
+    let keymap = cx.try_global::<ActiveKeymap>();
+    let mut items = Vec::new();
+    for project in model.workspace.projects() {
+        for tab in model.workspace.tabs_of_project(project.id) {
+            let Some(data) = model.workspace.tab(tab) else {
+                continue;
+            };
+            let entry = tab_info::entry(model, tab, data, cx);
+            let detail = match &entry.agent {
+                Some(agent) => format!(
+                    "{} · {} · {}",
+                    project.name,
+                    agent.label,
+                    agent.state.label()
+                ),
+                None => project.name.clone(),
+            };
+            items.push(Item {
+                kind: Kind::Terminal,
+                label: entry.title.clone(),
+                detail: Some(detail),
+                icon: tab_info::icon(&entry),
+                keys: None,
+                status: tab_info::status(&entry),
+                command: PaletteCommand::Tab(tab),
+            });
+        }
+    }
+    for spec in actions::REGISTRY.iter().filter(|spec| spec.available()) {
+        // Los agentes tienen su propia sección.
+        if spec.id == "palette.open" || spec.id.starts_with("agents.open_") {
+            continue;
+        }
+        items.push(Item {
+            kind: Kind::Action,
+            label: spec.label.to_owned(),
+            detail: None,
+            status: None,
+            icon: icons::COMMAND,
+            keys: keymap.and_then(|keymap| keymap.0.display_for(spec.id)),
+            command: PaletteCommand::Action(spec),
+        });
+    }
+    for spec in model
+        .agents
+        .registry()
+        .specs()
+        .iter()
+        .filter(|spec| spec.launchable)
+    {
+        let keys = actions::agent_launch_action(spec.id.as_str())
+            .and_then(|action| keymap.and_then(|keymap| keymap.0.display_for(action.id)));
+        items.push(Item {
+            kind: Kind::Agent,
+            status: None,
+            label: format!("Abrir agente: {}", spec.label),
+            detail: Some(spec.command.clone()),
+            icon: crate::icon_ids::agent(&spec.icon),
+            keys,
+            command: PaletteCommand::Agent(spec.id.clone()),
+        });
+    }
+    for profile in &model.config.profiles {
+        items.push(Item {
+            kind: Kind::Profile,
+            status: None,
+            label: format!("Nueva terminal: {}", profile.name),
+            detail: Some(profile.command.clone()),
+            icon: crate::icon_ids::profile(profile.icon.as_deref()),
+            keys: None,
+            command: PaletteCommand::Profile(profile.id.clone()),
+        });
+    }
+    for theme in &model.themes.themes {
+        items.push(Item {
+            kind: Kind::Theme,
+            status: None,
+            label: format!("Tema: {}", theme.meta.name),
+            detail: Some(theme.meta.variant.label().to_owned()),
+            icon: icons::PALETTE,
+            keys: None,
+            command: PaletteCommand::Theme(theme.meta.name.clone()),
+        });
+    }
+    items
+}
+
+impl Palette {
+    fn render_row(
+        &self,
+        position: usize,
+        item: &Item,
+        highlights: &[usize],
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let metrics = theme::metrics(cx);
+        let ui = theme::tokens(cx);
+        let selected = position == self.selected;
+        let icon_color = brand::icon_color(item.icon, if selected { ui.text } else { ui.muted });
+        let highlight = HighlightStyle {
+            color: Some(ui.accent),
+            font_weight: Some(FontWeight::SEMIBOLD),
+            ..HighlightStyle::default()
+        };
+        let label = StyledText::new(item.label.clone()).with_highlights(
+            highlight_ranges(&item.label, highlights)
+                .into_iter()
+                .map(move |range| (range, highlight)),
+        );
+        div()
+            .id(("palette-item", position))
+            .flex()
+            .items_center()
+            .gap(metrics.spacing_sm())
+            .px(metrics.palette_row_padding_x())
+            .py(metrics.palette_row_padding())
+            .rounded(metrics.radius_md())
+            .cursor_pointer()
+            .when(selected, |this| this.bg(ui.accent_soft))
+            .when(!selected, |this| {
+                this.hover(|this| this.bg(ui.surface_hover))
+            })
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.selected = position;
+                this.accept(cx);
+            }))
+            .child(
+                div()
+                    .w(metrics.palette_icon_lane())
+                    .flex()
+                    .justify_center()
+                    .child(
+                        ProfileIcon::new(ProfileIconSource::Svg(item.icon))
+                            .size(IconSize::Md)
+                            .color(icon_color),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_baseline()
+                    .gap(metrics.spacing_sm())
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(metrics.palette_label_size() * 0.9375)
+                            .text_color(ui.text)
+                            .child(label),
+                    )
+                    .when_some(item.detail.clone(), |this, detail| {
+                        this.child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_size(metrics.palette_detail_size())
+                                .text_color(ui.subtle)
+                                .child(detail),
+                        )
+                    }),
+            )
+            .when_some(item.status, |this, status| {
+                this.child(StatusDot::new(status))
+            })
+            .when(!self.grouped, |this| {
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(metrics.palette_meta_size())
+                        .text_color(ui.subtle)
+                        .child(item.kind.tag()),
+                )
+            })
+            .when_some(item.keys.clone(), |this, keys| this.child(Kbd::new(keys)))
+            .into_any_element()
+    }
+}
+
+fn section_header(label: &'static str, cx: &Context<'_, Palette>) -> AnyElement {
+    let metrics = theme::metrics(cx);
+    let ui = theme::tokens(cx);
+    div()
+        .px(metrics.palette_row_padding_x())
+        .pt(metrics.spacing_sm())
+        .pb(metrics.spacing_xxs())
+        .text_size(metrics.palette_meta_size())
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(ui.subtle)
+        .child(label.to_uppercase())
+        .into_any_element()
+}
+
+fn hint(keys: &'static str, label: &'static str, cx: &Context<'_, Palette>) -> AnyElement {
+    let metrics = theme::metrics(cx);
+    let ui = theme::tokens(cx);
+    div()
+        .flex()
+        .items_center()
+        .gap(metrics.spacing_xs())
+        .child(Kbd::new(keys))
+        .child(
+            div()
+                .text_size(metrics.palette_meta_size())
+                .text_color(ui.subtle)
+                .child(label),
+        )
+        .into_any_element()
+}
+
+impl Render for Palette {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let metrics = theme::metrics(cx);
+        let ui = theme::tokens(cx);
+        let entries: Vec<(usize, Item, Vec<usize>)> = self
+            .visible
+            .iter()
+            .enumerate()
+            .filter_map(|(position, visible)| {
+                Some((
+                    position,
+                    self.items.get(visible.index)?.clone(),
+                    visible.highlights.clone(),
+                ))
+            })
+            .collect();
+        let mut rows: Vec<AnyElement> = Vec::with_capacity(entries.len() + 4);
+        let mut last_kind = None;
+        for (position, item, highlights) in &entries {
+            if self.grouped && last_kind != Some(item.kind) {
+                rows.push(section_header(item.kind.label(), cx));
+                last_kind = Some(item.kind);
+            }
+            rows.push(self.render_row(*position, item, highlights, cx));
+        }
+        let empty = entries.is_empty();
+        let max_height = metrics.palette_list_max_height(window.viewport_size().height, false);
+        let divider = ui.border.opacity(0.6);
+        div()
+            .key_context(PALETTE_CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &nav::Next, _, cx| this.step(1, cx)))
+            .on_action(cx.listener(|this, _: &nav::Previous, _, cx| this.step(-1, cx)))
+            .on_action(cx.listener(|this, _: &nav::Accept, _, cx| this.accept(cx)))
+            .on_action(cx.listener(|_, _: &nav::Cancel, _, cx| cx.emit(PaletteEvent::Dismiss)))
+            .flex()
+            .flex_col()
+            .w(metrics.palette_width())
+            .overlay_surface(ui, metrics)
+            .overflow_hidden()
+            .child(
+                div()
+                    .p(metrics.spacing_xs())
+                    .border_b_1()
+                    .border_color(divider)
+                    .child(
+                        TextField::new(self.input.clone())
+                            .size(ControlSize::Md)
+                            .prefix_icon(icons::SEARCH)
+                            .borderless()
+                            .aria_label("Buscar en la paleta")
+                            .full_width(),
+                    ),
+            )
+            .child(
+                div()
+                    .id("palette-list")
+                    .flex()
+                    .flex_col()
+                    .max_h(max_height)
+                    .p(metrics.spacing_xs())
+                    .overflow_y_scroll()
+                    .children(rows)
+                    .when(empty, |this| {
+                        this.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap(metrics.spacing_xs())
+                                .p(metrics.spacing_xl())
+                                .child(Icon::new(icons::SEARCH).size(IconSize::Lg).color(ui.subtle))
+                                .child(
+                                    div()
+                                        .text_size(metrics.palette_detail_size())
+                                        .text_color(ui.muted)
+                                        .child(SharedString::from("Sin resultados")),
+                                ),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics.spacing_md())
+                    .px(metrics.spacing_md())
+                    .py(metrics.spacing_xs())
+                    .border_t_1()
+                    .border_color(divider)
+                    .bg(ui.background.opacity(0.35))
+                    .child(hint("↑↓", "navegar", cx))
+                    .child(hint("enter", "abrir", cx))
+                    .child(hint("esc", "cerrar", cx)),
+            )
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::highlight_ranges;
 
     #[test]
-    fn highlight_splits_only_matched_runs() {
-        let spans = highlight("Nueva terminal", &[0, 1, 2]);
-        assert_eq!(spans[0].text.as_ref(), "Nue");
-        assert!(spans[0].matched);
-        assert_eq!(spans[1].text.as_ref(), "va terminal");
-        assert!(!spans[1].matched);
-    }
-
-    #[test]
-    fn history_boosts_recent_entries() {
-        let mut history = PaletteHistory::default();
-        assert_eq!(history.bonus("tab.new"), 0);
-        history.record("tab.new");
-        let first = history.bonus("tab.new");
-        history.record("tab.close");
-        assert!(history.bonus("tab.close") > history.bonus("tab.new"));
-        assert!(history.bonus("tab.new") > 0);
-        assert!(first > 0);
-    }
-
-    #[test]
-    fn empty_query_places_quit_after_other_commands_even_with_history() {
-        let items = [
-            command_item("app.quit"),
-            command_item("project.open"),
-            command_item("tab.new"),
-        ];
-        let mut rows = vec![row(0, 100), row(1, 0), row(2, 0)];
-        sort_rows(&mut rows, &items, "  ");
-        assert_eq!(
-            rows.iter().map(|row| row.item).collect::<Vec<_>>(),
-            [1, 2, 0]
-        );
-    }
-
-    #[test]
-    fn searched_quit_command_uses_normal_relevance() {
-        let items = [command_item("app.quit"), command_item("project.open")];
-        let mut rows = vec![row(0, 100), row(1, 0)];
-        sort_rows(&mut rows, &items, "salir");
-        assert_eq!(rows[0].item, 0);
-    }
-
-    fn command_item(id: &'static str) -> PaletteItem {
-        PaletteItem {
-            id: id.into(),
-            label: id.into(),
-            detail: None,
-            search: String::new(),
-            kind: PaletteKind::Command,
-            icon: PaletteIcon::Svg(""),
-            shortcut: None,
-            target: PaletteTarget::Command(id),
-        }
-    }
-
-    fn row(item: usize, score: i32) -> PaletteRow {
-        PaletteRow {
-            item,
-            score,
-            indices: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn commands_mode_only_takes_registry_commands() {
-        assert!(PaletteMode::Commands.includes(PaletteKind::Command));
-        for kind in [
-            PaletteKind::Tab,
-            PaletteKind::Pane,
-            PaletteKind::Project,
-            PaletteKind::Profile,
-            PaletteKind::Agent,
-        ] {
-            assert!(!PaletteMode::Commands.includes(kind));
-        }
-    }
-
-    #[test]
-    fn search_mode_only_takes_navigation() {
-        assert!(!PaletteMode::Search.includes(PaletteKind::Command));
-        for kind in [
-            PaletteKind::Tab,
-            PaletteKind::Pane,
-            PaletteKind::Project,
-            PaletteKind::Profile,
-            PaletteKind::Agent,
-        ] {
-            assert!(PaletteMode::Search.includes(kind));
-        }
-    }
-
-    #[test]
-    fn modes_use_distinct_placeholders_and_empty_text() {
-        assert_ne!(
-            PaletteMode::Commands.placeholder(),
-            PaletteMode::Search.placeholder()
-        );
-        assert_ne!(PaletteMode::Commands.empty(), PaletteMode::Search.empty());
-    }
-
-    #[test]
-    fn search_filters_have_stable_order_and_labels() {
-        assert_eq!(PaletteKind::SEARCH_FILTERS.len(), 5);
-        let labels: Vec<&str> = PaletteKind::SEARCH_FILTERS
-            .iter()
-            .map(|kind| kind.filter_label())
-            .collect();
-        assert_eq!(
-            labels,
-            ["Pestañas", "Paneles", "Proyectos", "Perfiles", "Agentes"]
-        );
-    }
-
-    #[test]
-    fn filter_matches_only_its_kind() {
-        assert!(PaletteKind::Tab.matches_filter(None));
-        assert!(PaletteKind::Tab.matches_filter(Some(PaletteKind::Tab)));
-        assert!(!PaletteKind::Tab.matches_filter(Some(PaletteKind::Pane)));
-        assert!(!PaletteKind::Project.matches_filter(Some(PaletteKind::Profile)));
-    }
-
-    #[test]
-    fn empty_text_names_the_active_filter() {
-        assert_eq!(
-            empty_text(PaletteMode::Search, Some(PaletteKind::Pane)),
-            "No hay resultados en Paneles."
-        );
-        assert_eq!(
-            empty_text(PaletteMode::Commands, Some(PaletteKind::Pane)),
-            PaletteMode::Commands.empty()
-        );
+    fn highlights_merge_contiguous_characters_into_byte_ranges() {
+        assert_eq!(highlight_ranges("claude", &[0, 1, 2]), vec![0..3]);
+        // «ó» ocupa dos bytes: los índices son de carácter, los rangos de byte.
+        assert_eq!(highlight_ranges("atención", &[0, 5, 6]), vec![0..1, 5..8]);
+        assert!(highlight_ranges("pwsh", &[]).is_empty());
     }
 }

@@ -1,12 +1,15 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Genera el zip portable y el MSI de Axfterm para Windows x64.
+    Genera el zip portable y el MSI de Axfterm (reescritura) para Windows x64.
 
 .DESCRIPTION
     Compila en release con el wrapper de cargo, prepara un zip portable y,
     si WiX está disponible, construye el MSI per-user. Todo se escribe en
-    `dist/`. No firma el binario: la firma de código se evalúa post-v0.1.
+    `dist/`. No firma el binario.
+
+    El MSI comparte `UpgradeCode` con la Axfterm original: al instalarlo
+    sustituye a cualquier versión anterior (ver docs/release.md).
 
     Antes de empaquetar comprueba con `scripts/verify-exe-icon.ps1` que el
     ejecutable release lleva embebido `crates/app/assets/axfterm.ico`; sin
@@ -44,10 +47,9 @@ try {
     $icon = Join-Path $repoRoot 'crates/app/assets/axfterm.ico'
 
     if (-not $SkipBuild) {
-        # `stable` fija las rutas de producción y la instancia única del canal
-        # empaquetado; sin la feature, un `cargo build --release` local usa el
-        # canal dev y su propio directorio.
-        & (Join-Path $PSScriptRoot 'cargo-low.ps1') build --release -p axfterm --features stable
+        # Sin `debug_assertions`, `axf_config` ya elige el canal estable
+        # (`axfterm-next`); no hace falta ninguna feature.
+        & (Join-Path $PSScriptRoot 'cargo-low.ps1') build --release -p axfterm
         if ($LASTEXITCODE -ne 0) {
             throw "Fallo la build release (exit $LASTEXITCODE)."
         }
@@ -72,7 +74,6 @@ try {
         foreach ($name in @('README.md', 'NOTICE', 'LICENSE-MIT', 'LICENSE-APACHE')) {
             Copy-Item (Join-Path $repoRoot $name) $staging
         }
-        Copy-Item (Join-Path $repoRoot 'docs') (Join-Path $staging 'docs') -Recurse
         if (Test-Path $zip) {
             Remove-Item -Force $zip
         }

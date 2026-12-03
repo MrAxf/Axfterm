@@ -4,11 +4,11 @@ pub mod assets;
 pub mod brand;
 pub mod components;
 pub mod fonts;
-#[cfg(feature = "gallery")]
-pub mod gallery;
 pub mod icons;
 pub mod metrics;
-pub mod profile_icon;
+#[cfg(feature = "studio")]
+pub mod studio;
+
 pub mod theme;
 
 pub use assets::Assets;

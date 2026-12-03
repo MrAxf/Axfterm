@@ -6,6 +6,7 @@ use crate::theme;
 
 use super::Tone;
 use super::icon::{Icon, IconSize};
+use super::surface::SurfaceExt as _;
 
 /// Aviso flotante de ancho fijo con texto que envuelve y detalle opcional.
 #[derive(IntoElement)]
@@ -63,14 +64,11 @@ impl RenderOnce for Toast {
             // por el borde derecho del aviso.
             .w(metrics.toast_width())
             .p(metrics.spacing_md())
-            .rounded(metrics.radius_md())
-            .border_1()
-            .border_color(tone.opacity(0.45))
             // El aviso flota sobre el terminal: sin fondo propio se lee el
             // contenido de detrás y los colores se mezclan.
-            .bg(ui.surface_raised)
+            .overlay_surface(ui, metrics)
+            .border_color(tone.opacity(0.45))
             .text_color(ui.text)
-            .shadow_md()
             .child(Icon::new(self.icon).size(IconSize::Md).color(tone))
             .child(
                 div()

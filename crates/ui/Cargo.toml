@@ -9,34 +9,24 @@ authors.workspace = true
 publish.workspace = true
 
 [features]
-# Galería visual del sistema de diseño (solo desarrollo).
-gallery = []
-# Utilidades de captura y control para Axfterm Studio (solo desarrollo).
-#
-# Se activa `gpui/test-support` directamente sobre el paquete fijado por
-# gpui-kit, no `gpui-kit/test-support`: ese último arrastra gpui-fast y su
-# versión de wgpu entra en conflicto con el renderer de Windows.
-studio = ["gallery", "dep:gpui-pre", "dep:gpui-pre-windows"]
+# Axfterm Studio: capturas PNG de la ventana, solo para desarrollo. Activa
+# `gpui/test-support` (Window::render_to_image) sobre el paquete fijado por
+# gpui-kit, no `gpui-kit/test-support`, que arrastra gpui-fast y su wgpu.
+studio = ["dep:gpui-pre", "dep:gpui-pre-windows", "dep:png"]
 
 [dependencies]
 anyhow.workspace = true
 gpui-kit.workspace = true
-# Solo para habilitar `gpui/test-support` (Window::render_to_image) en Studio.
-gpui-pre = { version = "=0.3.12", package = "gpui-pre", optional = true, features = ["test-support"] }
+gpui-pre = { version = "=0.3.12", optional = true, features = ["test-support"] }
+png = { version = "=0.18.1", optional = true }
 # Esquema TOML de temas de usuario (ADR 0004).
 serde.workspace = true
 thiserror.workspace = true
 toml.workspace = true
-# Icono del ejecutable en Windows (HICON -> PNG) y caché acotada.
-png.workspace = true
-[target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
-# Habilita el readback DirectX de `Window::render_to_image` en Studio.
-gpui-pre-windows = { version = "=0.3.12", package = "gpui-pre-windows", optional = true, default-features = false, features = ["test-support"] }
 
-[[example]]
-name = "gallery"
-required-features = ["gallery"]
+[target.'cfg(windows)'.dependencies]
+# Readback DirectX de `Window::render_to_image` en Studio.
+gpui-pre-windows = { version = "=0.3.12", optional = true, default-features = false, features = ["test-support"] }
 
 [lints]
 workspace = true

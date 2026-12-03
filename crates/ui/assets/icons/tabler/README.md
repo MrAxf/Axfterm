@@ -6,10 +6,13 @@ de gpui-kit.
 
 - Licencia: MIT (ver `LICENSE` en esta carpeta y `NOTICE` en la raíz).
 - Origen: `https://github.com/tabler/tabler-icons/tree/85e870dbe8680c2d6deefd062122d30ef1544a41/icons/outline`
-- Fecha de descarga: 2026-11-21; `brand-powershell` añadido el 2026-11-22.
-- Iconos: el subset completo vive en `crates/ui/src/icons.rs` y en
-  `scripts/update-icons.ps1`.
+  (subset inicial, 2026-11-21; `brand-powershell` el 2026-11-22).
+- Añadidos el 2026-12-02 desde `https://cdn.jsdelivr.net/npm/@tabler/icons@3.55.0/icons/outline/`:
+  `layout-sidebar-left-collapse`, `layout-sidebar-left-expand`, `dots`,
+  `circle-check`, `circle-x`, `alert-circle`, `robot`, `terminal`, `filter`,
+  `folder-plus`, `command`, `columns-2`, `rocket`, `sparkles`; y
+  `circle-filled.svg` desde `icons/filled/circle.svg`.
 
-El subset crecerá en M3 (`Iconos y assets`), que añadirá el script de
-actualización. Al añadir o actualizar un icono, actualiza también el commit de
-origen y `crates/ui/src/icons.rs`.
+El subset completo, con su id estable (`ui/<nombre>`), está en
+`crates/ui/src/icons.rs`. Al añadir o actualizar un icono, actualiza también
+este archivo y el registro.

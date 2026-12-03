@@ -155,7 +155,8 @@ impl RenderOnce for IconButton {
                 Tone::Neutral => ui.surface_hover,
                 tone => tone.color(ui).opacity(0.14),
             },
-            ButtonVariant::Ghost => ui.surface_hover,
+            // Translúcido: el ghost vive sobre chrome, lienzo y overlays.
+            ButtonVariant::Ghost => ui.text.opacity(0.08),
         };
         let pressed = match self.variant {
             ButtonVariant::Filled => self.tone.active(ui),
@@ -163,7 +164,7 @@ impl RenderOnce for IconButton {
                 Tone::Neutral => ui.surface_active,
                 tone => tone.color(ui).opacity(0.20),
             },
-            ButtonVariant::Ghost => ui.surface_active,
+            ButtonVariant::Ghost => ui.text.opacity(0.13),
         };
         let border_color = if self.focused {
             ui.focus
@@ -205,7 +206,12 @@ impl RenderOnce for IconButton {
         if !self.disabled
             && let Some(handler) = on_click
         {
-            element = element.on_click(move |event, window, cx| handler(event, window, cx));
+            // Un botón de icono nunca dispara además la acción de su contenedor
+            // (p. ej. la fila de la sidebar que lo aloja).
+            element = element.on_click(move |event, window, cx| {
+                cx.stop_propagation();
+                handler(event, window, cx);
+            });
         }
         element
     }

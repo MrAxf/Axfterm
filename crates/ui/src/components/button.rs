@@ -206,7 +206,8 @@ impl RenderOnce for Button {
                 Tone::Neutral => ui.surface_hover,
                 tone => tone.color(ui).opacity(0.14),
             },
-            ButtonVariant::Ghost => ui.surface_hover,
+            // Translúcido: el ghost vive sobre chrome, lienzo y overlays.
+            ButtonVariant::Ghost => ui.text.opacity(0.08),
         };
         let pressed = match self.variant {
             ButtonVariant::Filled => self.tone.active(ui),
@@ -214,7 +215,7 @@ impl RenderOnce for Button {
                 Tone::Neutral => ui.surface_active,
                 tone => tone.color(ui).opacity(0.20),
             },
-            ButtonVariant::Ghost => ui.surface_active,
+            ButtonVariant::Ghost => ui.text.opacity(0.13),
         };
         let on_click = self.on_click.clone();
         let icon_color = if self.disabled {

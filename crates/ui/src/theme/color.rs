@@ -43,6 +43,11 @@ impl Rgb {
         Self { r, g, b, a }
     }
 
+    /// Color opaco desde `0xRRGGBB`.
+    pub const fn from_u32(value: u32) -> Self {
+        Self::rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
+    }
+
     /// Parsea `#rgb`, `#rgba`, `#rrggbb` o `#rrggbbaa`.
     pub fn parse(value: &str) -> Result<Self, ColorError> {
         let original = value.to_string();

@@ -1,6 +1,6 @@
 [package]
 name = "axfterm"
-description = "Terminal workspace nativo y keyboard-first para Windows"
+description = "Terminal workspace nativo y keyboard-first con detección de agentes de IA"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,39 +8,31 @@ license.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "axfterm"
+path = "src/main.rs"
+
 [features]
-# Artefacto empaquetado: rutas e instancia del canal de producción.
-stable = ["axf_config/stable"]
-# Axfterm Studio: control y capturas solo para desarrollo (ver docs/studio.md).
-studio = [
-    "axf_ui/studio",
-    "dep:png",
-    "dep:serde",
-    "dep:serde_json",
-]
+# Axfterm Studio: fixture de demostración y capturas PNG (scripts/studio.ps1).
+# Nunca se activa en release.
+studio = ["axf_ui/studio"]
 
 [dependencies]
 anyhow.workspace = true
+async-channel.workspace = true
 axf_agents.workspace = true
 axf_config.workspace = true
-axf_terminal.workspace = true
-# GPUI se consume siempre a través de `axf_ui` (ver ADR 0002).
+axf_core.workspace = true
+axf_term_view.workspace = true
+# GPUI se consume siempre a través de `axf_ui`.
 axf_ui.workspace = true
 axf_workspace.workspace = true
-# Canal de la instancia única y tareas de UI (M9).
-async-channel.workspace = true
-png = { workspace = true, optional = true }
-serde = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
 thiserror.workspace = true
-toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
-[target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
-
 [build-dependencies]
+# Icono y metadatos de Windows embebidos en el `.exe` (ver build.rs).
 winresource.workspace = true
 
 [lints]

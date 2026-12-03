@@ -1,248 +1,405 @@
-//! Escritura de `config.toml` desde el panel de ajustes (ADR 0007).
+//! Escritura de `config.toml` que conserva comentarios y orden.
 //!
 //! El documento se edita sobre el texto actual con `toml_edit`: solo se tocan
-//! las secciones cuyo valor difiere del borrador base, se conservan comentarios
-//! y orden, y el resultado se vuelve a parsear antes de escribirse de forma
-//! atómica. Si algo falla no se aplica nada.
+//! las secciones cuyo valor difiere del borrador base, y el resultado se
+//! vuelve a parsear y comparar con el borrador antes de escribirse de forma
+//! atómica. Si algo falla no se escribe nada.
 
-include!("write_parts/01_read_config_text.rs");
-#[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
+use crate::error::ConfigError;
+use crate::fs_util::write_atomic;
+use crate::profiles::{Profile, ProfileId};
+use crate::schema::{CONFIG_SCHEMA_VERSION, Config, CustomAgent, KeymapConfig, parse_str};
+use std::collections::BTreeMap;
+use std::path::Path;
+use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value};
 
-    use super::*;
+/// Texto actual de `config.toml` (`None` si no existe).
+pub fn read_config_text(path: &Path) -> Result<Option<String>, ConfigError> {
+    crate::schema::read_source(path)
+}
 
-    const BASE: &str = r#"# cabecera del usuario
-schema_version = 2
+/// Escribe `draft` sobre el archivo actual tocando solo lo que difiere de
+/// `base`. Devuelve el texto escrito.
+pub fn write_config(path: &Path, base: &Config, draft: &Config) -> Result<String, ConfigError> {
+    draft.validate()?;
+    let source = read_config_text(path)?;
+    write_document(path, source.as_deref(), base, draft)
+}
 
-appearance = "system"
+/// Como [`write_config`], pero solo si el archivo sigue siendo exactamente
+/// `expected`. Cierra la carrera con un cambio externo.
+pub fn write_config_checked(
+    path: &Path,
+    expected: &str,
+    base: &Config,
+    draft: &Config,
+) -> Result<String, ConfigError> {
+    draft.validate()?;
+    let source = read_config_text(path)?;
+    if source.as_deref().unwrap_or_default() != expected {
+        return Err(ConfigError::Conflict {
+            path: path.display().to_string(),
+        });
+    }
+    write_document(path, source.as_deref(), base, draft)
+}
 
-[ui]
-# tema preferido
-theme = "One Dark"
-font_size = 14.0
-scale = 1.0
+/// Añade perfiles al final de `[[profiles]]` sin tocar el resto. Se omiten
+/// los que repiten id o comando. Devuelve los ids añadidos.
+pub fn append_profiles(path: &Path, new: &[Profile]) -> Result<Vec<ProfileId>, ConfigError> {
+    let source = read_config_text(path)?.ok_or_else(|| ConfigError::Io {
+        path: path.display().to_string(),
+        message: "el archivo no existe".into(),
+    })?;
+    let current = parse_str(&source, &path.display().to_string())?;
+    let mut draft = current.clone();
+    let mut added = Vec::new();
+    for profile in new {
+        let command = profile.command.trim().to_lowercase();
+        let duplicate = draft.profiles.iter().any(|existing| {
+            existing.id == profile.id || existing.command.trim().to_lowercase() == command
+        });
+        if !duplicate {
+            draft.profiles.push(profile.clone());
+            added.push(profile.id.clone());
+        }
+    }
+    if !added.is_empty() {
+        draft.validate()?;
+        write_document(path, Some(&source), &current, &draft)?;
+    }
+    Ok(added)
+}
 
-[terminal]
-font_size = 13.0
-line_height = 1.0
-default_profile = "a"
+fn write_document(
+    path: &Path,
+    source: Option<&str>,
+    base: &Config,
+    draft: &Config,
+) -> Result<String, ConfigError> {
+    let label = path.display().to_string();
+    let mut document = match source {
+        Some(source) => source
+            .parse::<DocumentMut>()
+            .map_err(|error| ConfigError::field("config.toml", error.to_string()))?,
+        None => DocumentMut::new(),
+    };
+    let keymap = current_keymap(&document);
+    let root = document.as_table_mut();
+    set_value(
+        root,
+        "schema_version",
+        Value::from(i64::from(CONFIG_SCHEMA_VERSION)),
+    );
+    apply_ui(root, base, draft);
+    apply_terminal(root, base, draft);
+    apply_agents(root, base, draft);
+    apply_keymap(root, &keymap, &base.keymap, &draft.keymap);
+    apply_profiles(root, base, draft);
 
-[fonts]
-sources = []
-
-[agents]
-enabled = true
-scan_interval_ms = 1500
-notify_finished = true
-notify_error = true
-notify_attention = true
-
-[keymap]
-# mis atajos
-"ctrl-alt-q" = "tab.new"
-
-[[profiles]]
-# perfil base
-id = "a"
-name = "A"
-command = "cmd /Q"
-"#;
-
-    fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "axfterm-write-{name}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|duration| duration.as_nanos())
-                .unwrap_or(0)
+    let text = document.to_string();
+    let parsed = parse_str(&text, &label).map_err(|error| {
+        ConfigError::field(
+            "config.toml",
+            format!("la escritura produjo un archivo inválido: {error}"),
+        )
+    })?;
+    if parsed != *draft {
+        return Err(ConfigError::field(
+            "config.toml",
+            "la escritura no refleja el borrador; no se aplicó nada",
         ));
-        std::fs::create_dir_all(&dir).expect("crea dir temporal");
-        dir
     }
+    write_atomic(path, text.as_bytes()).map_err(|error| ConfigError::io(path, &error))?;
+    Ok(text)
+}
 
-    fn base_config() -> Config {
-        parse_str(BASE, "base.toml").expect("config base válida")
+fn apply_ui(root: &mut Table, base: &Config, draft: &Config) {
+    if base.ui == draft.ui {
+        return;
     }
+    let Some(table) = ensure_table(root, "ui") else {
+        return;
+    };
+    let ui = &draft.ui;
+    set_value(table, "theme", Value::from(ui.theme.as_str()));
+    set_optional(table, "font_family", ui.font_family.as_deref());
+    set_value(table, "font_size", Value::from(f64::from(ui.font_size)));
+    set_value(table, "scale", Value::from(f64::from(ui.scale)));
+}
 
-    fn prepare(name: &str) -> (PathBuf, Config) {
-        let dir = temp_dir(name);
-        let path = dir.join("config.toml");
-        std::fs::write(&path, BASE).expect("escribe base");
-        (dir, base_config())
-    }
-
-    #[test]
-    fn round_trip_preserves_comments_order_and_untouched_sections() {
-        let (dir, base) = prepare("roundtrip");
-        let path = dir.join("config.toml");
-        let mut draft = base.clone();
-        draft.ui.font_size = 16.0;
-        let text = write_config(&path, &base, &draft).expect("escribe");
-        assert!(text.contains("# cabecera del usuario"));
-        assert!(text.contains("# tema preferido"));
-        assert!(text.contains("# mis atajos"));
-        assert!(text.contains("# perfil base"));
-        assert!(text.contains("font_size = 16.0"));
-        assert!(
-            text.find("[ui]").expect("sección ui")
-                < text.find("[terminal]").expect("sección terminal"),
-            "el orden de secciones se conserva"
+fn apply_terminal(root: &mut Table, base: &Config, draft: &Config) {
+    let Some(table) = ensure_table(root, "terminal") else {
+        return;
+    };
+    let terminal = &draft.terminal;
+    // El perfil por defecto se escribe siempre que difiera del archivo.
+    if table.get("default_profile").and_then(Item::as_str)
+        != Some(terminal.default_profile.as_str())
+    {
+        set_value(
+            table,
+            "default_profile",
+            Value::from(terminal.default_profile.as_str()),
         );
-        let on_disk = std::fs::read_to_string(&path).expect("lee");
-        assert_eq!(on_disk, text);
-        let reparsed = parse_str(&on_disk, "releído").expect("sigue siendo válido");
-        assert_eq!(reparsed.ui.font_size, 16.0);
-        assert_eq!(reparsed.profiles, base.profiles);
-        let _ = std::fs::remove_dir_all(dir);
     }
-
-    #[test]
-    fn unchanged_sections_are_byte_identical() {
-        let (dir, base) = prepare("untouched");
-        let path = dir.join("config.toml");
-        let mut draft = base.clone();
-        draft.appearance = crate::schema::Appearance::Dark;
-        write_config(&path, &base, &draft).expect("escribe");
-        let text = std::fs::read_to_string(&path).expect("lee");
-        assert!(text.contains("[terminal]\nfont_size = 13.0\nline_height = 1.0"));
-        assert!(text.contains("# mis atajos"));
-        assert!(text.contains("# perfil base"));
-        assert!(text.contains("appearance = \"dark\""));
-        let _ = std::fs::remove_dir_all(dir);
+    if base.terminal == draft.terminal {
+        return;
     }
+    set_optional(table, "font_family", terminal.font_family.as_deref());
+    set_value(
+        table,
+        "font_size",
+        Value::from(f64::from(terminal.font_size)),
+    );
+    set_value(
+        table,
+        "line_height",
+        Value::from(f64::from(terminal.line_height)),
+    );
+    set_value(
+        table,
+        "scrollback_lines",
+        Value::from(i64::from(terminal.scrollback_lines)),
+    );
+    set_value(
+        table,
+        "cursor_style",
+        Value::from(terminal.cursor_style.as_str()),
+    );
+    set_value(table, "cursor_blink", Value::from(terminal.cursor_blink));
+}
 
-    #[test]
-    fn profile_edits_keep_the_profile_comment_and_order() {
-        let (dir, base) = prepare("profiles");
-        let path = dir.join("config.toml");
-        let mut draft = base.clone();
-        draft.profiles[0].name = "Mi shell".into();
-        draft.profiles.push(Profile::new("b", "B", "pwsh -NoLogo"));
-        write_config(&path, &base, &draft).expect("escribe");
-        let text = std::fs::read_to_string(&path).expect("lee");
-        assert!(text.contains("# perfil base"));
-        assert!(text.contains("name = \"Mi shell\""));
-        assert!(
-            text.find("id = \"a\"").expect("perfil a") < text.find("id = \"b\"").expect("perfil b")
-        );
-        let reparsed = parse_str(&text, "releído").expect("válido");
-        assert_eq!(reparsed.profiles, draft.profiles);
-        let _ = std::fs::remove_dir_all(dir);
+fn apply_agents(root: &mut Table, base: &Config, draft: &Config) {
+    if base.agents == draft.agents {
+        return;
     }
-
-    #[test]
-    fn profile_agent_commands_round_trip_and_remove_cleanly() {
-        let (dir, base) = prepare("agent-commands");
-        let path = dir.join("config.toml");
-        let mut draft = base.clone();
-        draft.profiles[0]
-            .agent_commands
-            .insert("opencode".into(), "opencode2".into());
-        draft.profiles.push(Profile::new("b", "B", "pwsh -NoLogo"));
-        let text = write_config(&path, &base, &draft).expect("escribe");
-        assert!(text.contains("[profiles.agent_commands]"));
-        assert!(text.contains("opencode = \"opencode2\""));
-        assert!(text.contains("# perfil base"));
-        assert!(
-            text.find("agent_commands").expect("tabla de agentes")
-                < text.find("id = \"b\"").expect("perfil b"),
-            "la tabla anidada no rompe el orden de los perfiles"
-        );
-        let reparsed = parse_str(&text, "releído").expect("válido");
-        assert_eq!(reparsed.profiles, draft.profiles);
-
-        let mut cleared = reparsed.clone();
-        cleared.profiles[0].agent_commands.clear();
-        let text = write_config(&path, &reparsed, &cleared).expect("escribe sin overrides");
-        assert!(!text.contains("agent_commands"));
-        assert_eq!(
-            parse_str(&text, "releído").expect("válido").profiles,
-            cleared.profiles
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn keymap_diff_adds_and_removes_entries_without_touching_comments() {
-        let (dir, base) = prepare("keymap");
-        let path = dir.join("config.toml");
-        let mut draft = base.clone();
-        draft.keymap.remove("ctrl-alt-q");
-        draft
-            .keymap
-            .insert("ctrl-alt-w".into(), toml::Value::String("tab.new".into()));
-        write_config(&path, &base, &draft).expect("escribe");
-        let text = std::fs::read_to_string(&path).expect("lee");
-        assert!(text.contains("# mis atajos"));
-        assert!(!text.contains("ctrl-alt-q"));
-        assert!(text.contains("ctrl-alt-w ="));
-        let reparsed = parse_str(&text, "releído").expect("válido");
-        assert_eq!(flatten(&reparsed.keymap), flatten(&draft.keymap));
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn agents_and_font_sources_are_written_only_when_they_change() {
-        let (dir, base) = prepare("agents");
-        let path = dir.join("config.toml");
-        let mut draft = base.clone();
-        draft.agents.scan_interval_ms = 1200;
-        draft
-            .agents
-            .preferred_profiles
-            .insert("opencode".into(), base.terminal.default_profile.clone());
-        draft.fonts.sources = vec![PathBuf::from("fonts")];
-        write_config(&path, &base, &draft).expect("escribe");
-        let text = std::fs::read_to_string(&path).expect("lee");
-        assert!(text.contains("scan_interval_ms = 1200"));
-        assert!(text.contains("[agents.preferred_profiles]"));
-        assert!(text.contains("opencode = \"a\""));
-        assert!(text.contains("sources = [\"fonts\"]"));
-        let reparsed = parse_str(&text, "releído").expect("válido");
-        assert_eq!(reparsed.agents, draft.agents);
-        assert_eq!(reparsed.fonts, draft.fonts);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn checked_write_refuses_a_file_that_changed_since_the_snapshot() {
-        let (dir, base) = prepare("checked-conflict");
-        let path = dir.join("config.toml");
-        let mut external = BASE.to_owned();
-        external.push_str("\n# cambio externo\n");
-        std::fs::write(&path, &external).expect("cambio externo");
-        let mut draft = base.clone();
-        draft.ui.font_size = 16.0;
-        let error =
-            write_config_checked(&path, BASE, &base, &draft).expect_err("debe rechazar la carrera");
-        assert!(matches!(error, ConfigError::Conflict { .. }));
-        assert_eq!(std::fs::read_to_string(&path).expect("lee"), external);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn checked_write_accepts_the_expected_content() {
-        let (dir, base) = prepare("checked-ok");
-        let path = dir.join("config.toml");
-        let mut draft = base.clone();
-        draft.ui.font_size = 16.0;
-        let written = write_config_checked(&path, BASE, &base, &draft).expect("escribe");
-        assert!(written.contains("font_size = 16.0"));
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn invalid_draft_is_rejected_and_leaves_the_file_untouched() {
-        let (dir, base) = prepare("invalid");
-        let path = dir.join("config.toml");
-        let original = BASE.to_owned();
-        let mut draft = base.clone();
-        draft.ui.font_size = 99.0;
-        let error = write_config(&path, &base, &draft).expect_err("rango inválido");
-        assert!(matches!(error, ConfigError::Field { ref field, .. } if field == "ui.font_size"));
-        assert_eq!(std::fs::read_to_string(&path).expect("lee"), original);
-        let _ = std::fs::remove_dir_all(dir);
+    let Some(table) = ensure_table(root, "agents") else {
+        return;
+    };
+    let agents = &draft.agents;
+    set_value(table, "enabled", Value::from(agents.enabled));
+    set_value(
+        table,
+        "scan_interval_ms",
+        Value::from(i64::try_from(agents.scan_interval_ms).unwrap_or(i64::MAX)),
+    );
+    set_value(
+        table,
+        "notify_on_attention",
+        Value::from(agents.notify_on_attention),
+    );
+    if base.agents.custom != agents.custom || !table.contains_key("custom") {
+        let existing = take_tables_by_id(table, "custom");
+        if agents.custom.is_empty() {
+            return;
+        }
+        let tables = rebuild_by_id(existing, &agents.custom, |agent| &agent.id, update_agent);
+        table.insert("custom", Item::ArrayOfTables(tables));
     }
 }
+
+fn update_agent(table: &mut Table, agent: &CustomAgent) {
+    set_value(table, "id", Value::from(agent.id.as_str()));
+    set_value(table, "label", Value::from(agent.label.as_str()));
+    set_list(table, "binaries", &agent.binaries);
+    set_list(table, "script_markers", &agent.script_markers);
+    set_optional(table, "icon", agent.icon.as_deref());
+    set_list(table, "resume_args", &agent.resume_args);
+}
+
+fn apply_profiles(root: &mut Table, base: &Config, draft: &Config) {
+    let present = matches!(
+        root.get("profiles"),
+        Some(Item::ArrayOfTables(profiles)) if !profiles.is_empty()
+    );
+    if base.profiles == draft.profiles && present {
+        return;
+    }
+    let existing = take_tables_by_id(root, "profiles");
+    let tables = rebuild_by_id(
+        existing,
+        &draft.profiles,
+        |profile| profile.id.as_str(),
+        update_profile,
+    );
+    root.insert("profiles", Item::ArrayOfTables(tables));
+}
+
+fn update_profile(table: &mut Table, profile: &Profile) {
+    set_value(table, "id", Value::from(profile.id.as_str()));
+    set_value(table, "name", Value::from(profile.name.as_str()));
+    set_value(table, "command", Value::from(profile.command.as_str()));
+    set_optional(table, "icon", profile.icon.as_deref());
+}
+
+fn apply_keymap(
+    root: &mut Table,
+    current: &BTreeMap<String, toml::Value>,
+    base: &KeymapConfig,
+    draft: &KeymapConfig,
+) {
+    let before = keymap_entries(base);
+    let after = keymap_entries(draft);
+    if before == after && *current == after {
+        return;
+    }
+    let Some(table) = ensure_table(root, "keymap") else {
+        return;
+    };
+    // El comentario que precede a la primera clave cuelga de ella: si se
+    // borra, se traslada a la nueva primera clave.
+    let first_prefix = first_key_prefix(table);
+    for key in before.keys().chain(current.keys()) {
+        if !after.contains_key(key) {
+            table.remove(key);
+        }
+    }
+    for (key, value) in &after {
+        if current.get(key) == Some(value) {
+            continue;
+        }
+        if let Some(value) = edit_value(value) {
+            set_value(table, key, value);
+        }
+    }
+    if let Some(prefix) = first_prefix {
+        restore_first_prefix(table, &prefix);
+    }
+}
+
+fn first_key_prefix(table: &Table) -> Option<String> {
+    let (key, _) = table.iter().next()?;
+    table
+        .key(key)?
+        .leaf_decor()
+        .prefix()
+        .and_then(|prefix| prefix.as_str())
+        .filter(|prefix| !prefix.trim().is_empty())
+        .map(str::to_owned)
+}
+
+fn restore_first_prefix(table: &mut Table, prefix: &str) {
+    let Some(first) = table.iter().next().map(|(key, _)| key.to_owned()) else {
+        return;
+    };
+    let Some(mut key) = table.key_mut(&first) else {
+        return;
+    };
+    let existing = key
+        .leaf_decor()
+        .prefix()
+        .and_then(|prefix| prefix.as_str())
+        .unwrap_or_default();
+    if existing.trim().is_empty() {
+        key.leaf_decor_mut().set_prefix(prefix.to_owned());
+    }
+}
+
+/// `[keymap]` tal como está ahora en el documento.
+fn current_keymap(document: &DocumentMut) -> BTreeMap<String, toml::Value> {
+    document
+        .to_string()
+        .parse::<toml::Table>()
+        .ok()
+        .and_then(|mut table| match table.remove("keymap") {
+            Some(toml::Value::Table(keymap)) => Some(keymap.into_iter().collect()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// `[keymap]` como mapa plano `clave -> valor` (incluye `unbind`).
+fn keymap_entries(keymap: &KeymapConfig) -> BTreeMap<String, toml::Value> {
+    toml::Table::try_from(keymap)
+        .map(|table| table.into_iter().collect())
+        .unwrap_or_default()
+}
+
+fn edit_value(value: &toml::Value) -> Option<Value> {
+    Some(match value {
+        toml::Value::String(text) => Value::from(text.as_str()),
+        toml::Value::Array(items) => {
+            let mut array = Array::new();
+            for item in items {
+                array.push(edit_value(item)?);
+            }
+            Value::Array(array)
+        }
+        _ => return None,
+    })
+}
+
+/// Quita un array de tablas y devuelve sus tablas por `id`.
+fn take_tables_by_id(parent: &mut Table, key: &str) -> BTreeMap<String, Table> {
+    let mut existing = BTreeMap::new();
+    if let Some(Item::ArrayOfTables(tables)) = parent.remove(key) {
+        for table in tables.iter() {
+            if let Some(id) = table.get("id").and_then(Item::as_str) {
+                existing.insert(id.to_owned(), table.clone());
+            }
+        }
+    }
+    existing
+}
+
+/// Reconstruye un array de tablas en el orden del borrador, reutilizando la
+/// tabla previa de cada id para conservar sus comentarios.
+fn rebuild_by_id<T>(
+    mut existing: BTreeMap<String, Table>,
+    items: &[T],
+    id: impl Fn(&T) -> &str,
+    update: impl Fn(&mut Table, &T),
+) -> ArrayOfTables {
+    let mut tables = ArrayOfTables::new();
+    for item in items {
+        let mut table = existing.remove(id(item)).unwrap_or_default();
+        update(&mut table, item);
+        tables.push(table);
+    }
+    tables
+}
+
+fn set_list(table: &mut Table, key: &str, values: &[String]) {
+    if values.is_empty() {
+        table.remove(key);
+        return;
+    }
+    let array: Array = values.iter().map(String::as_str).collect();
+    set_value(table, key, Value::Array(array));
+}
+
+fn set_optional(table: &mut Table, key: &str, value: Option<&str>) {
+    match value {
+        Some(text) => set_value(table, key, Value::from(text)),
+        None => {
+            table.remove(key);
+        }
+    }
+}
+
+/// Sustituye un valor conservando el decorado (comentarios y espaciado).
+fn set_value(table: &mut Table, key: &str, mut new: Value) {
+    if let Some(Item::Value(old)) = table.get_mut(key) {
+        *new.decor_mut() = old.decor().clone();
+        *old = new;
+        return;
+    }
+    table.insert(key, Item::Value(new));
+}
+
+/// Subtabla `key`, creada si falta. Una tabla inline se convierte en tabla.
+fn ensure_table<'a>(parent: &'a mut Table, key: &str) -> Option<&'a mut Table> {
+    let item = parent
+        .entry(key)
+        .or_insert_with(|| Item::Table(Table::new()));
+    if let Some(inline) = item.as_inline_table() {
+        *item = Item::Table(inline.clone().into_table());
+    } else if !item.is_table() {
+        *item = Item::Table(Table::new());
+    }
+    item.as_table_mut()
+}
+
+#[cfg(test)]
+mod tests;

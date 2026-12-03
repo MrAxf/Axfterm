@@ -1,282 +1,218 @@
-//! Punto de entrada de Axfterm.
+//! Axfterm: terminal workspace nativo y keyboard-first.
 //!
-//! Carga config, fuentes y tema, luego la sesión, y abre la ventana principal.
-//! El modelo de workspace vive en `axf_workspace`; este crate solo conecta ese
-//! modelo con entidades de terminal y vistas.
+//! Arranque: rutas → logs → config (descubre perfiles la primera vez) →
+//! sesión → temas → ventana. Todo lo que toca disco ocurre aquí antes de
+//! abrir la ventana, o en tareas de fondo después.
 
-// La app es GUI: sin consola al abrirla desde Explorer en release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
-mod font_select;
+mod appearance;
 mod fuzzy;
-mod history;
+mod icon_ids;
 mod keymap;
-mod keys;
 mod logging;
+mod model;
 mod palette;
-mod profile_select;
+mod panes;
+mod rename_dialog;
 mod settings;
-mod shell;
-mod single_instance;
+mod sidebar;
+mod spawn_plan;
+mod statusbar;
 #[cfg(feature = "studio")]
 mod studio;
-mod theme_host;
-mod wsl;
-mod wsl_open;
+mod tab_info;
+mod titlebar;
+mod workspace_view;
+mod wsl_dialog;
 
 use std::path::PathBuf;
 
-use axf_terminal::{SendBacktab, SendTab, TERMINAL_CONTEXT};
+use axf_config::ConfigPaths;
+use axf_term_view::{SendBacktab, SendTab, TERMINAL_CONTEXT};
 use axf_ui::Assets;
-use axf_ui::gpui;
 use axf_ui::gpui::{
-    App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, actions,
-    point, px, size,
+    App, AppContext as _, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, point,
+    px, size,
 };
 
-use shell::Shell;
-use theme_host::ThemeHost;
+use actions::{
+    PALETTE_CONTEXT, RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT,
+    palette as palette_nav, settings as settings_nav, sidebar as nav, wsl as wsl_nav,
+};
+use keymap::{ActiveKeymap, Keymap};
+use model::{AppModel, Startup};
+use workspace_view::WorkspaceView;
 
-/// Instante de arranque para medir el primer frame (M9).
-static PROCESS_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-
-pub(crate) fn process_start() -> std::time::Instant {
-    *PROCESS_START.get_or_init(std::time::Instant::now)
+/// Atajos internos (no configurables): navegación de paleta, sidebar y
+/// diálogos, y Tab/Shift+Tab para la terminal.
+pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("tab", SendTab, Some(TERMINAL_CONTEXT)),
+        KeyBinding::new("shift-tab", SendBacktab, Some(TERMINAL_CONTEXT)),
+        KeyBinding::new("down", palette_nav::Next, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("up", palette_nav::Previous, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("ctrl-n", palette_nav::Next, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("ctrl-p", palette_nav::Previous, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("tab", palette_nav::Next, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("shift-tab", palette_nav::Previous, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("escape", palette_nav::Cancel, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("escape", palette_nav::Cancel, Some(WSL_CONTEXT)),
+        KeyBinding::new("escape", palette_nav::Cancel, Some(RENAME_CONTEXT)),
+        KeyBinding::new("down", wsl_nav::Next, Some(WSL_CONTEXT)),
+        KeyBinding::new("up", wsl_nav::Previous, Some(WSL_CONTEXT)),
+        KeyBinding::new("ctrl-n", wsl_nav::Next, Some(WSL_CONTEXT)),
+        KeyBinding::new("ctrl-p", wsl_nav::Previous, Some(WSL_CONTEXT)),
+        KeyBinding::new("tab", wsl_nav::Descend, Some(WSL_CONTEXT)),
+        KeyBinding::new("alt-up", wsl_nav::Ascend, Some(WSL_CONTEXT)),
+        KeyBinding::new("shift-tab", wsl_nav::Ascend, Some(WSL_CONTEXT)),
+        KeyBinding::new("escape", settings_nav::Cancel, Some(SETTINGS_CONTEXT)),
+        KeyBinding::new("ctrl-s", settings_nav::Save, Some(SETTINGS_CONTEXT)),
+        KeyBinding::new(
+            "ctrl-tab",
+            settings_nav::NextSection,
+            Some(SETTINGS_CONTEXT),
+        ),
+        KeyBinding::new(
+            "ctrl-shift-tab",
+            settings_nav::PreviousSection,
+            Some(SETTINGS_CONTEXT),
+        ),
+        KeyBinding::new("down", nav::Next, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("up", nav::Previous, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("enter", nav::Activate, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("space", nav::Activate, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("left", nav::Collapse, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("right", nav::Expand, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("escape", nav::Escape, Some(SIDEBAR_CONTEXT)),
+    ]
 }
 
-actions!(
-    axfterm,
-    [
-        Quit,
-        ToggleSidebar,
-        OpenProject,
-        OpenWslProject,
-        NewTab,
-        CloseTab,
-        NextTab,
-        PreviousTab,
-        MoveTabNextPane,
-        SplitHorizontal,
-        SplitVertical,
-        ClosePane,
-        FocusNextPane,
-        FocusPreviousPane,
-        RenameTab,
-        DuplicateTab,
-        ToggleZoom,
-        RestartTab,
-        FocusSidebar,
-        OpenCommandPalette,
-        OpenSearchPalette,
-        OpenSettings,
-        ToggleSidebarAgents,
-        ToggleThemeVariant,
-        NextTheme,
-        PreviousTheme,
-        ReloadThemes,
-        OpenThemesFolder,
-        ImportTheme,
-        ExportTheme,
-        AgentNextAttention,
-        OpenOpenCode,
-        OpenCopilot,
-        ShowShortcuts,
-        PaletteNext,
-        PalettePrevious,
-        PaletteAccept,
-        PaletteCancel,
-        PaletteSwitchMode,
-        PaletteFilterAll,
-        PaletteFilterTabs,
-        PaletteFilterPanes,
-        PaletteFilterProjects,
-        PaletteFilterProfiles,
-        PaletteFilterAgents,
-        SettingsCancel,
-        SettingsSave,
-        SettingsNextSection,
-        SettingsPreviousSection,
-    ]
-);
-
-/// Contexto de teclado del shell completo.
-pub(crate) const WORKSPACE_CONTEXT: &str = "Workspace";
-
-/// Contexto de teclado de la sidebar.
-pub(crate) const SIDEBAR_CONTEXT: &str = "Sidebar";
-
-/// Contexto de teclado de la paleta.
-pub(crate) const PALETTE_CONTEXT: &str = "Palette";
-
-/// La paleta se navega con las flechas aunque el foco esté en su input.
-///
-/// El `Input` de gpui-kit declara el contexto `Input`, más profundo que
-/// `Palette`, y sus bindings de `up`/`down` mueven el cursor del texto. Estos
-/// bindings se registran después con un predicado de descendiente para que, en
-/// la paleta, las flechas muevan la selección y no el cursor.
-const PALETTE_INPUT_CONTEXT: &str = "Palette > Input";
-
-/// Contexto de teclado de la pantalla de atajos.
-pub(crate) const SHORTCUTS_CONTEXT: &str = "Shortcuts";
-
-/// Contexto de teclado del modal de proyectos WSL.
-pub(crate) const WSL_CONTEXT: &str = "WslProject";
-
-/// Contexto de teclado del panel de ajustes.
-pub(crate) const SETTINGS_CONTEXT: &str = "Settings";
-
-/// El panel con un campo de texto enfocado: Esc y Ctrl+S también deben llegar.
-pub(crate) const SETTINGS_INPUT_CONTEXT: &str = "Settings > Input";
+/// Lee todo lo necesario antes de abrir la ventana.
+fn load_startup(paths: ConfigPaths) -> Startup {
+    let mut warnings = Vec::new();
+    if let Err(error) = paths.ensure() {
+        warnings.push(error.to_string());
+    }
+    let loaded = axf_config::load_or_create(&paths.config);
+    warnings.extend(loaded.warning);
+    let config_text = axf_config::read_config_text(&paths.config).unwrap_or_default();
+    let session = axf_workspace::load_or_recover(&paths.session);
+    warnings.extend(session.warning);
+    let themes = appearance::catalog(axf_ui::theme::load_dir(&paths.themes));
+    warnings.extend(
+        themes
+            .errors
+            .iter()
+            .map(|error| format!("Tema inválido: {error}")),
+    );
+    Startup {
+        config: loaded.config,
+        config_text,
+        paths,
+        themes,
+        workspace: session.workspace,
+        save_session: !session.preserve_file,
+        warnings,
+        open_folders: Vec::new(),
+    }
+}
 
 #[expect(
     clippy::print_stderr,
-    reason = "fallo fatal de arranque, antes de que exista logging configurado"
+    reason = "fallo fatal de arranque, antes de que exista una ventana"
 )]
 fn main() {
-    let _ = process_start();
-    logging::init();
-    let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    #[cfg(feature = "studio")]
-    let mut args = args;
-    #[cfg(feature = "studio")]
-    let studio_launch = studio::parse_args(&mut args);
-    let startup: Vec<PathBuf> = args
-        .into_iter()
-        .filter(|path| !path.as_os_str().is_empty())
-        .collect();
-
-    // Una segunda instancia reenvía sus carpetas y sale antes de crear ventana.
-    let _instance = match single_instance::acquire() {
-        single_instance::Instance::Primary(guard) => guard,
-        single_instance::Instance::Secondary => {
-            let _ = single_instance::forward(&startup);
-            return;
+    let paths = match ConfigPaths::resolve() {
+        Ok(paths) => paths,
+        Err(error) => {
+            eprintln!("axfterm: no se encontró el directorio de configuración: {error}");
+            std::process::exit(1);
         }
     };
+    logging::init(&paths.logs);
+    #[cfg_attr(
+        not(feature = "studio"),
+        expect(unused_mut, reason = "Studio quita sus argumentos")
+    )]
+    let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     #[cfg(feature = "studio")]
-    let studio_hidden = studio_launch.as_ref().is_some_and(|launch| launch.hidden);
-    #[cfg(not(feature = "studio"))]
-    let studio_hidden = false;
+    let studio = studio::parse_args(&mut args);
+    let folders: Vec<PathBuf> = args
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|path| path.exists())
+        .collect();
+    let mut startup = load_startup(paths);
+    startup.open_folders = folders;
+    #[cfg(feature = "studio")]
+    let studio = match studio.map(|launch| studio::prepare(&mut startup).map(|seed| (launch, seed)))
+    {
+        Some(Ok(studio)) => Some(studio),
+        Some(Err(error)) => {
+            eprintln!("axfterm studio: {error}");
+            std::process::exit(1);
+        }
+        None => None,
+    };
 
     axf_ui::gpui::application()
         .with_assets(Assets)
-        .run(move |cx| {
+        .run(move |cx: &mut App| {
             axf_ui::init(cx);
-            let theme_host = ThemeHost::bootstrap(cx);
-            let keymap = keymap::Keymap::resolve(&theme_host.settings.keymap);
-            let mut keymap_errors = keymap.errors.clone();
-            keymap_errors.extend(keymap.install(cx));
-            keymap_errors.extend(keymap.warnings.clone());
-            init_internal_keymap(cx);
+            startup
+                .warnings
+                .extend(appearance::apply(cx, &startup.config, &startup.themes));
+            let keymap = Keymap::resolve(&startup.config.keymap);
+            keymap.install(cx);
+            startup.warnings.extend(keymap.errors.iter().cloned());
+            cx.set_global(ActiveKeymap(keymap));
 
-            // 1280x800 es el tamaño objetivo, pero a 150 % de escala física esa
-            // medida no cabe en una pantalla de 1920x1080. Se recorta al área
-            // visible del monitor manteniendo el mínimo de la ventana.
-            let (width, height) = match cx.primary_display() {
-                Some(display) => {
-                    let visible = display.visible_bounds().size;
-                    (
-                        (visible.width * 0.96).min(px(1280.0)).max(px(900.0)),
-                        (visible.height * 0.96).min(px(800.0)).max(px(560.0)),
-                    )
-                }
-                None => (px(1280.0), px(800.0)),
-            };
-            let bounds = if studio_hidden {
-                // Una ventana oculta no pinta frames; se coloca fuera del
-                // escritorio para que GPUI siga renderizando y la captura
-                // funcione sin tapar el trabajo del usuario.
-                Bounds {
-                    origin: point(px(-20_000.0), px(-20_000.0)),
-                    size: size(width, height),
-                }
+            #[cfg(feature = "studio")]
+            let window_size = if studio.is_some() {
+                size(px(1440.0), px(900.0))
             } else {
-                Bounds::centered(None, size(width, height), cx)
+                size(px(1280.0), px(800.0))
             };
-            let window_options = WindowOptions {
+            #[cfg(not(feature = "studio"))]
+            let window_size = size(px(1280.0), px(800.0));
+            let bounds = Bounds::centered(None, window_size, cx);
+            let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                // Chrome propio: la barra nativa se oculta y el shell dibuja la
-                // suya (icono, nombre, toggle de sidebar y controles). El
-                // arrastre y los controles siguen siendo nativos.
                 titlebar: Some(TitlebarOptions {
                     title: Some("Axfterm".into()),
                     appears_transparent: true,
                     traffic_light_position: Some(point(px(9.0), px(9.0))),
                 }),
                 app_owns_titlebar_drag: true,
-                window_min_size: Some(size(px(900.0), px(560.0))),
-                show: true,
-                focus: !studio_hidden,
+                window_min_size: Some(size(px(720.0), px(480.0))),
                 ..Default::default()
             };
-
-            let startup = startup.clone();
-            if let Err(error) = axf_ui::gpui::open_window(window_options, cx, move |window, cx| {
-                cx.new(|cx| {
-                    Shell::new(
-                        window,
-                        cx,
-                        startup.clone(),
-                        theme_host,
-                        keymap,
-                        keymap_errors,
-                        #[cfg(feature = "studio")]
-                        studio_launch,
-                    )
-                })
-            }) {
-                eprintln!("axfterm: no se pudo abrir la ventana: {error}");
-                std::process::exit(1);
+            let opened = axf_ui::gpui::open_window(options, cx, move |window, cx| {
+                let model = cx.new(|cx| AppModel::new(startup, cx));
+                let closing = model.clone();
+                window.on_window_should_close(cx, move |_, cx| {
+                    closing.update(cx, |model, _| model.save_now());
+                    true
+                });
+                cx.new(|cx| WorkspaceView::new(model, window, cx))
+            });
+            match opened {
+                Err(error) => {
+                    tracing::error!("no se pudo abrir la ventana: {error}");
+                    cx.quit();
+                }
+                #[cfg(feature = "studio")]
+                Ok((handle, view)) => {
+                    if let Some((launch, seed)) = studio {
+                        view.update(cx, |view, cx| view.studio_seed(seed, cx));
+                        cx.spawn(async move |cx| studio::run(launch, handle, view, cx).await)
+                            .detach();
+                    }
+                }
+                #[cfg(not(feature = "studio"))]
+                Ok(_) => {}
             }
         });
-}
-
-fn init_internal_keymap(cx: &mut App) {
-    // Los atajos de app salen del registro y de `[keymap]`; aquí quedan solo
-    // las teclas internas de las superficies modales y la entrega de Tab a la
-    // terminal. Tab y Shift+Tab también se enlazan en Terminal porque gpui-kit
-    // registra navegación global de foco (`tab` / `shift-tab` sin contexto),
-    // que se resolvería antes de `on_key_down` (AGENTS.md: el foco decide).
-    cx.bind_keys([
-        KeyBinding::new("tab", SendTab, Some(TERMINAL_CONTEXT)),
-        KeyBinding::new("shift-tab", SendBacktab, Some(TERMINAL_CONTEXT)),
-        KeyBinding::new("escape", PaletteCancel, Some(SHORTCUTS_CONTEXT)),
-        KeyBinding::new("escape", SettingsCancel, Some(SETTINGS_CONTEXT)),
-        KeyBinding::new("escape", SettingsCancel, Some(SETTINGS_INPUT_CONTEXT)),
-        KeyBinding::new("ctrl-s", SettingsSave, Some(SETTINGS_CONTEXT)),
-        KeyBinding::new("ctrl-s", SettingsSave, Some(SETTINGS_INPUT_CONTEXT)),
-        KeyBinding::new("ctrl-tab", SettingsNextSection, Some(SETTINGS_CONTEXT)),
-        KeyBinding::new(
-            "ctrl-shift-tab",
-            SettingsPreviousSection,
-            Some(SETTINGS_CONTEXT),
-        ),
-    ]);
-    // Dos niveles: la paleta como contenedor y la paleta con el input enfocado.
-    // El segundo gana al binding `up`/`down` de `Input` por orden de registro.
-    macro_rules! palette_key {
-        ($key:expr, $action:expr) => {
-            cx.bind_keys([
-                KeyBinding::new($key, $action, Some(PALETTE_CONTEXT)),
-                KeyBinding::new($key, $action, Some(PALETTE_INPUT_CONTEXT)),
-            ]);
-        };
-    }
-    palette_key!("down", PaletteNext);
-    palette_key!("up", PalettePrevious);
-    palette_key!("tab", PaletteNext);
-    palette_key!("shift-tab", PalettePrevious);
-    palette_key!("ctrl-n", PaletteNext);
-    palette_key!("ctrl-p", PalettePrevious);
-    palette_key!("enter", PaletteAccept);
-    palette_key!("escape", PaletteCancel);
-    palette_key!("ctrl-tab", PaletteSwitchMode);
-    palette_key!("ctrl-shift-tab", PaletteSwitchMode);
-    palette_key!("ctrl-1", PaletteFilterAll);
-    palette_key!("ctrl-2", PaletteFilterTabs);
-    palette_key!("ctrl-3", PaletteFilterPanes);
-    palette_key!("ctrl-4", PaletteFilterProjects);
-    palette_key!("ctrl-5", PaletteFilterProfiles);
-    palette_key!("ctrl-6", PaletteFilterAgents);
 }

@@ -1,400 +1,222 @@
-//! Axfterm Studio: control local y capturas para desarrollo.
+//! Axfterm Studio: demo fija y capturas PNG para revisar la UI.
 //!
-//! Solo se compila con la feature `studio`. No forma parte del binario de
-//! release y nunca escribe en la configuración real del usuario: el lanzador
-//! apunta `AXFTERM_CONFIG_DIR` a `target/studio/home`.
+//! Solo se compila con la feature `studio` y nunca entra en release. El
+//! lanzador (`scripts/studio.ps1`) apunta `AXFTERM_CONFIG_DIR` a un directorio
+//! propio, así que jamás toca la config ni la sesión del usuario.
+//!
+//! Flujo: `--studio-shots <dir>` sustituye la sesión por la demo, abre la
+//! ventana a 1440×900, recorre las escenas de [`SCENES`], guarda un PNG por
+//! escena y sale.
 
-mod capture;
-mod protocol;
-mod server;
+mod fixture;
 
-use std::{path::PathBuf, sync::mpsc::SyncSender};
+use std::path::PathBuf;
+use std::time::Duration;
 
-use axf_ui::gallery::{Gallery, GallerySection};
-use axf_ui::gpui::{
-    App, AppContext as _, Context, Entity, InputEvent, IntoElement, KeyDownEvent, KeyUpEvent,
-    Keystroke, ParentElement, Styled, Window, div, px, size,
-};
-use axf_ui::theme;
+use axf_ui::gpui::{AnyWindowHandle, App, AsyncApp, Context, Entity, Window};
 
-use crate::Shell;
+use crate::actions::OpenPalette;
+use crate::model::Startup;
+use crate::settings::draft::SettingsSection;
+use crate::workspace_view::WorkspaceView;
 
-use self::protocol::{Command, Reply, Request, Snapshot};
-use self::server::{Incoming, ServerHandle};
+pub(crate) use fixture::{Seed, SeededAgent, started_at};
 
-/// Opciones de arranque de Studio.
-#[derive(Clone, Debug, Default)]
+/// Espera antes de cada captura: deja que los PTY pinten y el layout asiente.
+const SETTLE: Duration = Duration::from_millis(1_500);
+/// Espera tras el arranque: shells y primera salida.
+const BOOT: Duration = Duration::from_millis(4_000);
+
+/// Opciones de arranque.
+#[derive(Clone, Debug)]
 pub(crate) struct Launch {
-    /// Abre directamente la galería.
-    pub gallery_only: bool,
-    /// Mantiene la ventana oculta.
-    pub hidden: bool,
-    /// Carga el workspace de demostración.
-    pub fixture: Option<String>,
-    /// Directorio de estado y capturas.
-    pub dir: PathBuf,
-    /// Puerto fijo; 0 elige uno libre.
-    pub port: u16,
+    /// Directorio de los PNG.
+    pub(crate) shots: PathBuf,
+    /// Solo estas escenas (vacío = todas).
+    pub(crate) only: Vec<String>,
 }
 
-/// Superficie activa.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Surface {
-    App,
-    Gallery(GallerySection),
+/// Una escena: preparación + nombre del PNG.
+#[derive(Clone, Copy, Debug)]
+enum Scene {
+    /// Workspace de la demo con un tema.
+    Theme(&'static str),
+    /// One Dark con otro tamaño base de fuente.
+    Font(f32),
+    /// Paleta abierta.
+    Palette,
+    /// Panel de ajustes abierto en una sección.
+    Settings(SettingsSection),
+    /// Workspace vacío: pantalla de bienvenida.
+    Welcome,
 }
 
-/// Estado de Studio dentro del shell.
-pub(crate) struct StudioState {
-    pub(crate) surface: Surface,
-    pub(crate) app_surface: String,
-    pub(crate) gallery: Entity<Gallery>,
-    pub(crate) shots_dir: PathBuf,
-    pub(crate) fixture: Option<String>,
-    pub(crate) agents_frozen: bool,
-    pub(crate) _server: Option<ServerHandle>,
-}
+const SCENES: &[(&str, Scene)] = &[
+    ("one-dark", Scene::Theme("One Dark")),
+    ("one-light", Scene::Theme("One Light")),
+    ("monokai", Scene::Theme("Monokai")),
+    ("monokai-light", Scene::Theme("Monokai Light")),
+    ("cobalt2", Scene::Theme("Cobalt2")),
+    ("cobalt2-light", Scene::Theme("Cobalt2 Light")),
+    ("font-12", Scene::Font(12.0)),
+    ("font-17", Scene::Font(17.0)),
+    ("palette", Scene::Palette),
+    ("settings", Scene::Settings(SettingsSection::Appearance)),
+    (
+        "settings-terminal",
+        Scene::Settings(SettingsSection::Terminal),
+    ),
+    (
+        "settings-profiles",
+        Scene::Settings(SettingsSection::Profiles),
+    ),
+    (
+        "settings-shortcuts",
+        Scene::Settings(SettingsSection::Shortcuts),
+    ),
+    ("settings-agents", Scene::Settings(SettingsSection::Agents)),
+    ("welcome", Scene::Welcome),
+];
 
-impl StudioState {
-    /// `true` si la galería ocupa la ventana.
-    pub(crate) fn is_gallery(&self) -> bool {
-        matches!(self.surface, Surface::Gallery(_))
-    }
-
-    /// Identificador de la superficie activa.
-    pub(crate) fn surface_id(&self) -> String {
-        match self.surface {
-            Surface::App => self.app_surface.clone(),
-            Surface::Gallery(section) => format!("gallery.{}", section.id()),
-        }
-    }
-}
-
-/// Interpreta los argumentos de Studio y los quita de `args`.
-pub(crate) fn parse_args(args: &mut Vec<PathBuf>) -> Option<Launch> {
-    let mut launch = Launch {
-        dir: std::env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join("target")
-            .join("studio"),
-        ..Launch::default()
-    };
-    let mut enabled = false;
+/// Interpreta `--studio-shots <dir>` y `--studio-only a,b`; los quita de
+/// `args`. Devuelve `None` si Studio no se pidió.
+pub(crate) fn parse_args(args: &mut Vec<std::ffi::OsString>) -> Option<Launch> {
+    let mut launch: Option<Launch> = None;
     let mut index = 0;
     while index < args.len() {
-        let value = args[index].to_string_lossy().to_string();
-        match value.as_str() {
-            "--studio" => {
-                enabled = true;
-                args.remove(index);
+        let flag = args[index].to_string_lossy().to_string();
+        let value = || args.get(index + 1).map(|v| v.to_string_lossy().to_string());
+        match flag.as_str() {
+            "--studio-shots" => {
+                let dir = value().map(PathBuf::from).unwrap_or_else(default_dir);
+                launch.get_or_insert_with(empty_launch).shots = dir;
+                args.drain(index..(index + 2).min(args.len()));
             }
-            "--studio-gallery" => {
-                enabled = true;
-                launch.gallery_only = true;
-                args.remove(index);
-            }
-            "--studio-hidden" => {
-                enabled = true;
-                launch.hidden = true;
-                args.remove(index);
-            }
-            "--studio-dir" => {
-                enabled = true;
-                if let Some(path) = take_value(args, index) {
-                    launch.dir = PathBuf::from(path);
-                }
-            }
-            "--studio-port" => {
-                enabled = true;
-                if let Some(port) = take_value(args, index).and_then(|value| value.parse().ok()) {
-                    launch.port = port;
-                }
-            }
-            "--studio-fixture" => {
-                enabled = true;
-                launch.fixture = take_value(args, index);
+            "--studio-only" => {
+                let only = value().unwrap_or_default();
+                launch.get_or_insert_with(empty_launch).only = only
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                args.drain(index..(index + 2).min(args.len()));
             }
             _ => index += 1,
         }
     }
-    enabled.then_some(launch)
+    launch
 }
 
-fn take_value(args: &mut Vec<PathBuf>, index: usize) -> Option<String> {
-    if index + 1 >= args.len() {
-        return None;
+fn default_dir() -> PathBuf {
+    PathBuf::from("target").join("studio").join("shots")
+}
+
+fn empty_launch() -> Launch {
+    Launch {
+        shots: default_dir(),
+        only: Vec::new(),
     }
-    let value = args.remove(index + 1);
-    args.remove(index);
-    Some(value.to_string_lossy().to_string())
 }
 
-/// Crea la galería, arranca el servidor y enlaza el bucle de comandos.
-pub(crate) fn attach(
-    launch: &Launch,
-    window: &mut Window,
-    cx: &mut Context<'_, Shell>,
-) -> Result<StudioState, String> {
-    let gallery = cx.new(|cx| Gallery::new(window, cx));
-    let surface = if launch.gallery_only {
-        Surface::Gallery(GallerySection::Foundations)
-    } else {
-        Surface::App
-    };
-    if let Surface::Gallery(section) = surface {
-        gallery.update(cx, |gallery, _| gallery.set_section(section));
-    }
-    let (tx, rx) = async_channel::unbounded::<Incoming>();
-    let server = server::start(&launch.dir, launch.port, tx).map_err(|error| {
-        format!(
-            "no se pudo abrir el control de Studio en {}: {error}",
-            launch.dir.display()
-        )
-    })?;
-    let shots_dir = launch.dir.join("shots");
-    let shots_dir_loop = shots_dir.clone();
-    cx.spawn_in(window, async move |this, cx| {
-        while let Ok(incoming) = rx.recv().await {
-            let Request { id, token, cmd } = incoming.request;
-            let reply = incoming.reply;
-            let result = match cmd {
-                Command::Wait { ms } => {
-                    cx.background_executor()
-                        .timer(std::time::Duration::from_millis(ms.min(15_000)))
-                        .await;
-                    let _ = reply.send(serialize(&Reply::done(id)));
-                    Ok(())
-                }
-                Command::Shot { name, clip } => {
-                    let shots_dir = shots_dir_loop.clone();
-                    // Deja que los PTY y los efectos pendientes (restauración
-                    // de historial, layout) terminen antes de pintar.
-                    cx.background_executor()
-                        .timer(std::time::Duration::from_millis(1_200))
-                        .await;
-                    let response = cx
-                        .update(move |window, cx| {
-                            window.refresh();
-                            let _ = window.draw(cx);
-                            let ui_scale = axf_ui::theme::metrics(cx).scale;
-                            capture::capture(window, &shots_dir, &name, clip, ui_scale)
-                        })
-                        .unwrap_or_else(|error| {
-                            Err(anyhow::anyhow!("ventana no disponible: {error}"))
-                        });
-                    let response = match response {
-                        Ok(shot) => Reply {
-                            id,
-                            ok: true,
-                            state: None,
-                            surfaces: None,
-                            shot: Some(shot),
-                            error: None,
-                        },
-                        Err(error) => Reply::error(id, format!("no se pudo capturar: {error}")),
-                    };
-                    let _ = reply.send(serialize(&response));
-                    Ok(())
-                }
-                Command::Key { key } => {
-                    let result = cx
-                        .update(|window, cx| dispatch_key(&key, window, cx))
-                        .unwrap_or_else(|error| Err(format!("ventana no disponible: {error}")));
-                    let response = match result {
-                        Ok(()) => this
-                            .update_in(cx, |shell, window, cx| {
-                                Reply::ok(id, snapshot(shell, window, cx))
-                            })
-                            .unwrap_or_else(|error| {
-                                Reply::error(id, format!("ventana no disponible: {error}"))
-                            }),
-                        Err(error) => Reply::error(id, error),
-                    };
-                    let _ = reply.send(serialize(&response));
-                    Ok(())
-                }
-                cmd => this.update_in(cx, |shell, window, cx| {
-                    execute(shell, Request { id, token, cmd }, reply, window, cx);
-                }),
-            };
-            let _ = result;
-        }
-    })
-    .detach();
-    Ok(StudioState {
-        surface,
-        app_surface: "app.workspace".into(),
-        gallery,
-        shots_dir,
-        fixture: launch.fixture.clone(),
-        agents_frozen: launch.fixture.as_deref() == Some("demo"),
-        _server: Some(server),
-    })
+/// Sustituye la sesión cargada por la demo y desactiva su guardado.
+///
+/// Devuelve lo que hay que sembrar en el modelo cuando exista.
+pub(crate) fn prepare(startup: &mut Startup) -> anyhow::Result<Seed> {
+    let home = startup
+        .paths
+        .config
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let demo = fixture::demo(&home, &startup.config)?;
+    startup.workspace = demo.workspace;
+    startup.save_session = false;
+    startup.open_folders.clear();
+    // Sin parpadeo: cada captura debe mostrar el cursor.
+    startup.config.terminal.cursor_blink = false;
+    Ok(demo.seed)
 }
 
-fn execute(
-    shell: &mut Shell,
-    request: Request,
-    reply: SyncSender<String>,
-    window: &mut Window,
-    cx: &mut Context<'_, Shell>,
+/// Recorre las escenas, captura cada una y cierra la app.
+pub(crate) async fn run(
+    launch: Launch,
+    handle: AnyWindowHandle,
+    view: Entity<WorkspaceView>,
+    cx: &mut AsyncApp,
 ) {
-    let id = request.id;
-    let result = match request.cmd {
-        Command::State => Ok(()),
-        Command::Surfaces => {
-            let response = Reply {
-                id,
-                ok: true,
-                state: Some(snapshot(shell, window, cx)),
-                surfaces: Some(
-                    protocol::SURFACES
-                        .iter()
-                        .map(|surface| (*surface).to_owned())
-                        .collect(),
-                ),
-                shot: None,
-                error: None,
-            };
-            let _ = reply.send(serialize(&response));
-            return;
+    let window = Target { handle, view };
+    timer(cx, BOOT).await;
+    let _ = window.update(cx, |view, window, cx| {
+        view.studio_type_in_shells(window, cx)
+    });
+    timer(cx, SETTLE).await;
+    for (name, scene) in SCENES {
+        if !launch.only.is_empty() && !launch.only.iter().any(|only| only == name) {
+            continue;
         }
-        Command::Open { surface } => open(shell, &surface, window, cx),
-        Command::Action { id: action } => shell.studio_dispatch_action(&action, window, cx),
-        Command::Theme { name } => shell.studio_theme(&name, cx),
-        Command::Variant { variant } => shell.studio_variant(&variant, cx),
-        Command::Scale { value } => shell.studio_scale(value, cx),
-        Command::Size { width, height } => {
-            window.resize(size(px(width.max(320.0)), px(height.max(240.0))));
-            cx.notify();
-            Ok(())
-        }
-        Command::Focus { target } => shell.studio_focus(&target, window, cx),
-        Command::Key { .. } => Err("la tecla se atiende fuera de la actualización".into()),
-        Command::Workspace { fixture } => shell.studio_workspace(&fixture, window, cx),
-        Command::Modal { open } => {
-            let Some(studio) = shell.studio.as_ref() else {
-                return reply_error(id, reply, "Studio no está activo");
-            };
-            let gallery = studio.gallery.clone();
-            if open {
-                shell.studio_set_gallery_section(GallerySection::Overlays, window, cx);
+        let prepared = window.update(cx, |view, window, cx| {
+            view.studio_reset(window, cx);
+            match scene {
+                Scene::Theme(theme) => view.studio_appearance(theme, 14.0, cx),
+                Scene::Font(size) => view.studio_appearance("One Dark", *size, cx),
+                Scene::Palette => {
+                    view.studio_appearance("One Dark", 14.0, cx);
+                    window.dispatch_action(Box::new(OpenPalette), cx);
+                }
+                Scene::Settings(section) => {
+                    view.studio_appearance("One Dark", 14.0, cx);
+                    view.studio_settings_section(*section, window, cx);
+                }
+                Scene::Welcome => {
+                    view.studio_appearance("One Dark", 14.0, cx);
+                    view.studio_close_all(window, cx);
+                }
             }
-            gallery.update(cx, |gallery, cx| {
-                gallery.set_modal(open);
-                cx.notify();
-            });
-            Ok(())
+        });
+        if prepared.is_err() {
+            break;
         }
-        Command::Wait { .. } => Ok(()),
-        Command::Shot { .. } => Err("la captura se atiende fuera de la actualización".into()),
-        Command::Quit => {
-            shell.studio_quit(cx);
-            let _ = reply.send(serialize(&Reply::ok(id, snapshot(shell, window, cx))));
-            return;
+        timer(cx, SETTLE).await;
+        let path = launch.shots.join(format!("{name}.png"));
+        let result = handle.update(cx, |_, window, cx| {
+            axf_ui::studio::capture_png(window, cx, &path)
+        });
+        match result {
+            Ok(Ok((width, height))) => {
+                tracing::info!("studio: {} ({width}×{height})", path.display());
+            }
+            Ok(Err(error)) => tracing::error!("studio: {name}: {error}"),
+            Err(error) => {
+                tracing::error!("studio: ventana cerrada: {error}");
+                break;
+            }
         }
-    };
-    let response = match result {
-        Ok(()) => Reply::ok(id, snapshot(shell, window, cx)),
-        Err(error) => Reply::error(id, error),
-    };
-    let _ = reply.send(serialize(&response));
+    }
+    cx.update(|cx| cx.quit());
 }
 
-fn dispatch_key(key: &str, window: &mut Window, cx: &mut App) -> Result<(), String> {
-    if !protocol::is_allowed_key(key) {
-        return Err(format!("tecla no permitida en Studio: {key}"));
-    }
-    let keystroke = Keystroke::parse_with_os(key, cx.platform_info().os)
-        .map_err(|error| format!("tecla inválida: {error}"))?;
-    window.dispatch_event(
-        KeyDownEvent {
-            keystroke: keystroke.clone(),
-            is_held: false,
-            prefer_character_input: false,
-        }
-        .to_platform_input(),
-        cx,
-    );
-    window.dispatch_event(KeyUpEvent { keystroke }.to_platform_input(), cx);
-    Ok(())
+/// Ventana + vista raíz: `open_window` de gpui-kit no da un `WindowHandle`
+/// tipado.
+#[derive(Clone)]
+struct Target {
+    handle: AnyWindowHandle,
+    view: Entity<WorkspaceView>,
 }
 
-fn open(
-    shell: &mut Shell,
-    surface: &str,
-    window: &mut Window,
-    cx: &mut Context<'_, Shell>,
-) -> Result<(), String> {
-    if let Some(section) = surface.strip_prefix("gallery.") {
-        let Some(section) = GallerySection::from_id(section) else {
-            return Err(format!("sección de galería desconocida: {section}"));
-        };
-        shell.studio_set_gallery_section(section, window, cx);
-        return Ok(());
-    }
-    if surface == "gallery" {
-        shell.studio_set_gallery_section(GallerySection::Foundations, window, cx);
-        return Ok(());
-    }
-    shell.studio_open_app_surface(surface, window, cx)
-}
-
-fn snapshot(shell: &mut Shell, window: &Window, cx: &mut Context<'_, Shell>) -> Snapshot {
-    let state = theme::state(cx);
-    let (projects, tabs, panes) = shell.studio_workspace_counts();
-    Snapshot {
-        surface: shell
-            .studio
-            .as_ref()
-            .map(StudioState::surface_id)
-            .unwrap_or_else(|| "app.workspace".into()),
-        theme: state.theme.meta.name.clone(),
-        variant: match state.theme.variant() {
-            axf_ui::theme::ThemeVariant::Dark => "dark".into(),
-            axf_ui::theme::ThemeVariant::Light => "light".into(),
-        },
-        width: window.viewport_size().width / px(1.0),
-        height: window.viewport_size().height / px(1.0),
-        ui_scale: state.metrics.scale,
-        display_scale: window.scale_factor(),
-        projects,
-        tabs,
-        panes,
-        gallery_modal: shell
-            .studio
-            .as_ref()
-            .map(|studio| studio.gallery.read(cx).modal_open())
-            .unwrap_or(false),
-        shots_dir: shell
-            .studio
-            .as_ref()
-            .map(|studio| studio.shots_dir.display().to_string())
-            .unwrap_or_default(),
+impl Target {
+    fn update<R>(
+        &self,
+        cx: &mut AsyncApp,
+        f: impl FnOnce(&mut WorkspaceView, &mut Window, &mut Context<'_, WorkspaceView>) -> R,
+    ) -> anyhow::Result<R> {
+        let view = self.view.clone();
+        self.handle.update(cx, move |_, window, cx: &mut App| {
+            view.update(cx, |view, cx| f(view, window, cx))
+        })
     }
 }
 
-fn reply_error(id: u64, reply: SyncSender<String>, message: impl Into<String>) {
-    let _ = reply.send(serialize(&Reply::error(id, message)));
+async fn timer(cx: &mut AsyncApp, duration: Duration) {
+    cx.background_executor().timer(duration).await;
 }
-
-fn serialize(reply: &Reply) -> String {
-    serde_json::to_string(reply).unwrap_or_else(|error| {
-        format!(
-            "{{\"id\":{},\"ok\":false,\"error\":\"serialize: {error}\"}}",
-            reply.id
-        )
-    })
-}
-
-/// Renderiza la galería como superficie completa.
-pub(crate) fn render_gallery(
-    state: &StudioState,
-    _window: &mut Window,
-    _cx: &mut App,
-) -> impl IntoElement {
-    div().size_full().child(state.gallery.clone())
-}
-
-// Mantiene el import de `Context`/`App` usados por las firmas de otras partes.
-const _: fn(&mut Context<'_, Shell>) = |_| {};

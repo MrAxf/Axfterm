@@ -1,32 +1,33 @@
-//! Configuración de Axfterm: rutas, esquema TOML, defaults y hot reload.
+//! Configuración de Axfterm: rutas, esquema TOML, perfiles y su
+//! descubrimiento, escritura atómica y hot reload.
 //!
-//! El crate no conoce GPUI ni el terminal: expone datos y errores tipados. La
-//! app traduce esta configuración a tema, fuentes y terminal.
+//! El crate no conoce GPUI ni el terminal: expone datos y errores tipados.
+//! Todas las funciones que tocan disco o procesos son bloqueantes y el
+//! llamador las ejecuta fuera del hilo de UI.
 
+mod error;
+pub mod fs_util;
 pub mod paths;
 pub mod profiles;
 pub mod schema;
 pub mod watch;
 mod write;
 
-mod timestamp;
-
-pub use paths::{
-    Channel, PathError, channel, config_dir, config_path, default_config_dir, ensure_config_dir,
-    logs_dir, scrollback_dir, session_path, themes_dir,
-};
+pub use error::ConfigError;
+pub use fs_util::{backup_file, read_bounded, utc_stamp, write_atomic};
+pub use paths::{CONFIG_DIR_ENV, Channel, ConfigPaths, PathError, config_dir, default_config_dir};
 pub use profiles::{
-    CommandError, CommandLine, DetectedProfile, Discovery, MAX_ICON_BYTES,
-    MAX_PROFILE_COMMAND_CHARS, MAX_PROFILE_NAME_CHARS, MAX_PROFILES, Profile, ProfileId, discover,
-    discover_wsl, fallback_profile, parse_wsl_distros, resolve_executable, tokenize,
+    CommandError, CommandLine, DetectedProfile, Discovery, DiscoveryHost,
+    MAX_PROFILE_COMMAND_CHARS, MAX_PROFILE_NAME_CHARS, MAX_PROFILES, Platform, Profile, ProfileId,
+    SystemHost, discover, discover_with, fallback_profile, parse_wsl_distros, tokenize,
     wsl_distro_from, wsl_distros,
 };
+pub use schema::ranges;
 pub use schema::{
-    AGENT_PROFILE_KEYS, AgentsConfig, Appearance, CONFIG_SCHEMA_VERSION, CONFIG_TEMPLATE_HEADER,
-    Config, ConfigError, FontsConfig, LoadedConfig, MAX_CONFIG_BYTES, MAX_SCROLLBACK_BYTES,
-    MAX_SCROLLBACK_LINES, TerminalConfig, UiConfig, append_profiles, default_template, load,
-    load_or_create, parse_str, write_atomic,
+    AgentsConfig, CONFIG_SCHEMA_VERSION, Config, CursorStyle, CustomAgent, KeyChords, KeymapConfig,
+    LoadedConfig, MAX_CONFIG_BYTES, MAX_CUSTOM_AGENTS, MAX_KEYMAP_ENTRIES, MAX_SCROLLBACK_LINES,
+    TerminalConfig, UiConfig, default_template, load, load_or_create, load_or_create_with,
+    parse_str,
 };
-pub use timestamp::stamp as utc_stamp;
 pub use watch::{ConfigWatcher, DEBOUNCE, WatchError, WatchEvent, watch};
-pub use write::{read_config_text, write_config, write_config_checked};
+pub use write::{append_profiles, read_config_text, write_config, write_config_checked};

@@ -233,6 +233,20 @@ pub fn install(cx: &mut App, files: Vec<Vec<u8>>) -> Vec<String> {
     }
 }
 
+/// Familias elegibles en un selector: ordenadas, sin repetir y sin las
+/// internas de la plataforma (`.SystemUIFont`, `@MS Gothic` vertical…).
+pub fn families(installed: &[String]) -> Vec<String> {
+    let mut names: Vec<String> = installed
+        .iter()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty() && !name.starts_with(['.', '@']))
+        .map(str::to_owned)
+        .collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    names
+}
+
 /// Resuelve familias reales y cadenas de fallback contra las fuentes instaladas.
 pub fn resolve(
     installed: &[String],
@@ -313,6 +327,22 @@ fn fallbacks(preferred: &[&str], installed: &[String]) -> Vec<SharedString> {
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[test]
+    fn families_are_sorted_unique_and_skip_internal_names() {
+        let installed = [
+            "Segoe UI".to_owned(),
+            ".SystemUIFont".to_owned(),
+            "@MS Gothic".to_owned(),
+            "cascadia mono".to_owned(),
+            "Cascadia Mono".to_owned(),
+            "Arial".to_owned(),
+        ];
+        assert_eq!(
+            families(&installed),
+            vec!["Arial", "cascadia mono", "Segoe UI"]
+        );
+    }
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 

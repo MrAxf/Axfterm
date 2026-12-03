@@ -9,6 +9,7 @@ use crate::gpui::{
 };
 use crate::theme;
 
+use super::surface::SurfaceExt as _;
 use super::{ClickHandler, ControlSize, IconButton};
 
 /// Modal centrado sobre el contenido de la ventana.
@@ -113,10 +114,7 @@ impl RenderOnce for Modal {
             .w(self.width.unwrap_or(metrics.font_size * 34.0))
             .max_w(crate::gpui::relative(0.92))
             .p(metrics.spacing_lg())
-            .rounded(metrics.radius_lg())
-            .border_1()
-            .border_color(ui.border)
-            .bg(ui.surface_raised)
+            .overlay_surface(ui, metrics)
             .text_color(ui.text)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(|_, _, cx| cx.stop_propagation())

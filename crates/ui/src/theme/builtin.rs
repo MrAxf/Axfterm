@@ -189,6 +189,62 @@ mod tests {
     }
 
     #[test]
+    fn builtin_layers_are_distinct_and_readable() {
+        for entry in BUILTIN_THEMES {
+            let theme = builtin(entry.name).expect("built-in parsea");
+            let ui = theme.ui;
+            let chrome = Rgb::from(ui.chrome);
+            assert_ne!(ui.chrome, ui.background, "{}: chrome = lienzo", entry.name);
+            for (label, token, minimum) in [("texto", ui.text, 4.5), ("muted", ui.muted, 4.0)] {
+                let ratio = Rgb::from(token).contrast(chrome);
+                assert!(
+                    ratio >= minimum,
+                    "{}: {label} sobre chrome {ratio:.2}",
+                    entry.name
+                );
+            }
+            for (label, surface) in [
+                ("chrome_hover", ui.chrome_hover),
+                ("chrome_active", ui.chrome_active),
+                (
+                    "accent_soft",
+                    Rgb::from(ui.accent_soft).over(chrome).to_hsla(),
+                ),
+            ] {
+                let ratio = Rgb::from(ui.text).contrast(Rgb::from(surface));
+                assert!(
+                    ratio >= 4.5,
+                    "{}: texto sobre {label} {ratio:.2}",
+                    entry.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn builtin_terminal_palette_comes_from_the_toml_and_is_readable() {
+        for entry in BUILTIN_THEMES {
+            let theme = builtin(entry.name).expect("built-in parsea");
+            let terminal = theme.terminal;
+            let background = Rgb::from(terminal.background);
+            assert!(
+                Rgb::from(terminal.foreground).contrast(background) >= 4.5,
+                "{}: texto del terminal",
+                entry.name
+            );
+            let distinct: std::collections::HashSet<_> = terminal
+                .ansi16()
+                .iter()
+                .map(|color| Rgb::from(*color))
+                .collect();
+            assert!(distinct.len() >= 8, "{}: paleta ANSI pobre", entry.name);
+        }
+        let dark = builtin("One Dark").expect("One Dark");
+        let light = builtin("One Light").expect("One Light");
+        assert_ne!(dark.terminal.ansi(0), light.terminal.ansi(0));
+    }
+
+    #[test]
     fn builtin_selected_text_remains_readable_on_ui_surfaces() {
         for entry in BUILTIN_THEMES {
             let theme = builtin(entry.name).expect("built-in parsea");

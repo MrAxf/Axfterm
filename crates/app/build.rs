@@ -1,4 +1,4 @@
-//! Metadatos e icono de Windows embebidos en el ejecutable (M9).
+//! Metadatos e icono de Windows embebidos en el ejecutable.
 //!
 //! `winresource` usa el `rc.exe` del Windows SDK. Solo se ejecuta al compilar
 //! para Windows; el resto de plataformas no arrastra la dependencia.

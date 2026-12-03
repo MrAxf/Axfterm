@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use axf_config::ProfileId;
 use serde::{Deserialize, Serialize};
 
-use crate::ProjectId;
+use crate::{ProjectId, WorkspaceError};
 
 /// Host donde viven los archivos de un proyecto.
 ///
@@ -144,75 +144,122 @@ impl Project {
     }
 }
 
-/// Filtro de la sidebar.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SidebarSection {
-    /// Proyectos y todas sus terminales.
-    #[default]
-    #[serde(alias = "terminals")]
-    All,
-    /// Solo las terminales que tienen un agente activo.
-    Agents,
-}
-
-impl SidebarSection {
-    /// Siguiente filtro al alternar con el teclado.
-    pub const fn toggled(self) -> Self {
-        match self {
-            Self::All => Self::Agents,
-            Self::Agents => Self::All,
+/// Resuelve la carpeta raíz pedida en el dialecto de su host.
+///
+/// Solo `Local` toca el sistema de archivos: canonicaliza, comprueba que es
+/// una carpeta y quita el prefijo verbatim de Windows, porque el root también
+/// es el CWD del PTY. Un root WSL llega ya canonicalizado por la distro y solo
+/// se valida su forma POSIX (ADR 0011).
+pub(crate) fn resolve_root(root: &Path, host: &ProjectHost) -> Result<PathBuf, WorkspaceError> {
+    match host {
+        ProjectHost::Local => {
+            let canonical =
+                std::fs::canonicalize(root).map_err(|error| WorkspaceError::InvalidRoot {
+                    path: root.display().to_string(),
+                    message: error.to_string(),
+                })?;
+            if !canonical.is_dir() {
+                return Err(WorkspaceError::NotADirectory(canonical));
+            }
+            Ok(axf_core::paths::normalize(&canonical))
         }
-    }
-
-    /// Etiqueta visible.
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::All => "Todas",
-            Self::Agents => "Agentes",
+        ProjectHost::Wsl { distro } => {
+            validate_wsl_distro(distro)?;
+            normalize_posix(root)
         }
     }
 }
 
-/// Lado de la ventana donde vive la sidebar.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SidebarSide {
-    /// Izquierda.
-    #[default]
-    Left,
-    /// Derecha.
-    Right,
+/// Normaliza sin tocar disco un root ya registrado (sesión restaurada).
+///
+/// Devuelve el root tal cual si no se puede normalizar; el saneado del
+/// workspace decide qué hacer con él.
+pub(crate) fn normalize_stored_root(root: &Path, host: &ProjectHost) -> PathBuf {
+    match host {
+        ProjectHost::Local => axf_core::paths::normalize(root),
+        ProjectHost::Wsl { .. } => normalize_posix(root).unwrap_or_else(|_| root.to_path_buf()),
+    }
 }
 
-/// Estado de la sidebar; se persiste con la sesión.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct SidebarState {
-    /// Visibilidad del panel lateral.
-    pub visible: bool,
-    /// Ancho en píxeles lógicos.
-    pub width: f32,
-    /// Proyectos desplegados.
-    pub expanded: std::collections::BTreeSet<ProjectId>,
-    /// Filtro de texto activo.
-    pub filter: String,
-    /// Sección visible (`Terminales` o `Agentes`).
-    #[serde(default)]
-    pub section: SidebarSection,
-    /// Lado de la ventana.
-    #[serde(default)]
-    pub side: SidebarSide,
+fn validate_wsl_distro(distro: &str) -> Result<(), WorkspaceError> {
+    if distro.trim().is_empty() {
+        return Err(WorkspaceError::InvalidHost {
+            message: "la distribución WSL no puede estar vacía".into(),
+        });
+    }
+    if distro.chars().any(char::is_control) {
+        return Err(WorkspaceError::InvalidHost {
+            message: "el nombre de la distribución WSL contiene caracteres de control".into(),
+        });
+    }
+    Ok(())
 }
 
-impl Default for SidebarState {
-    fn default() -> Self {
-        Self {
-            visible: true,
-            width: 240.0,
-            expanded: std::collections::BTreeSet::new(),
-            filter: String::new(),
-            section: SidebarSection::default(),
-            side: SidebarSide::default(),
+/// Normaliza una ruta POSIX sin tocar el sistema de archivos.
+///
+/// Colapsa barras repetidas y quita la barra final, salvo en la raíz. La
+/// canonicalización real (symlinks, `.`/`..`) la hace el adaptador WSL antes de
+/// registrar el proyecto.
+fn normalize_posix(path: &Path) -> Result<PathBuf, WorkspaceError> {
+    let text = path.to_string_lossy();
+    if !text.starts_with('/') {
+        return Err(WorkspaceError::InvalidHost {
+            message: format!(
+                "la ruta WSL debe ser absoluta (empezar por /): {}",
+                path.display()
+            ),
+        });
+    }
+    if text.contains('\0') {
+        return Err(WorkspaceError::InvalidHost {
+            message: "la ruta WSL contiene un carácter nulo".into(),
+        });
+    }
+    let mut normalized = String::with_capacity(text.len());
+    let mut previous_slash = false;
+    for character in text.chars() {
+        let slash = character == '/';
+        if !(slash && previous_slash) {
+            normalized.push(character);
         }
+        previous_slash = slash;
+    }
+    if normalized.len() > 1 && normalized.ends_with('/') {
+        normalized.pop();
+    }
+    Ok(PathBuf::from(normalized))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn posix_roots_collapse_slashes_and_drop_the_trailing_one() {
+        assert_eq!(
+            normalize_posix(Path::new("//home//juan/app/")).expect("válida"),
+            PathBuf::from("/home/juan/app")
+        );
+        assert_eq!(
+            normalize_posix(Path::new("/")).expect("raíz"),
+            PathBuf::from("/")
+        );
+        assert!(normalize_posix(Path::new("home/juan")).is_err());
+    }
+
+    #[test]
+    fn wsl_root_needs_a_distro() {
+        let error = resolve_root(Path::new("/home"), &ProjectHost::wsl(" ")).expect_err("vacía");
+        assert!(matches!(error, WorkspaceError::InvalidHost { .. }));
+    }
+
+    #[test]
+    fn suggested_name_of_a_wsl_root_is_the_distro() {
+        let host = ProjectHost::wsl("Ubuntu");
+        assert_eq!(Project::suggested_name(&host, Path::new("/")), "Ubuntu");
+        assert_eq!(
+            Project::suggested_name(&host, Path::new("/home/juan/app")),
+            "app"
+        );
     }
 }

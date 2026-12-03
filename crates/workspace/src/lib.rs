@@ -2,22 +2,27 @@
 //! foco y persistencia de sesión.
 //!
 //! El crate es puro: no depende de GPUI ni arranca PTYs. La app traduce las
-//! operaciones del modelo a entidades de terminal y vistas. Esto permite testear
-//! los invariantes de ADR 0003 sin ventana ni procesos.
+//! operaciones del modelo a vistas y terminales, y guarda aparte el estado de
+//! presentación (sidebar) y el runtime de agentes, indexado por `TabId`. Así
+//! los invariantes se prueban sin ventana ni procesos.
 
+mod error;
 mod ids;
 mod layout;
-mod model;
+mod pane;
 mod project;
 mod session;
 mod tab;
+mod workspace;
 
+pub use error::WorkspaceError;
 pub use ids::{IdCounters, PaneId, ProjectId, TabId, TerminalId};
-pub use layout::{Branch, MIN_RATIO, PaneTree, SplitAxis};
-pub use model::{NewTab, OpenedProject, Workspace, WorkspaceError};
-pub use project::{Project, ProjectHost, SidebarSection, SidebarSide, SidebarState};
+pub use layout::{Branch, Direction, MIN_RATIO, PaneTree, Rect, SplitAxis};
+pub use pane::Pane;
+pub use project::{Project, ProjectHost};
 pub use session::{
-    MAX_SESSION_BYTES, SESSION_VERSION, SessionError, SessionFile, SessionLoad, backup_session,
+    MAX_SESSION_BYTES, SESSION_VERSION, SessionError, SessionLoad, WorkspaceSession,
     load_or_recover, load_session, save_session,
 };
-pub use tab::{Focus, Pane, ResumeAgent, Tab};
+pub use tab::Tab;
+pub use workspace::{Focus, NewTab, Workspace};
