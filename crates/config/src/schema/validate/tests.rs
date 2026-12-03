@@ -240,3 +240,99 @@ opencode = "opencode2"
     let again = parse_str(&written, "test").expect("reparsea");
     assert_eq!(again.profiles[0].agent_commands, profile.agent_commands);
 }
+
+fn rule(id: &str) -> crate::schema::FileRule {
+    crate::schema::FileRule {
+        id: id.into(),
+        name: "Compose".into(),
+        patterns: vec!["docker-compose*.yml".into()],
+        actions: vec![crate::schema::FileAction {
+            label: "Levantar".into(),
+            command: "docker compose -f {path} up -d".into(),
+            cwd: crate::schema::ActionCwd::Root,
+            default: true,
+        }],
+    }
+}
+
+#[test]
+fn file_rules_are_parsed_with_nested_actions() {
+    let source = r#"
+[files]
+show_hidden = true
+exclude = ["*.log"]
+
+[[files.rules]]
+id = "compose"
+name = "Compose"
+match = ["docker-compose*.yml", "compose.yaml"]
+
+[[files.rules.actions]]
+label = "Levantar"
+command = "docker compose -f {path} up -d"
+default = true
+
+[[files.rules.actions]]
+label = "Logs"
+command = "docker compose -f {path} logs -f"
+cwd = "file_dir"
+
+[[profiles]]
+id = "a"
+name = "A"
+command = "cmd"
+"#;
+    let config = parse_str(source, "config.toml").expect("válida");
+    let files = &config.files;
+    assert!(files.show_hidden);
+    assert!(files.respect_gitignore && files.builtin_rules);
+    assert_eq!(files.exclude, vec!["*.log"]);
+    let rule = &files.rules[0];
+    assert_eq!(rule.patterns.len(), 2);
+    assert_eq!(rule.actions[1].cwd, crate::schema::ActionCwd::FileDir);
+    assert_eq!(
+        rule.default_action().map(|a| a.label.as_str()),
+        Some("Levantar")
+    );
+}
+
+#[test]
+fn file_rules_are_validated_by_field() {
+    let mut config = Config::default();
+    config.files.rules = vec![rule("a"), rule("a")];
+    assert_eq!(
+        field_of(config.validate().expect_err("dup")),
+        "files.rules[1].id"
+    );
+
+    let mut two_defaults = rule("a");
+    two_defaults.actions.push(two_defaults.actions[0].clone());
+    config.files.rules = vec![two_defaults];
+    assert_eq!(
+        field_of(config.validate().expect_err("dos default")),
+        "files.rules[0].actions"
+    );
+
+    let mut multiline = rule("a");
+    multiline.actions[0].command = "echo a\nrm -rf /".into();
+    config.files.rules = vec![multiline];
+    assert_eq!(
+        field_of(config.validate().expect_err("multilínea")),
+        "files.rules[0].actions[0].command"
+    );
+
+    let mut empty = rule("a");
+    empty.patterns.clear();
+    config.files.rules = vec![empty];
+    assert_eq!(
+        field_of(config.validate().expect_err("sin patrones")),
+        "files.rules[0].match"
+    );
+
+    config.files.rules.clear();
+    config.files.exclude = vec![String::new()];
+    assert_eq!(
+        field_of(config.validate().expect_err("vacío")),
+        "files.exclude"
+    );
+}

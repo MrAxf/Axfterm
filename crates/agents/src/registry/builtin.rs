@@ -155,7 +155,9 @@ const TABLE: &[Builtin] = &[
 /// árbol de procesos siguen siendo la fuente principal.
 fn claude_code_title_hints() -> Vec<TitleRule> {
     vec![
-        TitleRule::new(TitleMatch::LeadingChar("✳".into()), TitleSignal::Idle),
+        // `✳` es lo bastante propio de Claude para identificarlo sin proceso
+        // visible (WSL); el spinner braille lo usan muchos otros CLI.
+        TitleRule::identifying(TitleMatch::LeadingChar("✳".into()), TitleSignal::Idle),
         TitleRule::new(
             TitleMatch::LeadingRange('\u{2800}', '\u{28FF}'),
             TitleSignal::Working,

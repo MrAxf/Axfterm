@@ -30,6 +30,7 @@ pub struct ListRow {
     detail: Option<SharedString>,
     indent: usize,
     disclosure: Option<bool>,
+    disclosure_lane: bool,
     icon: Option<ProfileIconSource>,
     selected: bool,
     focused: bool,
@@ -50,6 +51,7 @@ impl ListRow {
             detail: None,
             indent: 0,
             disclosure: None,
+            disclosure_lane: false,
             icon: None,
             selected: false,
             focused: false,
@@ -77,6 +79,13 @@ impl ListRow {
     /// Chevron de plegado: `Some(true)` desplegado, `Some(false)` plegado.
     pub fn disclosure(mut self, expanded: Option<bool>) -> Self {
         self.disclosure = expanded;
+        self
+    }
+
+    /// Reserva el carril del chevron aunque no haya (hojas de un árbol), para
+    /// que sus iconos queden alineados con los de las carpetas.
+    pub fn disclosure_lane(mut self, reserve: bool) -> Self {
+        self.disclosure_lane = reserve;
         self
     }
 
@@ -188,6 +197,9 @@ impl RenderOnce for ListRow {
                 .child(Icon::new(chevron).size(IconSize::Sm).color(ui.muted))
         });
 
+        let lane_spacer = (self.disclosure.is_none() && self.disclosure_lane)
+            .then(|| div().flex_shrink_0().size(lane));
+
         let icon = self.icon.map(|source| {
             let color = match &source {
                 ProfileIconSource::Svg(path) => brand::icon_color(path, token_icon),
@@ -289,6 +301,7 @@ impl RenderOnce for ListRow {
             })
             .children(bar)
             .children(disclosure)
+            .children(lane_spacer)
             .children(icon)
             .child(label)
             .children(actions)

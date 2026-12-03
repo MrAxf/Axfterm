@@ -8,7 +8,9 @@
 use crate::error::ConfigError;
 use crate::fs_util::write_atomic;
 use crate::profiles::{Profile, ProfileId};
-use crate::schema::{CONFIG_SCHEMA_VERSION, Config, CustomAgent, KeymapConfig, parse_str};
+use crate::schema::{
+    CONFIG_SCHEMA_VERSION, Config, CustomAgent, FileAction, FileRule, KeymapConfig, parse_str,
+};
 use std::collections::BTreeMap;
 use std::path::Path;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value};
@@ -94,6 +96,7 @@ fn write_document(
     apply_ui(root, base, draft);
     apply_terminal(root, base, draft);
     apply_agents(root, base, draft);
+    apply_files(root, base, draft);
     apply_keymap(root, &keymap, &base.keymap, &draft.keymap);
     apply_profiles(root, base, draft);
 
@@ -189,6 +192,7 @@ fn apply_agents(root: &mut Table, base: &Config, draft: &Config) {
         "notify_on_attention",
         Value::from(agents.notify_on_attention),
     );
+    set_value(table, "show_quota", Value::from(agents.show_quota));
     if base.agents.custom != agents.custom || !table.contains_key("custom") {
         let existing = take_tables_by_id(table, "custom");
         if agents.custom.is_empty() {
@@ -205,7 +209,70 @@ fn update_agent(table: &mut Table, agent: &CustomAgent) {
     set_list(table, "binaries", &agent.binaries);
     set_list(table, "script_markers", &agent.script_markers);
     set_optional(table, "icon", agent.icon.as_deref());
+    set_optional(table, "command", agent.command.as_deref());
     set_list(table, "resume_args", &agent.resume_args);
+}
+
+fn apply_files(root: &mut Table, base: &Config, draft: &Config) {
+    if base.files == draft.files {
+        return;
+    }
+    let Some(table) = ensure_table(root, "files") else {
+        return;
+    };
+    let files = &draft.files;
+    set_value(table, "show_hidden", Value::from(files.show_hidden));
+    set_value(
+        table,
+        "respect_gitignore",
+        Value::from(files.respect_gitignore),
+    );
+    set_value(table, "builtin_rules", Value::from(files.builtin_rules));
+    set_list(table, "exclude", &files.exclude);
+    if base.files.rules != files.rules || !table.contains_key("rules") {
+        let existing = take_tables_by_id(table, "rules");
+        if files.rules.is_empty() {
+            return;
+        }
+        let tables = rebuild_by_id(existing, &files.rules, |rule| &rule.id, update_rule);
+        table.insert("rules", Item::ArrayOfTables(tables));
+    }
+}
+
+fn update_rule(table: &mut Table, rule: &FileRule) {
+    set_value(table, "id", Value::from(rule.id.as_str()));
+    set_value(table, "name", Value::from(rule.name.as_str()));
+    set_list(table, "match", &rule.patterns);
+    // Las acciones no tienen id: se reconstruyen en orden, reutilizando la
+    // tabla de la misma posición para conservar sus comentarios.
+    let mut previous: Vec<Table> = match table.remove("actions") {
+        Some(Item::ArrayOfTables(tables)) => tables.iter().cloned().collect(),
+        _ => Vec::new(),
+    };
+    previous.truncate(rule.actions.len());
+    let mut previous = previous.into_iter();
+    let mut actions = ArrayOfTables::new();
+    for action in &rule.actions {
+        let mut action_table = previous.next().unwrap_or_default();
+        update_action(&mut action_table, action);
+        actions.push(action_table);
+    }
+    table.insert("actions", Item::ArrayOfTables(actions));
+}
+
+fn update_action(table: &mut Table, action: &FileAction) {
+    set_value(table, "label", Value::from(action.label.as_str()));
+    set_value(table, "command", Value::from(action.command.as_str()));
+    if action.cwd == crate::schema::ActionCwd::Root {
+        table.remove("cwd");
+    } else {
+        set_value(table, "cwd", Value::from(action.cwd.as_str()));
+    }
+    if action.default {
+        set_value(table, "default", Value::from(true));
+    } else {
+        table.remove("default");
+    }
 }
 
 fn apply_profiles(root: &mut Table, base: &Config, draft: &Config) {

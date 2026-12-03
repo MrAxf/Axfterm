@@ -214,3 +214,64 @@ fn invalid_draft_leaves_the_file_untouched() {
     assert_eq!(std::fs::read_to_string(&path).expect("lee"), BASE);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn agent_quota_and_custom_command_are_written() {
+    let (dir, path, base) = prepare("agents-quota");
+    let mut draft = base.clone();
+    draft.agents.show_quota = false;
+    draft.agents.custom[0].command = Some("aider --model sonnet".into());
+    let text = write_config(&path, &base, &draft).expect("escribe");
+    assert!(text.contains("show_quota = false"));
+    assert!(text.contains("command = \"aider --model sonnet\""));
+    assert_eq!(parse_str(&text, "releído").expect("válido"), draft);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn file_rules_round_trip_with_nested_actions() {
+    use crate::schema::{ActionCwd, FileAction, FileRule};
+    let (dir, path, base) = prepare("files");
+    let mut draft = base.clone();
+    draft.files.show_hidden = true;
+    draft.files.exclude = vec!["*.log".into()];
+    draft.files.rules = vec![FileRule {
+        id: "compose".into(),
+        name: "Compose".into(),
+        patterns: vec!["docker-compose*.yml".into()],
+        actions: vec![
+            FileAction {
+                label: "Levantar".into(),
+                command: "docker compose -f {path} up -d".into(),
+                cwd: ActionCwd::Root,
+                default: true,
+            },
+            FileAction {
+                label: "Logs".into(),
+                command: "docker compose -f {path} logs -f".into(),
+                cwd: ActionCwd::FileDir,
+                default: false,
+            },
+        ],
+    }];
+    let text = write_config(&path, &base, &draft).expect("escribe");
+    assert!(text.contains("[[files.rules.actions]]"), "{text}");
+    assert!(text.contains("cwd = \"file_dir\""));
+    assert!(text.contains("# perfil base"));
+    let reparsed = parse_str(&text, "releído").expect("válido");
+    assert_eq!(reparsed, draft);
+
+    let mut edited = reparsed.clone();
+    edited.files.rules[0].actions.remove(1);
+    edited.files.rules[0].actions[0].label = "Arriba".into();
+    let text = write_config(&path, &reparsed, &edited).expect("escribe");
+    assert!(!text.contains("Logs"));
+    assert_eq!(parse_str(&text, "releído").expect("válido"), edited);
+
+    let mut cleared = edited.clone();
+    cleared.files.rules.clear();
+    let text = write_config(&path, &edited, &cleared).expect("escribe");
+    assert!(!text.contains("files.rules"));
+    assert_eq!(parse_str(&text, "releído").expect("válido"), cleared);
+    let _ = std::fs::remove_dir_all(dir);
+}

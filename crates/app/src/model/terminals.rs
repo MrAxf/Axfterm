@@ -181,6 +181,8 @@ impl AppModel {
                 TerminalSignal::TitleChanged(title) => {
                     if let Some(title) = title {
                         let title = title.trim().to_owned();
+                        // Sirve para validar las pistas de título de los agentes.
+                        tracing::debug!(%title, "título de terminal");
                         if !title.is_empty() && !is_executable_title(&title) {
                             workspace_changed |=
                                 self.workspace.set_tab_title(tab_id, title.clone());

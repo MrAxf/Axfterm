@@ -33,6 +33,7 @@ impl Workspace {
                 .collect(),
             focus: self.focus,
             collapsed: self.collapsed.clone(),
+            dock: self.dock.clone(),
             ids: self.ids.clone(),
         }
     }
@@ -46,6 +47,7 @@ impl Workspace {
             panes: session.panes.into_iter().collect(),
             focus: session.focus,
             collapsed: session.collapsed,
+            dock: session.dock,
             ids: session.ids,
         };
         workspace.repair();
@@ -67,6 +69,7 @@ impl Workspace {
         self.ids
             .reconcile(projects.iter().copied(), panes, tabs, terminals);
         self.collapsed.retain(|id| projects.contains(id));
+        self.dock.retain_projects(&projects);
     }
 
     /// Normaliza roots y fusiona proyectos con el mismo `(host, root)`; sus

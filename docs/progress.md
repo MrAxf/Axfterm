@@ -2,6 +2,35 @@
 
 Lo más reciente arriba.
 
+- 2026-12-03: confirmación al cerrar. Cerrar una pestaña, un panel o quitar
+  un proyecto con terminales en ejecución abre un diálogo (`close_dialog.rs`)
+  que lista las terminales afectadas y el agente detectado en cada una con su
+  estado; Enter cierra y Esc cancela. Las vistas piden el cierre con
+  `AppModel::request_close(CloseTarget)` (`model/close.rs`): sin nada vivo
+  (pestaña restaurada sin arrancar o proceso terminado) cierra en el acto; si
+  no, emite `ModelEvent::ConfirmClose` y `WorkspaceView` abre el diálogo.
+- 2026-12-03: dock derecho con explorador de archivos. Panel derecho
+  (`right_dock.rs`) solo abierto o cerrado, con el toggle en la barra de
+  título alineado con su borde izquierdo y una fila de secciones arriba.
+  Crate nuevo `axf_files` (sin GPUI): listado local con `ignore` y WSL con
+  `find -printf` (fallback `ls`), patrones `*`/`?`, reglas de apertura
+  (tabla `BUILTIN`: Docker, Compose, npm, cargo, go, dotnet, make, just, pip,
+  PowerShell, sh, Python, Node, batch), plantillas `{path} {rel} {dir} {name}
+  {stem} {root} {tag}` citadas para la shell destino, y watcher con debounce.
+  Los helpers WSL de `wsl_dialog/fs.rs` se movieron ahí. Explorador
+  (`explorer/`): árbol perezoso en `uniform_list`, iconos por tipo (Lucide,
+  ISC), navegación con teclado (↑↓ ←→ Enter, `Shift+F10`/Menú, `Ctrl+Enter`
+  inserta la ruta, `Ctrl+C`/`Ctrl+Shift+C` copian), menú contextual con las
+  acciones de la regla, abrir con la app del sistema y mostrar en el
+  Explorador. Arrastrar a una terminal reutiliza `ExternalPaths`. Acciones
+  `dock.toggle` (`Ctrl+Alt+B`), `explorer.focus` (`Ctrl+Alt+Shift+E`; no
+  `Ctrl+Alt+E`, que es AltGr+E = € en ES), `explorer.refresh` y
+  `explorer.reveal`. Config `[files]` (`show_hidden`, `respect_gitignore`,
+  `builtin_rules`, `exclude`, `[[files.rules]]` con `[[files.rules.actions]]`)
+  con validación, plantilla y escritura `toml_edit`; sección «Archivos» en
+  Ajustes. `DockState` persiste en la sesión. De paso, `apply_agents` ya
+  escribe `show_quota` y el `command` de los agentes de usuario.
+
 - 2026-12-03: la reescritura sustituye a la Axfterm original: `axf-term/` pasa
   a la raíz del repo y el original queda en la rama `legacy` y los tags `v0.x`.
 

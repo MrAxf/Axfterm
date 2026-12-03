@@ -6,6 +6,7 @@
 //! presentación (sidebar) y el runtime de agentes, indexado por `TabId`. Así
 //! los invariantes se prueban sin ventana ni procesos.
 
+mod dock;
 mod error;
 mod ids;
 mod layout;
@@ -15,6 +16,7 @@ mod session;
 mod tab;
 mod workspace;
 
+pub use dock::{DockState, MAX_EXPANDED_DIRS};
 pub use error::WorkspaceError;
 pub use ids::{IdCounters, PaneId, ProjectId, TabId, TerminalId};
 pub use layout::{Branch, Direction, MIN_RATIO, PaneTree, Rect, SplitAxis};

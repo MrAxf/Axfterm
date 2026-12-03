@@ -37,4 +37,4 @@ pub use registry::{
 pub use report::AgentReport;
 pub use session::{AgentSession, AgentSessionId, ReportedSession};
 pub use state::{AgentState, AgentTransition, AttentionKind};
-pub use title::{TitleMatch, TitleRule, TitleSignal, classify_title};
+pub use title::{TitleMatch, TitleRule, TitleSignal, classify_title, identifies_title};

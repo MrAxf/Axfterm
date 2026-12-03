@@ -58,6 +58,30 @@ show_quota = true
 # command = "aider --model sonnet"
 # resume_args = ["--restore-chat-history"]
 
+[files]
+# Explorador de archivos del panel derecho.
+show_hidden = false
+# Ocultar lo que ignora .gitignore (proyectos locales).
+respect_gitignore = true
+# Reglas integradas para abrir Dockerfile, docker-compose, Cargo.toml,
+# package.json, Makefile, scripts… Las reglas propias tienen prioridad.
+builtin_rules = true
+# Nombres que nunca se muestran:
+# exclude = ["*.log", "node_modules"]
+
+# Reglas propias de apertura. El comando se escribe en una terminal nueva del
+# proyecto; marcadores citados para su shell: {path} {rel} {dir} {name}
+# {stem} {root}. `cwd` = "root" (por defecto) o "file_dir".
+# [[files.rules]]
+# id = "compose-prod"
+# name = "Docker Compose (prod)"
+# match = ["docker-compose.prod.yml"]
+#
+# [[files.rules.actions]]
+# label = "Levantar"
+# command = "docker compose -f {path} up -d"
+# default = true
+
 [keymap]
 # Atajos por acción: `"accion" = "atajo"` o una lista de atajos.
 # "tab.new" = "ctrl-shift-t"

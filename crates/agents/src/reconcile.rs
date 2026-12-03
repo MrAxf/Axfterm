@@ -15,7 +15,7 @@ use crate::registry::AgentRegistry;
 use crate::report::AgentReport;
 use crate::session::{AgentSession, AgentSessionId};
 use crate::state::{AgentState, AgentTransition};
-use crate::title::classify_title;
+use crate::title::{classify_title, identifies_title};
 
 /// Señal del terminal dirigida a los agentes de una pestaña.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -186,8 +186,22 @@ fn apply_scan(
         sessions.push(session);
         seen.push(id);
     }
-    // 3. Procesos desaparecidos y fallback de actividad para los vivos.
-    for session in sessions.iter_mut().filter(|session| session.pid != 0) {
+    // 3. Procesos desaparecidos y fallback de actividad para los vivos. Las
+    //    sesiones sin PID (WSL) no se dan por terminadas aquí, pero también
+    //    reciben el fallback mientras ninguna señal explícita mande.
+    for session in sessions.iter_mut() {
+        if session.pid == 0 {
+            if !session.alive || session.has_explicit_signal() {
+                continue;
+            }
+            let transition = if scan.recent_output {
+                session.apply_output_activity(now)
+            } else {
+                session.apply_quiescence(now)
+            };
+            outcome.record(session.id, transition);
+            continue;
+        }
         let transition = if !seen.contains(&session.id) {
             if !session.alive {
                 continue;
@@ -229,14 +243,53 @@ fn apply_signal(
             }
         }
         AgentSignal::Title(title) => {
-            let target = most_recent_alive(sessions, |session| {
-                !session.reported && classify_title(&session.spec.title_hints, title).is_some()
-            });
-            if let Some(session) = target {
-                let transition = session.apply_title(title, now);
-                outcome.record(session.id, transition);
-            }
+            apply_title(registry, sessions, title, next_id, now, outcome);
         }
+    }
+}
+
+/// Un título va a la sesión viva más reciente cuyas pistas lo reconocen. Si
+/// no hay ninguna y el título identifica a un agente, crea su sesión sin PID
+/// (agentes en WSL que `sysinfo` no ve). Un título ajeno cierra las sesiones
+/// que solo existían por el título: el shell lo repone al volver al prompt.
+fn apply_title(
+    registry: &AgentRegistry,
+    sessions: &mut Vec<AgentSession>,
+    title: &str,
+    next_id: &mut AgentSessionId,
+    now: SystemTime,
+    outcome: &mut ReconcileOutcome,
+) {
+    let target = most_recent_alive(sessions, |session| {
+        !session.reported && classify_title(&session.spec.title_hints, title).is_some()
+    });
+    if let Some(session) = target {
+        let transition = session.apply_title(title, now);
+        outcome.record(session.id, transition);
+        return;
+    }
+    let identified = registry
+        .specs()
+        .iter()
+        .find_map(|spec| identifies_title(&spec.title_hints, title).map(|signal| (spec, signal)));
+    if let Some((spec, signal)) = identified {
+        let id = *next_id;
+        *next_id = next_id.wrapping_add(1);
+        let mut session = AgentSession::new(id, Arc::clone(spec), 0, now);
+        let transition = session.apply_title_signal(signal, now);
+        sessions.push(session);
+        outcome.record(id, transition);
+        return;
+    }
+    if title.trim().is_empty() {
+        return;
+    }
+    for session in sessions
+        .iter_mut()
+        .filter(|session| session.alive && session.pid == 0 && !session.reported)
+    {
+        let transition = session.process_gone(None, now);
+        outcome.record(session.id, transition);
     }
 }
 

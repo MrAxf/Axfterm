@@ -20,7 +20,7 @@ use crate::pane::Pane;
 use crate::project::Project;
 use crate::tab::Tab;
 use crate::workspace::Focus;
-use crate::{PaneId, ProjectId, TabId, Workspace};
+use crate::{DockState, PaneId, ProjectId, TabId, Workspace};
 
 #[cfg(test)]
 mod tests;
@@ -53,6 +53,9 @@ pub struct WorkspaceSession {
     /// Proyectos plegados en la sidebar.
     #[serde(default)]
     pub collapsed: BTreeSet<ProjectId>,
+    /// Panel derecho y carpetas desplegadas del explorador.
+    #[serde(default)]
+    pub dock: DockState,
     /// Contadores de IDs, para no reutilizarlos tras restaurar.
     pub ids: IdCounters,
 }

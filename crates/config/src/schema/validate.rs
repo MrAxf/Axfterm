@@ -1,5 +1,9 @@
 //! Validación de rangos y coherencia de [`Config`]. No toca el disco.
 
+use super::files::{
+    MAX_ACTION_COMMAND_CHARS, MAX_FILE_PATTERNS, MAX_FILE_RULES, MAX_PATTERN_CHARS,
+    MAX_RULE_ACTIONS,
+};
 use super::keymap::MAX_KEYMAP_ENTRIES;
 use super::ranges;
 use super::{CONFIG_SCHEMA_VERSION, Config, MAX_CUSTOM_AGENTS, MAX_SCROLLBACK_LINES};
@@ -29,7 +33,8 @@ impl Config {
         self.validate_terminal()?;
         self.validate_profiles()?;
         self.validate_agents()?;
-        self.validate_keymap()
+        self.validate_keymap()?;
+        self.validate_files()
     }
 
     fn validate_ui(&self) -> Result<(), ConfigError> {
@@ -215,6 +220,106 @@ impl Config {
         }
         Ok(())
     }
+}
+
+impl Config {
+    fn validate_files(&self) -> Result<(), ConfigError> {
+        let files = &self.files;
+        check_patterns("files.exclude", &files.exclude)?;
+        if files.rules.len() > MAX_FILE_RULES {
+            return Err(ConfigError::field(
+                "files.rules",
+                format!("admite como máximo {MAX_FILE_RULES} reglas"),
+            ));
+        }
+        let mut seen = HashSet::new();
+        for (index, rule) in files.rules.iter().enumerate() {
+            let prefix = format!("files.rules[{index}]");
+            if !is_slug(&rule.id) {
+                return Err(ConfigError::field(
+                    format!("{prefix}.id"),
+                    "usa un slug: minúsculas, dígitos, `-` o `_`",
+                ));
+            }
+            if !seen.insert(rule.id.as_str()) {
+                return Err(ConfigError::field(
+                    format!("{prefix}.id"),
+                    format!("el id `{}` está repetido", rule.id),
+                ));
+            }
+            check_text(
+                &format!("{prefix}.name"),
+                &rule.name,
+                MAX_PROFILE_NAME_CHARS,
+            )?;
+            if rule.patterns.is_empty() {
+                return Err(ConfigError::field(
+                    format!("{prefix}.match"),
+                    "declara al menos un patrón",
+                ));
+            }
+            check_patterns(&format!("{prefix}.match"), &rule.patterns)?;
+            if rule.actions.is_empty() {
+                return Err(ConfigError::field(
+                    format!("{prefix}.actions"),
+                    "declara al menos una acción",
+                ));
+            }
+            if rule.actions.len() > MAX_RULE_ACTIONS {
+                return Err(ConfigError::field(
+                    format!("{prefix}.actions"),
+                    format!("admite como máximo {MAX_RULE_ACTIONS} acciones"),
+                ));
+            }
+            if rule.actions.iter().filter(|action| action.default).count() > 1 {
+                return Err(ConfigError::field(
+                    format!("{prefix}.actions"),
+                    "solo una acción puede ser `default`",
+                ));
+            }
+            for (number, action) in rule.actions.iter().enumerate() {
+                let field = format!("{prefix}.actions[{number}]");
+                check_text(
+                    &format!("{field}.label"),
+                    &action.label,
+                    MAX_PROFILE_NAME_CHARS,
+                )?;
+                check_line(
+                    &format!("{field}.command"),
+                    &action.command,
+                    MAX_ACTION_COMMAND_CHARS,
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Lista de patrones de nombre: acotada, sin vacíos ni caracteres de control.
+fn check_patterns(field: &str, patterns: &[String]) -> Result<(), ConfigError> {
+    if patterns.len() > MAX_FILE_PATTERNS {
+        return Err(ConfigError::field(
+            field,
+            format!("admite como máximo {MAX_FILE_PATTERNS} patrones"),
+        ));
+    }
+    for pattern in patterns {
+        check_line(field, pattern, MAX_PATTERN_CHARS)?;
+    }
+    Ok(())
+}
+
+/// Texto de una sola línea: un salto de línea en un comando que se escribe en
+/// la terminal ejecutaría más de lo que se ve.
+fn check_line(field: &str, value: &str, max_chars: usize) -> Result<(), ConfigError> {
+    check_text(field, value, max_chars)?;
+    if value.chars().any(char::is_control) {
+        return Err(ConfigError::field(
+            field,
+            "no admite saltos de línea ni caracteres de control",
+        ));
+    }
+    Ok(())
 }
 
 fn is_action_name(name: &str) -> bool {

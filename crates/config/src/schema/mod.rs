@@ -4,12 +4,17 @@
 //! caliente. Los campos desconocidos son un error para que un typo no se
 //! ignore en silencio, y los rangos se validan sin recortes silenciosos.
 
+mod files;
 mod keymap;
 mod load;
 pub mod ranges;
 mod template;
 mod validate;
 
+pub use files::{
+    ActionCwd, FileAction, FileRule, FilesConfig, MAX_ACTION_COMMAND_CHARS, MAX_FILE_PATTERNS,
+    MAX_FILE_RULES, MAX_PATTERN_CHARS, MAX_RULE_ACTIONS,
+};
 pub use keymap::{KeyChords, KeymapConfig, MAX_KEYMAP_ENTRIES};
 pub(crate) use load::read_source;
 pub use load::{LoadedConfig, load, load_or_create, load_or_create_with, parse_str};
@@ -49,6 +54,9 @@ pub struct Config {
     /// Atajos de teclado.
     #[serde(default)]
     pub keymap: KeymapConfig,
+    /// Explorador de archivos y reglas de apertura.
+    #[serde(default)]
+    pub files: FilesConfig,
 }
 
 fn schema_version() -> u32 {
@@ -79,6 +87,7 @@ impl Config {
             profiles,
             agents: AgentsConfig::default(),
             keymap: KeymapConfig::default(),
+            files: FilesConfig::default(),
         }
     }
 

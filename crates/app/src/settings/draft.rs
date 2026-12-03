@@ -11,6 +11,8 @@ use axf_config::{Config, KeyChords, Profile, ProfileId, ranges};
 use crate::actions;
 use crate::keymap::{self, Keymap};
 
+mod files;
+
 /// Paso de los sliders de escala e interlineado.
 pub(crate) const FINE_STEP: f32 = 0.05;
 /// Paso del historial de terminal.
@@ -32,16 +34,19 @@ pub(crate) enum SettingsSection {
     Shortcuts,
     /// Detección de agentes.
     Agents,
+    /// Explorador de archivos y reglas de apertura.
+    Files,
 }
 
 impl SettingsSection {
     /// Todas, en el orden del raíl.
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Appearance,
         Self::Terminal,
         Self::Profiles,
         Self::Shortcuts,
         Self::Agents,
+        Self::Files,
     ];
 
     /// Título visible.
@@ -52,6 +57,7 @@ impl SettingsSection {
             Self::Profiles => "Perfiles",
             Self::Shortcuts => "Atajos",
             Self::Agents => "Agentes",
+            Self::Files => "Archivos",
         }
     }
 

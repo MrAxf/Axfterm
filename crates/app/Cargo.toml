@@ -23,6 +23,7 @@ async-channel.workspace = true
 axf_agents.workspace = true
 axf_config.workspace = true
 axf_core.workspace = true
+axf_files.workspace = true
 axf_term_view.workspace = true
 # GPUI se consume siempre a través de `axf_ui`.
 axf_ui.workspace = true

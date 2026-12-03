@@ -5,9 +5,12 @@
 //! observadores y programa el guardado de la sesión.
 
 mod agents;
+mod close;
 mod commands;
+mod dock;
 mod launch_agent;
 mod notices;
+mod open_file;
 mod persist;
 mod quota;
 mod reload;
@@ -24,6 +27,7 @@ use axf_ui::theme::ThemeCatalog;
 use axf_workspace::{TerminalId, Workspace};
 
 pub(crate) use agents::AgentHost;
+pub(crate) use close::{CloseSummary, CloseTarget};
 pub(crate) use notices::Notice;
 use persist::Persist;
 pub(crate) use settings::{SaveOutcome, SaveRequest};
@@ -54,6 +58,8 @@ pub(crate) enum ModelEvent {
     AppearanceChanged,
     /// Se volvió a leer `config.toml` (`disk_text` / `disk_config`).
     ConfigFileChanged,
+    /// Cerrar algo con terminales vivas: la ventana pide confirmación.
+    ConfirmClose(CloseTarget),
 }
 
 /// Estado compartido de la ventana.

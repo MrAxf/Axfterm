@@ -10,8 +10,10 @@ mod appearance;
 mod capture;
 mod controls;
 pub(crate) mod draft;
+mod files;
 mod footer;
 mod profiles;
+pub(crate) mod rule_form;
 mod shortcuts;
 mod terminal;
 
@@ -72,6 +74,9 @@ pub(crate) struct SettingsView {
     editor: Option<profiles::ProfileEditor>,
     profile_error: Option<String>,
     shortcut_query: Entity<InputState>,
+    files_exclude: Entity<InputState>,
+    rule_editor: Option<files::RuleEditor>,
+    rule_error: Option<String>,
     capture: Option<capture::Capture>,
     shortcut_error: Option<String>,
     confirm: Option<Confirm>,
@@ -131,6 +136,18 @@ impl SettingsView {
                 cx.notify();
             }
         }));
+        let files_exclude = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("*.log, node_modules")
+                .default_value(draft.config().files.exclude.join(", "))
+        });
+        subscriptions.push(cx.subscribe(&files_exclude, |this, state, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                let text = state.read(cx).value().to_string();
+                this.draft.set_files_exclude(&text);
+                cx.notify();
+            }
+        }));
         subscriptions.push(
             cx.subscribe_in(&model, window, |this, _, event, window, cx| {
                 if *event == ModelEvent::ConfigFileChanged {
@@ -152,6 +169,9 @@ impl SettingsView {
             editor: None,
             profile_error: None,
             shortcut_query,
+            files_exclude,
+            rule_editor: None,
+            rule_error: None,
             capture: None,
             shortcut_error: None,
             confirm: None,
@@ -182,6 +202,9 @@ impl SettingsView {
             window,
             cx,
         );
+        let exclude = self.draft.config().files.exclude.join(", ");
+        self.files_exclude
+            .update(cx, |state, cx| state.set_value(exclude, window, cx));
     }
 
     /// Studio: muestra una sección.
@@ -356,6 +379,7 @@ impl SettingsView {
             SettingsSection::Profiles => self.render_profiles(cx),
             SettingsSection::Shortcuts => self.render_shortcuts(cx),
             SettingsSection::Agents => self.render_agents(cx),
+            SettingsSection::Files => self.render_files(cx),
         }
     }
 }
@@ -367,6 +391,7 @@ fn section_icon(section: SettingsSection) -> &'static str {
         SettingsSection::Profiles => icons::TERMINAL,
         SettingsSection::Shortcuts => icons::KEYBOARD,
         SettingsSection::Agents => icons::ROBOT,
+        SettingsSection::Files => icons::FILE_TREE,
     }
 }
 

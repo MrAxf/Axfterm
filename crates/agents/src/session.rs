@@ -60,8 +60,10 @@ pub struct AgentSession {
     pub last_activity: SystemTime,
     /// `true` si el CLI habló OSC 7501 al menos una vez.
     pub reported: bool,
-    /// `true` si una pista de título decidió el estado al menos una vez.
-    pub title_driven: bool,
+    /// `true` si el título demostró animarse (trabajo o atención): desde
+    /// entonces manda el título y no la actividad de salida. Un título en
+    /// reposo no basta, porque el agente puede no animarlo en esta plataforma.
+    pub title_animates: bool,
     /// `true` si el proceso apareció en el último escaneo.
     pub alive: bool,
 }
@@ -84,7 +86,7 @@ impl AgentSession {
             started_at: now,
             last_activity: now,
             reported: false,
-            title_driven: false,
+            title_animates: false,
             alive: true,
         }
     }
@@ -97,7 +99,7 @@ impl AgentSession {
     /// `true` si el estado depende de una señal explícita (OSC o título) y no
     /// del fallback de actividad de salida.
     pub fn has_explicit_signal(&self) -> bool {
-        self.reported || self.title_driven
+        self.reported || self.title_animates
     }
 
     /// Aplica un reporte OSC 7501. El reporte reemplaza el registro completo.
@@ -230,7 +232,10 @@ impl AgentSession {
     /// Aplica una señal de título ya clasificada.
     pub fn apply_title_signal(&mut self, signal: TitleSignal, now: SystemTime) -> AgentTransition {
         let from = self.state;
-        self.title_driven = true;
+        let animated = self.title_animates;
+        if matches!(signal, TitleSignal::Working | TitleSignal::NeedsAttention) {
+            self.title_animates = true;
+        }
         match signal {
             TitleSignal::NeedsAttention => {
                 if from == AgentState::NeedsAttention {
@@ -247,7 +252,9 @@ impl AgentSession {
             }
             TitleSignal::Idle => match from {
                 AgentState::Working => {
-                    self.state = if self.spec.quirks.title_idle_finishes_work {
+                    // Solo un `Working` que vino del título cierra un turno: el
+                    // de la actividad de salida puede ser el arranque de la TUI.
+                    self.state = if self.spec.quirks.title_idle_finishes_work && animated {
                         AgentState::Finished
                     } else {
                         AgentState::Idle

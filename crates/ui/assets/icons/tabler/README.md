@@ -12,6 +12,9 @@ de gpui-kit.
   `circle-check`, `circle-x`, `alert-circle`, `robot`, `terminal`, `filter`,
   `folder-plus`, `command`, `columns-2`, `rocket`, `sparkles`; y
   `circle-filled.svg` desde `icons/filled/circle.svg`.
+- `layout-sidebar-right-collapse` y `layout-sidebar-right-expand` (2026-12-03):
+  reflejo horizontal de sus equivalentes `left` (misma geometría que los de
+  Tabler).
 
 El subset completo, con su id estable (`ui/<nombre>`), está en
 `crates/ui/src/icons.rs`. Al añadir o actualizar un icono, actualiza también

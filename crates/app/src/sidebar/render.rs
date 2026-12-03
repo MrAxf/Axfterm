@@ -19,6 +19,7 @@ use super::agent_card::AgentCard;
 use super::rows::{SidebarFilter, SidebarRow};
 use super::shell_card::ShellCard;
 use crate::actions::{AddProject, AddWslProject, RenameTab};
+use crate::model::CloseTarget;
 use crate::tab_info;
 
 impl SidebarView {
@@ -105,7 +106,9 @@ impl SidebarView {
                     }
                 };
                 let on_close = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                    close.update(cx, |model, cx| model.close_tab(tab, window, cx));
+                    close.update(cx, |model, cx| {
+                        model.request_close(CloseTarget::Tab(tab), window, cx)
+                    });
                 };
                 match entry.agent.clone() {
                     Some(agent) => AgentCard::new(id, icon, entry.clone(), agent)
@@ -196,7 +199,7 @@ impl SidebarView {
                             .tooltip("Quitar proyecto (cierra sus terminales)")
                             .on_click(move |_, window, cx| {
                                 remove.update(cx, |model, cx| {
-                                    model.remove_project(project, window, cx);
+                                    model.request_close(CloseTarget::Project(project), window, cx);
                                 });
                             }),
                     ),

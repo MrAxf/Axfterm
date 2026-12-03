@@ -24,7 +24,7 @@ use crate::layout::PaneTree;
 use crate::pane::Pane;
 use crate::project::Project;
 use crate::tab::Tab;
-use crate::{PaneId, ProjectId, TabId, TerminalId};
+use crate::{DockState, PaneId, ProjectId, TabId, TerminalId};
 
 pub use focus::Focus;
 pub use tabs::NewTab;
@@ -44,6 +44,8 @@ pub struct Workspace {
     focus: Focus,
     /// Proyectos plegados en la sidebar (por defecto, todos desplegados).
     collapsed: BTreeSet<ProjectId>,
+    /// Panel derecho (vista abierta y carpetas desplegadas).
+    dock: DockState,
     /// Contadores de IDs, persistidos para no reutilizarlos.
     ids: IdCounters,
 }
@@ -68,6 +70,7 @@ impl Workspace {
             panes: HashMap::from([(pane, Pane::empty())]),
             focus: Focus { pane, tab: None },
             collapsed: BTreeSet::new(),
+            dock: DockState::default(),
             ids,
         }
     }
@@ -75,6 +78,16 @@ impl Workspace {
     /// Sinónimo de [`Self::new`] que hace explícito el estado vacío.
     pub fn empty() -> Self {
         Self::new()
+    }
+
+    /// Estado del panel derecho.
+    pub fn dock(&self) -> &DockState {
+        &self.dock
+    }
+
+    /// Estado del panel derecho, editable.
+    pub fn dock_mut(&mut self) -> &mut DockState {
+        &mut self.dock
     }
 
     /// Proyectos en orden de sidebar.

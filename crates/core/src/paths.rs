@@ -51,26 +51,39 @@ impl DropPathStyle {
 pub fn format_dropped_paths(paths: &[PathBuf], style: DropPathStyle) -> String {
     let mut text = String::new();
     for path in paths {
-        let normalized = normalize(path);
-        let Some(raw) = normalized.to_str() else {
+        let Some(quoted) = quote_path(path, style) else {
             continue;
         };
-        if raw.is_empty() || raw.chars().any(char::is_control) {
-            continue;
-        }
         if !text.is_empty() {
             text.push(' ');
         }
-        match style {
-            DropPathStyle::Windows => quote_windows(raw, &mut text),
-            DropPathStyle::Posix => quote_posix(&raw.replace('\\', "/"), &mut text),
-            DropPathStyle::Wsl => quote_posix(&wsl_path(raw), &mut text),
-        }
+        text.push_str(&quoted);
     }
     if !text.is_empty() {
         text.push(' ');
     }
     text
+}
+
+/// Cita una ruta para la shell del dialecto dado.
+///
+/// Las rutas de WSL se expresan en su forma Windows
+/// (`\\wsl.localhost\<distro>\...`): un shell WSL recibe la ruta POSIX y
+/// PowerShell la UNC. Devuelve `None` si la ruta está vacía, no es UTF-8 o
+/// contiene caracteres de control.
+pub fn quote_path(path: &Path, style: DropPathStyle) -> Option<String> {
+    let normalized = normalize(path);
+    let raw = normalized.to_str()?;
+    if raw.is_empty() || raw.chars().any(char::is_control) {
+        return None;
+    }
+    let mut text = String::new();
+    match style {
+        DropPathStyle::Windows => quote_windows(raw, &mut text),
+        DropPathStyle::Posix => quote_posix(&raw.replace('\\', "/"), &mut text),
+        DropPathStyle::Wsl => quote_posix(&wsl_path(raw), &mut text),
+    }
+    Some(text)
 }
 
 fn quote_windows(path: &str, text: &mut String) {
@@ -233,6 +246,20 @@ mod tests {
             format_dropped_paths(&paths, DropPathStyle::Wsl),
             "'/mnt/c/Users/Juan Andrés/nota.txt' '/home/juan/proyecto' "
         );
+    }
+
+    #[test]
+    fn wsl_unc_paths_become_posix_for_wsl_and_stay_unc_for_windows() {
+        let path = Path::new(r"\\wsl.localhost\Ubuntu\home\juan\docker-compose.yml");
+        assert_eq!(
+            quote_path(path, DropPathStyle::Wsl).as_deref(),
+            Some("'/home/juan/docker-compose.yml'")
+        );
+        assert_eq!(
+            quote_path(path, DropPathStyle::Windows).as_deref(),
+            Some(r#""\\wsl.localhost\Ubuntu\home\juan\docker-compose.yml""#)
+        );
+        assert_eq!(quote_path(Path::new(""), DropPathStyle::Windows), None);
     }
 
     #[test]

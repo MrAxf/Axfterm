@@ -26,6 +26,20 @@ impl AppModel {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Option<TabId> {
+        self.new_tab_in(project, profile, pane, None, window, cx)
+    }
+
+    /// Como [`Self::new_tab`], arrancando en `cwd` (ruta local o POSIX en
+    /// WSL) en vez de la raíz del proyecto.
+    pub(crate) fn new_tab_in(
+        &mut self,
+        project: Option<ProjectId>,
+        profile: Option<ProfileId>,
+        pane: Option<PaneId>,
+        cwd: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<TabId> {
         let project = match project
             .or_else(|| self.workspace.current_project())
             .or_else(|| self.workspace.projects().first().map(|project| project.id))
@@ -51,6 +65,9 @@ impl AppModel {
             Ok(new) => {
                 // El proyecto existe: `set_expanded` solo falla con ids desconocidos.
                 let _ = self.workspace.set_expanded(project, true);
+                if cwd.is_some() {
+                    self.workspace.set_tab_cwd(new.tab, cwd);
+                }
                 self.ensure_terminal(new.tab, true, window, cx);
                 cx.emit(ModelEvent::FocusTerminal(new.terminal));
                 self.changed(cx);
@@ -264,9 +281,13 @@ impl AppModel {
         self.drop_tab_on_pane(tab, target, DropZone::Center, window, cx);
     }
 
-    /// Cierra el panel enfocado y sus terminales.
-    pub(crate) fn close_focused_pane(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let pane = self.workspace.focused().pane;
+    /// Cierra un panel y sus terminales.
+    pub(crate) fn close_pane(
+        &mut self,
+        pane: PaneId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         match self.workspace.close_pane(pane) {
             Ok(closed) => {
                 for tab in closed {

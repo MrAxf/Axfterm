@@ -599,6 +599,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "axf_files"
+version = "0.4.0"
+dependencies = [
+ "async-channel",
+ "axf_config",
+ "axf_core",
+ "ignore",
+ "notify",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "axf_term_view"
 version = "0.4.0"
 dependencies = [
@@ -642,6 +655,7 @@ dependencies = [
  "axf_agents",
  "axf_config",
  "axf_core",
+ "axf_files",
  "axf_term_view",
  "axf_ui",
  "axf_workspace",

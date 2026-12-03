@@ -4,7 +4,8 @@
 //!   izquierdo (semáforos de macOS, Linux configurado así), logo, nombre de la
 //!   app, botón de la paleta y, pegado al borde de la sidebar, su toggle.
 //! - Centro: «proyecto / terminal» de la pestaña enfocada; arrastra la ventana.
-//! - Derecha: controles de ventana.
+//! - Derecha, alineada con el panel derecho si está abierto: su toggle pegado
+//!   a su borde izquierdo y los controles de ventana.
 //!
 //! Sin pestañas aquí: cada panel tiene su propia tira. Los ajustes y el
 //! estado de los agentes viven en la barra de estado.
@@ -22,7 +23,7 @@ use axf_ui::icons;
 use axf_ui::metrics::UiMetrics;
 use axf_ui::theme::{self, UiTokens};
 
-use crate::actions::{OpenPalette, ToggleSidebar};
+use crate::actions::{OpenPalette, ToggleDock, ToggleSidebar};
 use crate::keymap::ActiveKeymap;
 use window_controls::Side;
 
@@ -34,6 +35,9 @@ pub(crate) struct TitlebarState {
     pub(crate) sidebar_width: Option<Pixels>,
     /// Proyecto y terminal enfocados.
     pub(crate) context: Option<(String, String)>,
+    /// Ancho del panel derecho si está abierto: el bloque derecho lo ocupa
+    /// entero para que el toggle caiga en su borde izquierdo.
+    pub(crate) dock_width: Option<Pixels>,
 }
 
 /// Pinta la barra.
@@ -49,12 +53,12 @@ pub(crate) fn render(data: TitlebarState, window: &Window, cx: &App) -> AnyEleme
         .bg(ui.chrome)
         .child(left(data.sidebar_width, metrics, ui, window, cx))
         .child(center(data.context, metrics, ui))
-        .child(right(metrics, ui, window, cx))
+        .child(right(data.dock_width, metrics, ui, window, cx))
         .into_any_element()
 }
 
 /// Tooltip con el primer atajo del comando, si lo tiene.
-fn tooltip(label: &str, command: &str, cx: &App) -> String {
+pub(crate) fn tooltip(label: &str, command: &str, cx: &App) -> String {
     match cx
         .try_global::<ActiveKeymap>()
         .and_then(|keymap| keymap.0.display_for(command))
@@ -172,17 +176,46 @@ fn center(context: Option<(String, String)>, metrics: UiMetrics, ui: UiTokens) -
         .into_any_element()
 }
 
-fn right(metrics: UiMetrics, ui: UiTokens, window: &Window, cx: &App) -> AnyElement {
+fn right(
+    dock_width: Option<Pixels>,
+    metrics: UiMetrics,
+    ui: UiTokens,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    // Espejo del toggle de la sidebar: abre o cierra el panel derecho entero.
+    let toggle = IconButton::new(
+        "title-dock",
+        if dock_width.is_some() {
+            icons::DOCK_COLLAPSE
+        } else {
+            icons::DOCK_EXPAND
+        },
+    )
+    .size_px(metrics.titlebar_button())
+    .icon_size(IconSize::Custom(metrics.titlebar_button_icon()))
+    .tooltip(tooltip("Panel derecho", "dock.toggle", cx))
+    .aria_label("Panel derecho")
+    .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleDock), cx));
     let controls = window_controls::render(Side::Right, metrics, ui, window, cx);
     div()
         .flex()
         .items_center()
         .flex_shrink_0()
         .h_full()
+        .overflow_hidden()
+        .when_some(dock_width, |this, width| this.w(width))
+        .pl(metrics.titlebar_padding())
         .gap(metrics.titlebar_gap())
         .when(controls.is_none(), |this| {
             this.pr(metrics.titlebar_padding())
         })
+        .child(toggle)
+        .child(
+            drag_area("title-drag-right")
+                .flex_1()
+                .min_w(metrics.titlebar_gap()),
+        )
         .children(controls)
         .into_any_element()
 }

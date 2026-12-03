@@ -13,6 +13,10 @@ actions!(
         ToggleSidebar,
         ToggleStatusBar,
         FocusSidebar,
+        ToggleDock,
+        FocusExplorer,
+        RefreshExplorer,
+        RevealInExplorer,
         OpenPalette,
         AddProject,
         AddWslProject,
@@ -81,11 +85,37 @@ pub(crate) mod sidebar {
     );
 }
 
+/// Acciones internas del explorador de archivos con foco.
+pub(crate) mod explorer {
+    use axf_ui::gpui;
+    use axf_ui::gpui::actions;
+
+    actions!(
+        explorer,
+        [
+            Next,
+            Previous,
+            First,
+            Last,
+            Activate,
+            Collapse,
+            Expand,
+            OpenMenu,
+            InsertPath,
+            CopyPath,
+            CopyRelativePath,
+            Escape
+        ]
+    );
+}
+
 /// Contexto de teclado de la ventana: sus atajos valen también con una
 /// terminal enfocada (la terminal es descendiente).
 pub(crate) const WORKSPACE_CONTEXT: &str = "Workspace";
 /// Contexto de la sidebar con foco.
 pub(crate) const SIDEBAR_CONTEXT: &str = "Sidebar";
+/// Contexto del explorador de archivos con foco.
+pub(crate) const EXPLORER_CONTEXT: &str = "Explorer";
 /// Contexto de la paleta de comandos.
 pub(crate) const PALETTE_CONTEXT: &str = "Palette";
 /// Contexto del diálogo de proyecto WSL.
@@ -94,6 +124,8 @@ pub(crate) const WSL_CONTEXT: &str = "WslProject";
 pub(crate) const SETTINGS_CONTEXT: &str = "Settings";
 /// Contexto del diálogo para renombrar una pestaña.
 pub(crate) const RENAME_CONTEXT: &str = "RenameTab";
+/// Contexto del diálogo que confirma un cierre.
+pub(crate) const CONFIRM_CLOSE_CONTEXT: &str = "ConfirmClose";
 
 /// Una acción configurable.
 #[derive(Debug)]
@@ -265,6 +297,30 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
         "Enfocar la barra lateral",
         ["ctrl-0"],
         FocusSidebar
+    ),
+    spec!(
+        "dock.toggle",
+        "Mostrar u ocultar el panel derecho",
+        ["ctrl-alt-b"],
+        ToggleDock
+    ),
+    spec!(
+        "explorer.focus",
+        "Explorador de archivos",
+        ["ctrl-alt-shift-e"],
+        FocusExplorer
+    ),
+    spec!(
+        "explorer.refresh",
+        "Refrescar el explorador de archivos",
+        [],
+        RefreshExplorer
+    ),
+    spec!(
+        "explorer.reveal",
+        "Mostrar la carpeta de la terminal en el explorador",
+        [],
+        RevealInExplorer
     ),
     spec!(
         "sidebar.show_all",

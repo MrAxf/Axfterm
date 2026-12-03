@@ -83,6 +83,7 @@ fn two_agents_in_one_tab_keep_separate_sessions() {
         &mut sessions,
         signals(&[
             AgentSignal::Report(done.clone()),
+            AgentSignal::Title("⠂ Refactorizar".into()),
             AgentSignal::Title("✳ Claude Code".into()),
         ]),
         &mut next_id,
@@ -447,4 +448,203 @@ fn reloaded_specs_replace_the_definition_of_live_sessions() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].spec.label, "Gemini Nightly");
     assert_eq!(sessions[0].kind(), &AgentKind::new("gemini"));
+}
+
+#[test]
+fn idle_title_does_not_freeze_a_detected_claude() {
+    let registry = AgentRegistry::default();
+    let mut sessions = Vec::new();
+    let mut next_id = 1;
+    let agents = detect(
+        &registry,
+        vec![
+            shell(),
+            ProcessInfo::new(101, Some(100), "claude.exe", ["claude.exe"]),
+        ],
+    );
+    reconcile(
+        &registry,
+        &mut sessions,
+        scan(&agents, false),
+        &mut next_id,
+        at(1),
+    );
+    reconcile(
+        &registry,
+        &mut sessions,
+        signals(&[AgentSignal::Title("✳ Claude Code".into())]),
+        &mut next_id,
+        at(2),
+    );
+    assert_eq!(sessions[0].state, AgentState::Idle);
+
+    // Sin título animado, la salida sigue mandando.
+    reconcile(
+        &registry,
+        &mut sessions,
+        scan(&agents, true),
+        &mut next_id,
+        at(3),
+    );
+    assert_eq!(sessions[0].state, AgentState::Working);
+    reconcile(
+        &registry,
+        &mut sessions,
+        scan(&agents, false),
+        &mut next_id,
+        at(4),
+    );
+    assert_eq!(sessions[0].state, AgentState::Idle);
+
+    // Si el título se anima, manda él: la quietud ya no lo pasa a inactivo.
+    reconcile(
+        &registry,
+        &mut sessions,
+        signals(&[AgentSignal::Title("⠂ Refactorizar".into())]),
+        &mut next_id,
+        at(5),
+    );
+    reconcile(
+        &registry,
+        &mut sessions,
+        scan(&agents, false),
+        &mut next_id,
+        at(6),
+    );
+    assert_eq!(sessions[0].state, AgentState::Working);
+    reconcile(
+        &registry,
+        &mut sessions,
+        signals(&[AgentSignal::Title("✳ Refactorizar".into())]),
+        &mut next_id,
+        at(7),
+    );
+    assert_eq!(sessions[0].state, AgentState::Finished);
+}
+
+#[test]
+fn claude_title_creates_a_session_without_pid_and_a_foreign_title_ends_it() {
+    let registry = AgentRegistry::default();
+    let mut sessions = Vec::new();
+    let mut next_id = 1;
+    // Un spinner genérico (npm, cargo…) no crea nada.
+    reconcile(
+        &registry,
+        &mut sessions,
+        signals(&[AgentSignal::Title("⠂ npm install".into())]),
+        &mut next_id,
+        at(1),
+    );
+    assert!(sessions.is_empty());
+
+    // Claude en WSL: solo se le ve por el título.
+    let outcome = reconcile(
+        &registry,
+        &mut sessions,
+        signals(&[AgentSignal::Title("✳ Claude Code".into())]),
+        &mut next_id,
+        at(2),
+    );
+    assert!(outcome.changed);
+    assert_eq!(kinds(&sessions), vec![("claude-code", 0)]);
+    assert_eq!(sessions[0].state, AgentState::Idle);
+
+    // Un escaneo vacío no la retira y aplica el fallback de salida.
+    reconcile(
+        &registry,
+        &mut sessions,
+        scan(&[], true),
+        &mut next_id,
+        at(3),
+    );
+    assert!(sessions[0].alive);
+    assert_eq!(sessions[0].state, AgentState::Working);
+    reconcile(
+        &registry,
+        &mut sessions,
+        scan(&[], false),
+        &mut next_id,
+        at(4),
+    );
+    assert_eq!(sessions[0].state, AgentState::Idle);
+
+    // El título animado la gobierna y no crea otra sesión.
+    reconcile(
+        &registry,
+        &mut sessions,
+        signals(&[AgentSignal::Title("⠂ Refactorizar".into())]),
+        &mut next_id,
+        at(5),
+    );
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].state, AgentState::Working);
+
+    // Al salir, bash repone su título: la sesión se cierra.
+    reconcile(
+        &registry,
+        &mut sessions,
+        signals(&[AgentSignal::Title("user@host: ~/proyecto".into())]),
+        &mut next_id,
+        at(6),
+    );
+    assert!(!sessions[0].alive);
+    assert_eq!(sessions[0].state, AgentState::Finished);
+}
+
+#[test]
+fn foreign_title_does_not_end_a_session_with_pid() {
+    let registry = AgentRegistry::default();
+    let mut sessions = Vec::new();
+    let mut next_id = 1;
+    let agents = detect(
+        &registry,
+        vec![
+            shell(),
+            ProcessInfo::new(101, Some(100), "claude.exe", ["claude.exe"]),
+        ],
+    );
+    reconcile(
+        &registry,
+        &mut sessions,
+        scan(&agents, false),
+        &mut next_id,
+        at(1),
+    );
+    reconcile(
+        &registry,
+        &mut sessions,
+        signals(&[AgentSignal::Title("pwsh".into())]),
+        &mut next_id,
+        at(2),
+    );
+    assert!(sessions[0].alive);
+}
+
+#[test]
+fn title_session_is_adopted_by_the_process() {
+    let registry = AgentRegistry::default();
+    let mut sessions = Vec::new();
+    let mut next_id = 1;
+    reconcile(
+        &registry,
+        &mut sessions,
+        signals(&[AgentSignal::Title("✳ Claude Code".into())]),
+        &mut next_id,
+        at(1),
+    );
+    let agents = detect(
+        &registry,
+        vec![
+            shell(),
+            ProcessInfo::new(101, Some(100), "claude.exe", ["claude.exe"]),
+        ],
+    );
+    reconcile(
+        &registry,
+        &mut sessions,
+        scan(&agents, false),
+        &mut next_id,
+        at(2),
+    );
+    assert_eq!(kinds(&sessions), vec![("claude-code", 101)]);
 }

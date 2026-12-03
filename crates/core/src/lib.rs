@@ -25,7 +25,7 @@ pub use engine::{
 pub use osc::{ProgramState, ProgramStatus};
 pub use palette::{AnsiPalette, Rgb};
 pub use paste::normalize_paste;
-pub use paths::{DropPathStyle, format_dropped_paths};
+pub use paths::{DropPathStyle, format_dropped_paths, quote_path};
 pub use pty::{ExitInfo, PtySession, PtySizeSpec, PtyWriter, SpawnSpec, TerminalSession};
 pub use snapshot::{MAX_SNAPSHOT_BYTES, SNAPSHOT_VERSION, SnapshotError, TerminalSnapshot};
 #[cfg(any(test, feature = "testing"))]

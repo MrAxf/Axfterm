@@ -185,10 +185,12 @@ fn claude_title_hints_drive_the_state_and_finish_turns() {
     let mut session = session(1, "claude-code", 20, 1);
     assert!(!session.apply_title("✳ Claude Code", at(2)).notify);
     assert_eq!(session.state, AgentState::Idle);
-    assert!(session.title_driven && session.has_explicit_signal());
+    // Un título en reposo no quita el mando a la actividad de salida.
+    assert!(!session.title_animates && !session.has_explicit_signal());
 
     session.apply_title("⠂ Refactorizar", at(3));
     assert_eq!(session.state, AgentState::Working);
+    assert!(session.title_animates && session.has_explicit_signal());
 
     let transition = session.apply_title("✳ Refactorizar", at(4));
     assert_eq!(transition.to, AgentState::Finished);
@@ -200,6 +202,18 @@ fn claude_title_hints_drive_the_state_and_finish_turns() {
     // Un título sin pista no cambia nada.
     session.apply_title("pwsh", at(6));
     assert_eq!(session.state, AgentState::Finished);
+}
+
+#[test]
+fn idle_title_after_output_activity_does_not_finish_a_turn() {
+    let mut session = session(1, "claude-code", 20, 1);
+    session.apply_title("✳ Claude Code", at(2));
+    // El arranque de la TUI produce salida: no es un turno terminado.
+    session.apply_output_activity(at(3));
+    assert_eq!(session.state, AgentState::Working);
+    let transition = session.apply_title("✳ Claude Code", at(4));
+    assert_eq!(transition.to, AgentState::Idle);
+    assert!(!transition.notify);
 }
 
 #[test]

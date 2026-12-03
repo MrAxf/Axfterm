@@ -53,6 +53,10 @@ icons! {
     SIDEBAR_COLLAPSE = "ui/layout-sidebar-left-collapse" => "icons/tabler/layout-sidebar-left-collapse.svg";
     /// Desplegar la sidebar.
     SIDEBAR_EXPAND = "ui/layout-sidebar-left-expand" => "icons/tabler/layout-sidebar-left-expand.svg";
+    /// Plegar el panel derecho.
+    DOCK_COLLAPSE = "ui/layout-sidebar-right-collapse" => "icons/tabler/layout-sidebar-right-collapse.svg";
+    /// Desplegar el panel derecho.
+    DOCK_EXPAND = "ui/layout-sidebar-right-expand" => "icons/tabler/layout-sidebar-right-expand.svg";
     /// Ajustes.
     SETTINGS = "ui/settings" => "icons/tabler/settings.svg";
     /// Nuevo (proyecto, pestaña, panel).
@@ -155,6 +159,33 @@ icons! {
     ROCKET = "ui/rocket" => "icons/tabler/rocket.svg";
     /// IA / sugerencias.
     SPARKLES = "ui/sparkles" => "icons/tabler/sparkles.svg";
+
+    /// Explorador de archivos (activity bar). Lucide.
+    FILE_TREE = "ui/folder-tree" => "icons/lucide/folder-tree.svg";
+    /// Plegar todo. Lucide.
+    COLLAPSE_ALL = "ui/chevrons-down-up" => "icons/lucide/chevrons-down-up.svg";
+    /// Archivo genérico. Lucide.
+    FILE = "ui/file" => "icons/lucide/file.svg";
+    /// Código fuente. Lucide.
+    FILE_CODE = "ui/file-code" => "icons/lucide/file-code.svg";
+    /// Texto y documentación. Lucide.
+    FILE_TEXT = "ui/file-text" => "icons/lucide/file-text.svg";
+    /// JSON, TOML, YAML. Lucide.
+    FILE_BRACES = "ui/file-braces" => "icons/lucide/file-braces.svg";
+    /// Imagen. Lucide.
+    FILE_IMAGE = "ui/file-image" => "icons/lucide/file-image.svg";
+    /// Lockfile o secreto. Lucide.
+    FILE_LOCK = "ui/file-lock" => "icons/lucide/file-lock.svg";
+    /// Script de shell. Lucide.
+    FILE_TERMINAL = "ui/file-terminal" => "icons/lucide/file-terminal.svg";
+    /// Configuración. Lucide.
+    FILE_COG = "ui/file-cog" => "icons/lucide/file-cog.svg";
+    /// Archivo comprimido. Lucide.
+    FILE_ARCHIVE = "ui/file-archive" => "icons/lucide/file-archive.svg";
+    /// Docker y contenedores. Lucide.
+    CONTAINER = "ui/container" => "icons/lucide/container.svg";
+    /// Manifiesto de paquete. Lucide.
+    PACKAGE = "ui/package" => "icons/lucide/package.svg";
 
     /// PowerShell (Tabler outline, tintado por token).
     BRAND_POWERSHELL = "brand/powershell" => "icons/tabler/brand-powershell.svg";

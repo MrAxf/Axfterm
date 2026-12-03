@@ -53,7 +53,7 @@ impl AppModel {
     /// Escribe `line` en la terminal cuando su shell termina de arrancar: tras
     /// la primera salida y un breve silencio, o al agotar la espera. No
     /// bloquea el hilo de UI.
-    fn queue_launch_line(
+    pub(super) fn queue_launch_line(
         &mut self,
         terminal: TerminalId,
         line: String,

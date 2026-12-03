@@ -12,6 +12,7 @@ Crates de Rust
 - alacritty_terminal (Apache-2.0) — motor VT y estado de pantalla.
 - portable-pty (MIT) — PTY multiplataforma (ConPTY en Windows).
 - sysinfo (MIT) — árbol de procesos para detectar agentes.
+- ignore (MIT OR Unlicense) — listado del explorador que respeta `.gitignore`.
 - async-channel, thiserror, anyhow, serde, serde_json, toml, toml_edit,
   notify, tracing, tracing-subscriber, windows-sys (MIT OR Apache-2.0).
 - winresource (MIT) — solo en compilación: embebe icono y metadatos en el `.exe`.
@@ -26,6 +27,9 @@ Assets
 - simple-icons (CC0 1.0) — https://github.com/simple-icons/simple-icons
   Vendorizados en `crates/ui/assets/icons/simple/` (ver su README). Las marcas
   pertenecen a sus propietarios y se usan solo para identificar el programa.
+- Lucide (ISC) — https://lucide.dev
+  Iconos de tipo de archivo vendorizados en `crates/ui/assets/icons/lucide/`
+  (ver su README).
 - LobeHub Icons (MIT) — https://github.com/lobehub/lobe-icons
   Marca de Google Antigravity vendorizada en `crates/ui/assets/icons/lobehub/`
   (ver su LICENSE). La marca pertenece a su propietario.

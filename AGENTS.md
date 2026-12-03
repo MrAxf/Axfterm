@@ -22,10 +22,11 @@ UI. El código original es solo referencia; este workspace no depende de él.
    `foo/tests.rs`. Código de test o benchmark nunca en rutas de producción:
    va tras `#[cfg(test)]` o la feature `testing`.
 3. **Una vista GPUI = una `Entity` propia** con su estado (`WorkspaceView`,
-   `SidebarView`, `PaneGroupView`, `PaneView`, `TerminalView`, `Palette`). Se
+   `SidebarView`, `PaneGroupView`, `PaneView`, `TerminalView`, `Palette`,
+   `RightDockView`, `ExplorerView`). Se
    comunican por eventos y por el modelo compartido. No existe un "Shell" dios.
 4. **Tablas en vez de `match` disperso** para conocimiento de dominio (agentes,
-   candidatos de perfiles).
+   candidatos de perfiles, reglas de apertura de archivos, iconos por tipo).
 
 ## Crates
 
@@ -34,12 +35,13 @@ UI. El código original es solo referencia; este workspace no depende de él.
 | `crates/core` | `axf_core` | PTY, motor VT (alacritty), OSC, snapshot/damage, paleta ANSI, paths | — |
 | `crates/agents` | `axf_agents` | registro de agentes, escaneo de procesos, máquina de estados | — |
 | `crates/config` | `axf_config` | rutas, esquema TOML, perfiles + descubrimiento, escritura atómica, watcher | — |
+| `crates/files` | `axf_files` | árbol de archivos local/WSL, filtros, reglas de apertura por tipo, plantillas de comando, watcher | `config`, `core` |
 | `crates/workspace` | `axf_workspace` | proyectos, `PaneTree`, paneles, pestañas, foco, sesión | `config`, `core` |
 | `crates/ui` | `axf_ui` | **único que declara `gpui-kit`**; temas, métricas, iconos, componentes | — |
 | `crates/term_view` | `axf_term_view` | `TerminalView`/`TerminalElement`, input, IME, ratón, selección | `core`, `ui` |
 | `crates/app` | `axfterm` | binario: ventana, sidebar, paneles, acciones, keymap, paleta | todos |
 
-`core`, `agents`, `config` y `workspace` no conocen GPUI. Todo GPUI se importa
+`core`, `agents`, `config`, `files` y `workspace` no conocen GPUI. Todo GPUI se importa
 como `axf_ui::gpui`.
 
 ## Restricciones de producto

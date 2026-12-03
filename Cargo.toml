@@ -1,9 +1,10 @@
 # Axfterm (reescritura) — workspace.
 #
 # Grafo de dependencias permitido (ver AGENTS.md):
-#   app       -> {ui, term_view, core, workspace, agents, config}
+#   app       -> {ui, term_view, core, workspace, agents, config, files}
 #   term_view -> {core, ui}
 #   workspace -> {config, core}
+#   files     -> {config, core}
 #   agents    : sin dependencias internas (la app traduce ProgramStatus)
 #   ui        : sin dependencias internas
 #   core, config: sin dependencias internas
@@ -55,6 +56,7 @@ axf_config = { path = "crates/config" }
 axf_workspace = { path = "crates/workspace" }
 axf_ui = { path = "crates/ui" }
 axf_term_view = { path = "crates/term_view" }
+axf_files = { path = "crates/files" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

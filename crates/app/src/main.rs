@@ -8,6 +8,8 @@
 
 mod actions;
 mod appearance;
+mod close_dialog;
+mod explorer;
 mod fuzzy;
 mod icon_ids;
 mod keymap;
@@ -16,6 +18,7 @@ mod model;
 mod palette;
 mod panes;
 mod rename_dialog;
+mod right_dock;
 mod settings;
 mod sidebar;
 mod spawn_plan;
@@ -38,8 +41,9 @@ use axf_ui::gpui::{
 };
 
 use actions::{
-    PALETTE_CONTEXT, RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT,
-    palette as palette_nav, settings as settings_nav, sidebar as nav, wsl as wsl_nav,
+    CONFIRM_CLOSE_CONTEXT, EXPLORER_CONTEXT, PALETTE_CONTEXT, RENAME_CONTEXT, SETTINGS_CONTEXT,
+    SIDEBAR_CONTEXT, WSL_CONTEXT, explorer as explorer_nav, palette as palette_nav,
+    settings as settings_nav, sidebar as nav, wsl as wsl_nav,
 };
 use keymap::{ActiveKeymap, Keymap};
 use model::{AppModel, Startup};
@@ -60,6 +64,8 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("escape", palette_nav::Cancel, Some(PALETTE_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(WSL_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(RENAME_CONTEXT)),
+        KeyBinding::new("escape", palette_nav::Cancel, Some(CONFIRM_CLOSE_CONTEXT)),
+        KeyBinding::new("enter", palette_nav::Accept, Some(CONFIRM_CLOSE_CONTEXT)),
         KeyBinding::new("down", wsl_nav::Next, Some(WSL_CONTEXT)),
         KeyBinding::new("up", wsl_nav::Previous, Some(WSL_CONTEXT)),
         KeyBinding::new("ctrl-n", wsl_nav::Next, Some(WSL_CONTEXT)),
@@ -86,6 +92,28 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("left", nav::Collapse, Some(SIDEBAR_CONTEXT)),
         KeyBinding::new("right", nav::Expand, Some(SIDEBAR_CONTEXT)),
         KeyBinding::new("escape", nav::Escape, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("down", explorer_nav::Next, Some(EXPLORER_CONTEXT)),
+        KeyBinding::new("up", explorer_nav::Previous, Some(EXPLORER_CONTEXT)),
+        KeyBinding::new("home", explorer_nav::First, Some(EXPLORER_CONTEXT)),
+        KeyBinding::new("end", explorer_nav::Last, Some(EXPLORER_CONTEXT)),
+        KeyBinding::new("enter", explorer_nav::Activate, Some(EXPLORER_CONTEXT)),
+        KeyBinding::new("space", explorer_nav::Activate, Some(EXPLORER_CONTEXT)),
+        KeyBinding::new("left", explorer_nav::Collapse, Some(EXPLORER_CONTEXT)),
+        KeyBinding::new("right", explorer_nav::Expand, Some(EXPLORER_CONTEXT)),
+        KeyBinding::new("shift-f10", explorer_nav::OpenMenu, Some(EXPLORER_CONTEXT)),
+        KeyBinding::new("menu", explorer_nav::OpenMenu, Some(EXPLORER_CONTEXT)),
+        KeyBinding::new(
+            "ctrl-enter",
+            explorer_nav::InsertPath,
+            Some(EXPLORER_CONTEXT),
+        ),
+        KeyBinding::new("ctrl-c", explorer_nav::CopyPath, Some(EXPLORER_CONTEXT)),
+        KeyBinding::new(
+            "ctrl-shift-c",
+            explorer_nav::CopyRelativePath,
+            Some(EXPLORER_CONTEXT),
+        ),
+        KeyBinding::new("escape", explorer_nav::Escape, Some(EXPLORER_CONTEXT)),
     ]
 }
 

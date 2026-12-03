@@ -63,6 +63,7 @@ impl Workspace {
         }
         self.projects.retain(|entry| entry.id != project);
         self.collapsed.remove(&project);
+        self.dock.expanded.remove(&project);
         Ok(tabs)
     }
 

@@ -1,4 +1,5 @@
-//! Cargas de arrastre (pestañas y divisores) y su fantasma visual.
+//! Cargas de arrastre (pestañas y divisores) y su fantasma visual, que
+//! reutiliza también el explorador de archivos.
 
 use axf_ui::components::{Icon, IconSize};
 use axf_ui::gpui::prelude::FluentBuilder as _;
@@ -35,6 +36,14 @@ impl DragGhost {
         Self {
             title: drag.title.clone(),
             icon: Some(drag.icon),
+        }
+    }
+
+    /// Fantasma con icono y título (archivos del explorador).
+    pub(crate) fn new(title: impl Into<SharedString>, icon: &'static str) -> Self {
+        Self {
+            title: title.into(),
+            icon: Some(icon),
         }
     }
 

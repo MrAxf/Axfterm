@@ -28,11 +28,9 @@ fn sections_cycle_in_both_directions() {
         SettingsSection::Appearance.next(1),
         SettingsSection::Terminal
     );
-    assert_eq!(
-        SettingsSection::Appearance.next(-1),
-        SettingsSection::Agents
-    );
-    assert_eq!(SettingsSection::Agents.next(1), SettingsSection::Appearance);
+    assert_eq!(SettingsSection::Appearance.next(-1), SettingsSection::Files);
+    assert_eq!(SettingsSection::Agents.next(1), SettingsSection::Files);
+    assert_eq!(SettingsSection::Files.next(1), SettingsSection::Appearance);
 }
 
 #[test]

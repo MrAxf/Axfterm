@@ -34,6 +34,7 @@ axf-term/
     core/        axf_core      — PTY, motor VT, OSC, snapshot/damage, input encoding, paleta ANSI (sin GPUI)
     agents/      axf_agents    — registro de agentes, escaneo de procesos, máquina de estados, reconciliación
     config/      axf_config    — rutas, esquema, perfiles + descubrimiento, temas (datos), escritura atómica, watcher
+    files/       axf_files     — árbol de archivos local/WSL, filtros, reglas de apertura, watcher (sin GPUI)
     workspace/   axf_workspace — proyectos, PaneTree, paneles, pestañas, foco, sesión
     ui/          axf_ui        — único que declara gpui-kit; tema→GPUI, métricas, iconos Tabler/simple-icons, componentes
     term_view/   axf_term_view — TerminalView + TerminalElement (render, IME, ratón, selección, pegado)
@@ -120,6 +121,19 @@ Tabla de candidatos por plataforma, en segundo plano y escrita una sola vez:
    locales del CLI (hoy Codex, `rate_limits` de sus sesiones JSONL), leída en
    fondo cada 60 s; `[agents] show_quota`. Sin red.
 
+9. **M8 Dock derecho y explorador**: panel derecho abierto/cerrado con un botón en la barra de título alineado con
+   su borde izquierdo y una fila de secciones arriba
+   (`right_dock.rs`, tabla `PANELS` lista para más vistas) con un explorador
+   de archivos del proyecto actual (`explorer/`). Árbol perezoso y
+   virtualizado; local con `ignore` (respeta `.gitignore`) y watcher `notify`,
+   WSL vía `wsl.exe find`. Arrastrar un archivo a una terminal usa el mismo
+   payload `ExternalPaths` que un arrastre desde el Explorador de Windows (en
+   Windows gpui no permite arrastrar fuera de la ventana). Reglas de apertura
+   por tipo con varias acciones y una predeterminada (`[[files.rules]]` +
+   tabla integrada: Docker, Compose, npm, cargo…), ejecutadas en una pestaña
+   nueva con marcadores `{path}`, `{dir}`, `{tag}`…; sección «Archivos» en
+   Ajustes. Estado (vista abierta, carpetas desplegadas) en la sesión.
+
 ## Rediseño visual («capas con profundidad»)
 
 Objetivo: que la UI deje de verse plana sin perder la regla de que todo color
@@ -147,7 +161,7 @@ sale del tema activo.
 ## Panel de ajustes
 
 Overlay centrado (`Ctrl+,`, engranaje de la barra de estado o paleta) con
-cinco secciones: Apariencia, Terminal, Perfiles, Atajos y Agentes.
+seis secciones: Apariencia, Terminal, Perfiles, Atajos, Agentes y Archivos.
 
 - **Borrador** puro en `app/src/settings/draft.rs` (sin GPUI ni disco, con
   tests): rangos compartidos con la validación (`axf_config::ranges`), reglas

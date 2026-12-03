@@ -1,5 +1,5 @@
 //! Vista raíz de la ventana: barra de título, sidebar, grupo de paneles,
-//! overlays (paleta, diálogos WSL y de renombrar) y avisos. Enruta las acciones de la app al
+//! panel derecho (explorador), overlays (paleta, diálogos WSL y de renombrar) y avisos. Enruta las acciones de la app al
 //! modelo; no contiene lógica de dominio.
 
 use axf_ui::components::Toast;
@@ -14,10 +14,12 @@ use axf_ui::theme;
 use axf_workspace::{Direction, SplitAxis};
 
 use crate::actions::{self, WORKSPACE_CONTEXT};
-use crate::model::{AppModel, ModelEvent};
+use crate::close_dialog::CloseDialog;
+use crate::model::{AppModel, CloseTarget, ModelEvent};
 use crate::palette::{Palette, PaletteCommand, PaletteEvent};
 use crate::panes::PaneGroupView;
 use crate::rename_dialog::RenameDialog;
+use crate::right_dock::{self, RightDockEvent, RightDockView};
 use crate::settings::{SettingsEvent, SettingsView};
 use crate::sidebar::rows::SidebarFilter;
 use crate::sidebar::{SidebarEvent, SidebarView};
@@ -26,6 +28,8 @@ use crate::titlebar::{self, TitlebarState};
 use crate::wsl_dialog::{WslDialog, WslDialogEvent};
 
 mod agent_actions;
+mod close;
+mod dock_actions;
 mod rename;
 #[cfg(feature = "studio")]
 mod studio_hooks;
@@ -51,6 +55,10 @@ enum Overlay {
         view: Entity<RenameDialog>,
         _subscription: Subscription,
     },
+    Close {
+        view: Entity<CloseDialog>,
+        _subscription: Subscription,
+    },
 }
 
 /// Vista raíz.
@@ -59,6 +67,7 @@ pub(crate) struct WorkspaceView {
     sidebar: Entity<SidebarView>,
     panes: Entity<PaneGroupView>,
     statusbar: Entity<StatusBarView>,
+    right_dock: Entity<RightDockView>,
     overlay: Option<Overlay>,
     sidebar_visible: bool,
     statusbar_visible: bool,
@@ -83,6 +92,7 @@ impl WorkspaceView {
         let sidebar = cx.new(|cx| SidebarView::new(model.clone(), cx));
         let panes = cx.new(|cx| PaneGroupView::new(model.clone(), cx));
         let statusbar = cx.new(|cx| StatusBarView::new(model.clone(), cx));
+        let right_dock = cx.new(|cx| RightDockView::new(model.clone(), cx));
         let subscriptions = vec![
             cx.observe(&model, |_, _, cx| cx.notify()),
             cx.subscribe_in(
@@ -99,17 +109,26 @@ impl WorkspaceView {
                         model.update(cx, |model, cx| model.restyle_terminals(window, cx));
                     }
                     ModelEvent::ConfigFileChanged => {}
+                    ModelEvent::ConfirmClose(target) => this.confirm_close(*target, window, cx),
                 },
             ),
             cx.subscribe_in(&sidebar, window, |this, _, event, window, cx| match event {
                 SidebarEvent::Dismiss => this.focus_terminal(window, cx),
             }),
+            cx.subscribe_in(
+                &right_dock,
+                window,
+                |this, _, event, window, cx| match event {
+                    RightDockEvent::Dismiss => this.focus_terminal(window, cx),
+                },
+            ),
         ];
         let view = Self {
             model,
             sidebar,
             panes,
             statusbar,
+            right_dock,
             overlay: None,
             sidebar_visible: true,
             statusbar_visible: true,
@@ -285,7 +304,12 @@ impl WorkspaceView {
         cx.notify();
     }
 
-    fn titlebar_state(&self, sidebar_width: Pixels, cx: &Context<'_, Self>) -> TitlebarState {
+    fn titlebar_state(
+        &self,
+        sidebar_width: Pixels,
+        dock_width: Pixels,
+        cx: &Context<'_, Self>,
+    ) -> TitlebarState {
         let model = self.model.read(cx);
         let context = model.workspace.focused().tab.and_then(|tab| {
             let tab = model.workspace.tab(tab)?;
@@ -295,6 +319,7 @@ impl WorkspaceView {
         TitlebarState {
             sidebar_width: self.sidebar_visible.then_some(sidebar_width),
             context,
+            dock_width: model.dock_visible().then_some(dock_width),
         }
     }
 
@@ -344,17 +369,24 @@ impl Render for WorkspaceView {
         let sidebar_width = metrics
             .sidebar_width(SIDEBAR_BASE_WIDTH)
             .min(window.viewport_size().width * 0.4);
-        let titlebar = titlebar::render(self.titlebar_state(sidebar_width, cx), window, cx);
+        let dock_width = right_dock::dock_width(metrics, window);
+        let titlebar = titlebar::render(
+            self.titlebar_state(sidebar_width, dock_width, cx),
+            window,
+            cx,
+        );
         let overlay = self.overlay.as_ref().map(|overlay| match overlay {
             Overlay::Palette { view, .. } => view.clone().into_any_element(),
             Overlay::Wsl { view, .. } => view.clone().into_any_element(),
             Overlay::Settings { view, .. } => view.clone().into_any_element(),
             Overlay::Rename { view, .. } => view.clone().into_any_element(),
+            Overlay::Close { view, .. } => view.clone().into_any_element(),
         });
         let notices = self.render_notices(cx);
 
         let root = Self::with_agent_actions(div().id("workspace"), cx);
         let root = Self::with_rename_actions(root, cx);
+        let root = Self::with_dock_actions(root, cx);
         root.key_context(WORKSPACE_CONTEXT)
             .track_focus(&self.focus)
             .relative()
@@ -414,7 +446,7 @@ impl Render for WorkspaceView {
             .on_action(cx.listener(|this, _: &actions::CloseTab, window, cx| {
                 this.with_model(window, cx, |model, window, cx| {
                     if let Some(tab) = model.workspace.focused().tab {
-                        model.close_tab(tab, window, cx);
+                        model.request_close(CloseTarget::Tab(tab), window, cx);
                     }
                 });
             }))
@@ -454,7 +486,8 @@ impl Render for WorkspaceView {
             }))
             .on_action(cx.listener(|this, _: &actions::ClosePane, window, cx| {
                 this.with_model(window, cx, |model, window, cx| {
-                    model.close_focused_pane(window, cx)
+                    let pane = model.workspace.focused().pane;
+                    model.request_close(CloseTarget::Pane(pane), window, cx);
                 });
             }))
             .on_action(cx.listener(|this, _: &actions::FocusLeft, window, cx| {
@@ -525,7 +558,8 @@ impl Render for WorkspaceView {
                                 this.pb(metrics.canvas_gap())
                             })
                             .child(self.panes.clone()),
-                    ),
+                    )
+                    .child(self.right_dock.clone()),
             )
             .when(self.statusbar_visible, |this| {
                 this.child(self.statusbar.clone())

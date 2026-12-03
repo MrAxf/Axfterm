@@ -22,7 +22,7 @@ use super::pane::PaneView;
 use super::tab_geometry::ScrollDir;
 use super::tab_scroll::OverflowState;
 use crate::actions::{ClosePane, RenameTab, SplitDown, SplitRight};
-use crate::model::AppModel;
+use crate::model::{AppModel, CloseTarget};
 use crate::tab_info;
 
 impl PaneView {
@@ -91,7 +91,9 @@ impl PaneView {
                     .on_drag(drag, |drag, _, _, cx| cx.new(|_| DragGhost::tab(drag)))
                     .rounded(metrics.radius_md())
                     .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
-                        middle.update(cx, |model, cx| model.close_tab(tab, window, cx));
+                        middle.update(cx, |model, cx| {
+                            model.request_close(CloseTarget::Tab(tab), window, cx)
+                        });
                     })
                     .child(
                         TabView::new(format!("tab-view-{}", tab.get()), title)
@@ -108,7 +110,9 @@ impl PaneView {
                                 }
                             })
                             .on_close(move |_, window, cx| {
-                                close.update(cx, |model, cx| model.close_tab(tab, window, cx));
+                                close.update(cx, |model, cx| {
+                                    model.request_close(CloseTarget::Tab(tab), window, cx)
+                                });
                             }),
                     )
                     .context_menu(move |menu, _, _| {
@@ -282,7 +286,9 @@ fn tab_context_menu(
     .separator()
     .item(
         PopupMenuItem::new("Cerrar terminal").on_click(move |_, window, cx| {
-            close.update(cx, |model, cx| model.close_tab(tab, window, cx));
+            close.update(cx, |model, cx| {
+                model.request_close(CloseTarget::Tab(tab), window, cx)
+            });
         }),
     )
 }

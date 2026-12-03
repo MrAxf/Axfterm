@@ -59,12 +59,27 @@ pub struct TitleRule {
     pub pattern: TitleMatch,
     /// Estado que indica.
     pub signal: TitleSignal,
+    /// `true` si el patrón es tan distintivo que identifica al agente por sí
+    /// solo: basta para crear una sesión sin proceso visible (WSL).
+    pub identifies: bool,
 }
 
 impl TitleRule {
-    /// Regla nueva.
+    /// Regla nueva que solo actualiza una sesión ya conocida.
     pub fn new(pattern: TitleMatch, signal: TitleSignal) -> Self {
-        Self { pattern, signal }
+        Self {
+            pattern,
+            signal,
+            identifies: false,
+        }
+    }
+
+    /// Regla que además identifica al agente (ver [`identifies_title`]).
+    pub fn identifying(pattern: TitleMatch, signal: TitleSignal) -> Self {
+        Self {
+            identifies: true,
+            ..Self::new(pattern, signal)
+        }
     }
 }
 
@@ -76,6 +91,19 @@ pub fn classify_title(rules: &[TitleRule], title: &str) -> Option<TitleSignal> {
     }
     rules
         .iter()
+        .find(|rule| rule.pattern.matches(title))
+        .map(|rule| rule.signal)
+}
+
+/// Como [`classify_title`], pero solo con las reglas que identifican al
+/// agente: un spinner genérico nunca basta para crear una sesión.
+pub fn identifies_title(rules: &[TitleRule], title: &str) -> Option<TitleSignal> {
+    if title.trim().is_empty() {
+        return None;
+    }
+    rules
+        .iter()
+        .filter(|rule| rule.identifies)
         .find(|rule| rule.pattern.matches(title))
         .map(|rule| rule.signal)
 }
@@ -109,6 +137,17 @@ mod tests {
         }
         assert_eq!(classify_title(&rules, "pwsh"), None);
         assert_eq!(classify_title(&rules, "   "), None);
+    }
+
+    #[test]
+    fn only_identifying_rules_identify_claude() {
+        let rules = claude_rules();
+        assert_eq!(
+            identifies_title(&rules, "✳ Claude Code"),
+            Some(TitleSignal::Idle)
+        );
+        assert_eq!(identifies_title(&rules, "⠂ npm install"), None);
+        assert_eq!(identifies_title(&rules, "user@host: ~"), None);
     }
 
     #[test]
