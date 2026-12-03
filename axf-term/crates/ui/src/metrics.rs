@@ -577,6 +577,11 @@ impl UiMetrics {
         px(self.unit() * 40.0)
     }
 
+    /// Grosor del anillo de cuota de los botones de agente.
+    pub fn quota_ring_width(self) -> Pixels {
+        self.phys((self.unit() * 0.15).max(2.0))
+    }
+
     /// Grosor de la barra de progreso fina.
     pub fn progress_height(self) -> Pixels {
         self.phys((self.unit() * 0.15).max(2.0))

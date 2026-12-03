@@ -10,10 +10,11 @@ use axf_ui::gpui::{
     ParentElement as _, Render, ScrollHandle, Styled as _, Window, div, relative,
 };
 use axf_ui::{icons, theme};
-use axf_workspace::PaneId;
+use axf_workspace::{PaneId, TabId};
 
 use super::drag::TabDrag;
 use super::drop_zone::{DropZone, Rect, drop_zone};
+use super::tab_geometry::ScrollDir;
 use crate::model::AppModel;
 
 /// Vista de un panel.
@@ -22,6 +23,17 @@ pub(crate) struct PaneView {
     pub(super) model: Entity<AppModel>,
     pub(super) scroll: ScrollHandle,
     hover_zone: Option<DropZone>,
+    /// Hueco de la tira bajo una pestaña arrastrada.
+    pub(super) drop_slot: Option<usize>,
+    /// Último puntero de un arrastre sobre la tira, para recalcular el hueco
+    /// mientras el auto-scroll desplaza sin que el ratón se mueva.
+    pub(super) drag_pointer: Option<f32>,
+    /// Sentido del auto-scroll en curso durante un arrastre.
+    pub(super) auto_scroll: Option<ScrollDir>,
+    /// Hay una tarea de auto-scroll viva.
+    pub(super) auto_scrolling: bool,
+    /// Pestaña activa que ya se desplazó a la vista.
+    pub(super) revealed: Option<TabId>,
 }
 
 impl std::fmt::Debug for PaneView {
@@ -40,6 +52,11 @@ impl PaneView {
             model,
             scroll: ScrollHandle::new(),
             hover_zone: None,
+            drop_slot: None,
+            drag_pointer: None,
+            auto_scroll: None,
+            auto_scrolling: false,
+            revealed: None,
         }
     }
 

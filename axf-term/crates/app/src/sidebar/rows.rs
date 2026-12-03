@@ -6,6 +6,8 @@ use std::time::{Duration, SystemTime};
 use axf_agents::{AgentState, AttentionKind};
 use axf_workspace::{ProjectId, Tab, TabId, Workspace};
 
+use super::detail::{TabActivity, context_line, format_ago};
+
 /// Filtro por tipo de terminal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum SidebarFilter {
@@ -37,6 +39,8 @@ pub(crate) struct AgentBadge {
     pub(crate) progress: Option<u8>,
     /// Inicio de la sesión dominante.
     pub(crate) started_at: SystemTime,
+    /// Última actividad o reporte de la sesión dominante.
+    pub(crate) last_activity: SystemTime,
 }
 
 impl AgentBadge {
@@ -46,6 +50,15 @@ impl AgentBadge {
             .then(|| now.duration_since(self.started_at).ok())
             .flatten()
             .map(format_elapsed)
+    }
+
+    /// Última actividad relativa; se omite mientras trabaja (ya se ve el
+    /// tiempo en curso).
+    pub(crate) fn ago(&self, now: SystemTime) -> Option<String> {
+        (self.state != AgentState::Working)
+            .then(|| now.duration_since(self.last_activity).ok())
+            .flatten()
+            .map(format_ago)
     }
 }
 
@@ -62,24 +75,6 @@ pub(crate) fn format_elapsed(elapsed: Duration) -> String {
     }
 }
 
-/// Recuento de pestañas por estado de agente, en orden de urgencia, con la
-/// primera pestaña de cada estado (destino del clic).
-pub(crate) fn summarize(entries: &[TabEntry]) -> Vec<(AgentState, usize, TabId)> {
-    let mut summary: Vec<(AgentState, usize, TabId)> = Vec::new();
-    for entry in entries {
-        let Some(agent) = &entry.agent else {
-            continue;
-        };
-        match summary.iter_mut().find(|(state, ..)| *state == agent.state) {
-            Some((_, count, _)) => *count += 1,
-            None => summary.push((agent.state, 1, entry.tab)),
-        }
-    }
-    summary.retain(|(state, ..)| !matches!(state, AgentState::Stopped | AgentState::Idle));
-    summary.sort_by_key(|(state, ..)| std::cmp::Reverse(state.priority()));
-    summary
-}
-
 /// Datos de una pestaña para la sidebar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TabEntry {
@@ -91,10 +86,24 @@ pub(crate) struct TabEntry {
     pub(crate) icon: String,
     /// Agente dominante, si hay alguno.
     pub(crate) agent: Option<AgentBadge>,
-    /// `true` si el proceso de la terminal terminó.
-    pub(crate) exited: bool,
+    /// Actividad del proceso de la terminal.
+    pub(crate) activity: TabActivity,
+    /// Nombre del perfil, si difiere del título.
+    pub(crate) profile: Option<String>,
     /// Directorio actual relativo a la raíz del proyecto, si difiere.
     pub(crate) cwd: Option<String>,
+}
+
+impl TabEntry {
+    /// `true` si el proceso de la terminal terminó.
+    pub(crate) fn exited(&self) -> bool {
+        self.activity.is_ended()
+    }
+
+    /// Perfil y cwd unidos, con un sufijo opcional (tiempo relativo).
+    pub(crate) fn context(&self, suffix: Option<&str>) -> Option<String> {
+        context_line([self.profile.as_deref(), self.cwd.as_deref(), suffix])
+    }
 }
 
 /// Una fila de la sidebar.
@@ -281,8 +290,10 @@ mod tests {
                     attention: None,
                     progress: None,
                     started_at: SystemTime::UNIX_EPOCH,
+                    last_activity: SystemTime::UNIX_EPOCH,
                 }),
-                exited: false,
+                activity: TabActivity::Running { idle_for: None },
+                profile: None,
                 cwd: None,
             }
         }
@@ -340,23 +351,5 @@ mod tests {
         assert_eq!(format_elapsed(Duration::from_secs(45)), "45 s");
         assert_eq!(format_elapsed(Duration::from_secs(252)), "4:12");
         assert_eq!(format_elapsed(Duration::from_secs(3723)), "1:02:03");
-    }
-
-    #[test]
-    fn summary_counts_by_state_in_urgency_order() {
-        let fx = fixture();
-        let entry = entry_for(&fx);
-        let entries: Vec<TabEntry> = [fx.shell, fx.claude, fx.codex]
-            .into_iter()
-            .map(|tab| entry(tab, fx.workspace.tab(tab).expect("tab")))
-            .collect();
-        let summary = summarize(&entries);
-        assert_eq!(
-            summary,
-            vec![
-                (AgentState::NeedsAttention, 1, fx.claude),
-                (AgentState::Working, 1, fx.codex)
-            ]
-        );
     }
 }

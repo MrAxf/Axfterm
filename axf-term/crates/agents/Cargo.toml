@@ -12,6 +12,10 @@ publish.workspace = true
 # Snapshot del árbol de procesos en segundo plano (MIT, ya en el árbol de
 # portable-pty/GPUI). El matcher sigue siendo puro y testeable.
 sysinfo.workspace = true
+# Lectura de la cuota que Codex deja en sus sesiones JSONL (MIT/Apache-2.0,
+# ya en el árbol por `axf_workspace`).
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

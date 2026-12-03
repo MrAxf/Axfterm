@@ -6,8 +6,10 @@
 
 mod agents;
 mod commands;
+mod launch_agent;
 mod notices;
 mod persist;
+mod quota;
 mod reload;
 mod settings;
 #[cfg(feature = "studio")]
@@ -76,6 +78,8 @@ pub(crate) struct AppModel {
     terminals: HashMap<TerminalId, TerminalSlot>,
     /// Detección de agentes.
     pub(crate) agents: AgentHost,
+    /// Cuota de suscripción leída de disco, por agente.
+    quotas: HashMap<axf_agents::AgentKind, axf_agents::Quota>,
     /// Avisos visibles.
     pub(crate) notices: Vec<Notice>,
     /// Último error de recarga de `config.toml` (se conserva la config válida).
@@ -117,6 +121,7 @@ impl AppModel {
             themes: startup.themes,
             terminals: HashMap::new(),
             agents,
+            quotas: HashMap::new(),
             notices: Vec::new(),
             config_error: None,
             next_notice: 0,
@@ -129,6 +134,7 @@ impl AppModel {
             model.notify_warning(warning, cx);
         }
         model.start_agent_scanner(cx);
+        model.start_quota_refresh(cx);
         model.watch_config(cx);
         model
     }

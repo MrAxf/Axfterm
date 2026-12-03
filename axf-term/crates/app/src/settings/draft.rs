@@ -214,6 +214,10 @@ impl SettingsDraft {
         self.edit(|config| config.agents.enabled = enabled);
     }
 
+    pub(crate) fn set_show_quota(&mut self, show: bool) {
+        self.edit(|config| config.agents.show_quota = show);
+    }
+
     pub(crate) fn set_notify_on_attention(&mut self, notify: bool) {
         self.edit(|config| config.agents.notify_on_attention = notify);
     }

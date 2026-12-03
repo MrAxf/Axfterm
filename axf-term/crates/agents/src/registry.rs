@@ -103,6 +103,8 @@ pub struct AgentSpec {
     pub title_hints: Vec<TitleRule>,
     /// Peculiaridades de asentamiento.
     pub quirks: SettleQuirks,
+    /// Se ofrece en los accesos para abrirlo; si no, solo se detecta.
+    pub launchable: bool,
 }
 
 impl AgentSpec {
@@ -210,6 +212,7 @@ impl CustomAgentSpec {
             session_id: self.session_id,
             title_hints: self.title_hints,
             quirks: self.quirks,
+            launchable: true,
             id,
         })
     }

@@ -4,7 +4,7 @@
 use axf_config::{Config, ranges};
 use axf_ui::components::SliderField;
 use axf_ui::gpui::component::IndexPath;
-use axf_ui::gpui::component::select::{SelectEvent, SelectState};
+use axf_ui::gpui::component::select::{SearchableVec, SelectEvent, SelectState};
 use axf_ui::gpui::component::slider::{SliderEvent, SliderState};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
@@ -270,7 +270,13 @@ pub(super) fn font_select(
     items.extend(families.iter().cloned().map(SharedString::from));
     let selected = font_index(&items, current);
     cx.new(|cx| {
-        SelectState::new(items, Some(IndexPath::new(selected)), window, cx).searchable(true)
+        SelectState::new(
+            SearchableVec::new(items),
+            Some(IndexPath::new(selected)),
+            window,
+            cx,
+        )
+        .searchable(true)
     })
 }
 
@@ -292,7 +298,7 @@ pub(super) fn on_font(
 ) -> Subscription {
     cx.subscribe(
         select,
-        move |this, _, event: &SelectEvent<Vec<SharedString>>, cx| {
+        move |this, _, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
             let SelectEvent::Confirm(value) = event;
             let family = value
                 .as_ref()

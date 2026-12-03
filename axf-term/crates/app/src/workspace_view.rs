@@ -1,5 +1,5 @@
 //! Vista raíz de la ventana: barra de título, sidebar, grupo de paneles,
-//! overlays (paleta, diálogo WSL) y avisos. Enruta las acciones de la app al
+//! overlays (paleta, diálogos WSL y de renombrar) y avisos. Enruta las acciones de la app al
 //! modelo; no contiene lógica de dominio.
 
 use axf_ui::components::Toast;
@@ -17,6 +17,7 @@ use crate::actions::{self, WORKSPACE_CONTEXT};
 use crate::model::{AppModel, ModelEvent};
 use crate::palette::{Palette, PaletteCommand, PaletteEvent};
 use crate::panes::PaneGroupView;
+use crate::rename_dialog::RenameDialog;
 use crate::settings::{SettingsEvent, SettingsView};
 use crate::sidebar::rows::SidebarFilter;
 use crate::sidebar::{SidebarEvent, SidebarView};
@@ -24,6 +25,8 @@ use crate::statusbar::StatusBarView;
 use crate::titlebar::{self, TitlebarState};
 use crate::wsl_dialog::{WslDialog, WslDialogEvent};
 
+mod agent_actions;
+mod rename;
 #[cfg(feature = "studio")]
 mod studio_hooks;
 
@@ -42,6 +45,10 @@ enum Overlay {
     },
     Settings {
         view: Entity<SettingsView>,
+        _subscription: Subscription,
+    },
+    Rename {
+        view: Entity<RenameDialog>,
         _subscription: Subscription,
     },
 }
@@ -191,6 +198,9 @@ impl WorkspaceView {
                 .model
                 .update(cx, |model, cx| model.activate_tab(tab, window, cx)),
             PaletteCommand::Action(spec) => window.dispatch_action((spec.build)(), cx),
+            PaletteCommand::Agent(kind) => {
+                self.launch_agent(kind.as_str(), window, cx);
+            }
             PaletteCommand::Profile(profile) => {
                 self.model.update(cx, |model, cx| {
                     model.new_tab(None, Some(profile), None, window, cx);
@@ -277,21 +287,6 @@ impl WorkspaceView {
 
     fn titlebar_state(&self, sidebar_width: Pixels, cx: &Context<'_, Self>) -> TitlebarState {
         let model = self.model.read(cx);
-        let mut alerts: Option<(axf_agents::AgentState, usize)> = None;
-        for (tab, _) in model.workspace.tabs() {
-            let Some(state) = model
-                .agents
-                .state(tab)
-                .filter(|state| state.is_terminal_alert())
-            else {
-                continue;
-            };
-            alerts = match alerts {
-                Some((best, count)) if best == state => Some((best, count + 1)),
-                Some((best, count)) if best.priority() > state.priority() => Some((best, count)),
-                _ => Some((state, 1)),
-            };
-        }
         let context = model.workspace.focused().tab.and_then(|tab| {
             let tab = model.workspace.tab(tab)?;
             let project = model.workspace.project(tab.project_id)?;
@@ -299,7 +294,6 @@ impl WorkspaceView {
         });
         TitlebarState {
             sidebar_width: self.sidebar_visible.then_some(sidebar_width),
-            alerts,
             context,
         }
     }
@@ -355,12 +349,13 @@ impl Render for WorkspaceView {
             Overlay::Palette { view, .. } => view.clone().into_any_element(),
             Overlay::Wsl { view, .. } => view.clone().into_any_element(),
             Overlay::Settings { view, .. } => view.clone().into_any_element(),
+            Overlay::Rename { view, .. } => view.clone().into_any_element(),
         });
         let notices = self.render_notices(cx);
 
-        div()
-            .id("workspace")
-            .key_context(WORKSPACE_CONTEXT)
+        let root = Self::with_agent_actions(div().id("workspace"), cx);
+        let root = Self::with_rename_actions(root, cx);
+        root.key_context(WORKSPACE_CONTEXT)
             .track_focus(&self.focus)
             .relative()
             .flex()

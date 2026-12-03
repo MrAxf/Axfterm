@@ -4,6 +4,8 @@
 pub(crate) mod drag;
 pub(crate) mod drop_zone;
 mod pane;
+mod tab_geometry;
+mod tab_scroll;
 mod tab_strip;
 mod welcome;
 

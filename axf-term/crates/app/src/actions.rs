@@ -21,6 +21,8 @@ actions!(
         NextTab,
         PreviousTab,
         RestartTab,
+        RenameTab,
+        ResetTabTitle,
         MoveTabNextPane,
         SplitRight,
         SplitDown,
@@ -30,6 +32,11 @@ actions!(
         FocusUp,
         FocusDown,
         NextAttention,
+        OpenOpenCode,
+        OpenCopilot,
+        OpenClaudeCode,
+        OpenAntigravity,
+        OpenCodex,
         ShowAll,
         ShowAgents,
         ShowShells,
@@ -45,6 +52,14 @@ pub(crate) mod palette {
     use axf_ui::gpui::actions;
 
     actions!(palette, [Next, Previous, Accept, Cancel]);
+}
+
+/// Acciones internas del selector de carpetas WSL.
+pub(crate) mod wsl {
+    use axf_ui::gpui;
+    use axf_ui::gpui::actions;
+
+    actions!(wsl, [Next, Previous, Descend, Ascend]);
 }
 
 /// Acciones internas del panel de ajustes.
@@ -77,6 +92,8 @@ pub(crate) const PALETTE_CONTEXT: &str = "Palette";
 pub(crate) const WSL_CONTEXT: &str = "WslProject";
 /// Contexto del panel de ajustes.
 pub(crate) const SETTINGS_CONTEXT: &str = "Settings";
+/// Contexto del diálogo para renombrar una pestaña.
+pub(crate) const RENAME_CONTEXT: &str = "RenameTab";
 
 /// Una acción configurable.
 #[derive(Debug)]
@@ -141,6 +158,18 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
         RestartTab
     ),
     spec!(
+        "tab.rename",
+        "Renombrar terminal…",
+        ["ctrl-shift-n"],
+        RenameTab
+    ),
+    spec!(
+        "tab.reset_title",
+        "Restaurar nombre de la terminal",
+        [],
+        ResetTabTitle
+    ),
+    spec!(
         "tab.move_next_pane",
         "Mover pestaña al siguiente panel",
         ["ctrl-shift-m"],
@@ -188,6 +217,36 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
         "Ir al agente que necesita atención",
         ["ctrl-shift-a"],
         NextAttention
+    ),
+    spec!(
+        "agents.open_opencode",
+        "Abrir agente: OpenCode",
+        ["ctrl-alt-shift-1"],
+        OpenOpenCode
+    ),
+    spec!(
+        "agents.open_copilot",
+        "Abrir agente: Copilot",
+        ["ctrl-alt-shift-2"],
+        OpenCopilot
+    ),
+    spec!(
+        "agents.open_claude_code",
+        "Abrir agente: Claude Code",
+        ["ctrl-alt-shift-3"],
+        OpenClaudeCode
+    ),
+    spec!(
+        "agents.open_agy",
+        "Abrir agente: Antigravity",
+        ["ctrl-alt-shift-4"],
+        OpenAntigravity
+    ),
+    spec!(
+        "agents.open_codex",
+        "Abrir agente: Codex",
+        ["ctrl-alt-shift-5"],
+        OpenCodex
     ),
     spec!(
         "sidebar.toggle",
@@ -250,6 +309,24 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
     spec!("app.quit", "Salir", ["ctrl-shift-q"], Quit),
 ];
 
+/// Acción de la paleta/keymap que lanza cada agente integrado:
+/// `(id del agente, id de la acción)`.
+pub(crate) const AGENT_LAUNCH_ACTIONS: &[(&str, &str)] = &[
+    ("opencode", "agents.open_opencode"),
+    ("copilot", "agents.open_copilot"),
+    ("claude-code", "agents.open_claude_code"),
+    ("agy", "agents.open_agy"),
+    ("codex", "agents.open_codex"),
+];
+
+/// Acción que lanza el agente `agent`, si tiene una propia.
+pub(crate) fn agent_launch_action(agent: &str) -> Option<&'static ActionSpec> {
+    AGENT_LAUNCH_ACTIONS
+        .iter()
+        .find(|(id, _)| *id == agent)
+        .and_then(|(_, action)| find(action))
+}
+
 /// Busca una acción por id.
 pub(crate) fn find(id: &str) -> Option<&'static ActionSpec> {
     REGISTRY.iter().find(|spec| spec.id == id)
@@ -285,5 +362,17 @@ mod tests {
             Some("Nueva terminal")
         );
         assert!(find("nope").is_none());
+    }
+
+    #[test]
+    fn agent_launch_actions_match_builtin_agents() {
+        let registry = axf_agents::AgentRegistry::default();
+        for (agent, action) in AGENT_LAUNCH_ACTIONS {
+            assert!(find(action).is_some(), "falta la acción {action}");
+            assert!(
+                registry.get(&axf_agents::AgentKind::new(agent)).is_some(),
+                "agente desconocido: {agent}"
+            );
+        }
     }
 }

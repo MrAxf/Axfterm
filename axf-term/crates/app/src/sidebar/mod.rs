@@ -3,12 +3,19 @@
 //! terminales vive en la paleta de comandos.
 //!
 //! - `rows`: modelo puro de filas.
-//! - `agent_card`: fila rica de una terminal con agente.
+//! - `detail`: textos de detalle de las tarjetas (contexto, actividad).
+//! - `card`: marco común de las tarjetas de terminal.
+//! - `shell_card` / `agent_card`: tarjeta de shell y de agente.
 //! - `render`: cabecera, filas y pie.
+//! - `agent_bar`: botones para abrir agentes, con su cuota.
 
+mod agent_bar;
 mod agent_card;
+mod card;
+pub(crate) mod detail;
 mod render;
 pub(crate) mod rows;
+mod shell_card;
 
 use std::time::Duration;
 
@@ -23,10 +30,13 @@ use axf_ui::theme;
 use crate::actions::{SIDEBAR_CONTEXT, sidebar as nav};
 use crate::model::AppModel;
 use crate::tab_info;
-use rows::{RowKey, SidebarFilter, SidebarRow, TabEntry, build_rows};
+use rows::{RowKey, SidebarFilter, SidebarRow, build_rows};
 
 /// Cada cuánto se repinta el tiempo en curso de los agentes.
 const ELAPSED_TICK: Duration = Duration::from_secs(1);
+
+/// Cada cuántos ticks se repinta siempre, para que «hace N min» avance.
+const AGO_TICKS: u32 = 10;
 
 /// Eventos hacia la ventana.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,12 +74,15 @@ impl Focusable for SidebarView {
 impl SidebarView {
     pub(crate) fn new(model: Entity<AppModel>, cx: &mut Context<'_, Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
-        // El tiempo en curso de los agentes avanza aunque el modelo no cambie.
+        // El tiempo en curso de los agentes y la última actividad avanzan
+        // aunque el modelo no cambie.
         cx.spawn(async move |this, cx| {
+            let mut tick: u32 = 0;
             loop {
                 cx.background_executor().timer(ELAPSED_TICK).await;
+                tick = (tick + 1) % AGO_TICKS;
                 let alive = this.update(cx, |this, cx| {
-                    if this.has_running_agents(cx) {
+                    if tick == 0 || this.has_running_agents(cx) {
                         cx.notify();
                     }
                 });
@@ -123,16 +136,6 @@ impl SidebarView {
             |tab, data| tab_info::entry(model, tab, data, cx),
             self.filter,
         )
-    }
-
-    /// Todas las pestañas, sin filtro (para el resumen de agentes).
-    fn all_entries(&self, cx: &Context<'_, Self>) -> Vec<TabEntry> {
-        let model = self.model.read(cx);
-        model
-            .workspace
-            .tabs()
-            .map(|(tab, data)| tab_info::entry(model, tab, data, cx))
-            .collect()
     }
 
     fn move_cursor(&mut self, delta: isize, cx: &mut Context<'_, Self>) {
@@ -225,5 +228,6 @@ impl Render for SidebarView {
                     .children(list)
                     .children(empty_state),
             )
+            .child(self.render_agent_bar(cx))
     }
 }

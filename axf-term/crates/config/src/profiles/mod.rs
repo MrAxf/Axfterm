@@ -15,6 +15,7 @@ pub use tokenize::{CommandError, CommandLine, tokenize};
 pub use wsl::{parse_wsl_distros, wsl_distro_from, wsl_distros};
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 
@@ -127,6 +128,10 @@ pub struct Profile {
     /// imagen. Sin icono, la app usa el del ejecutable o uno genérico.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Comando base de cada agente en este perfil (`opencode = "opencode2"`),
+    /// por id de agente. Sin entrada, se usa el comando del registro.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub agent_commands: BTreeMap<String, String>,
 }
 
 impl Profile {
@@ -141,6 +146,7 @@ impl Profile {
             name: name.into(),
             command: command.into(),
             icon: None,
+            agent_commands: BTreeMap::new(),
         }
     }
 
@@ -148,6 +154,14 @@ impl Profile {
     pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
         self.icon = Some(icon.into());
         self
+    }
+
+    /// Comando base del agente `agent` en este perfil, si lo sobrescribe.
+    pub fn agent_command(&self, agent: &str) -> Option<&str> {
+        self.agent_commands
+            .get(agent)
+            .map(|command| command.trim())
+            .filter(|command| !command.is_empty())
     }
 
     /// Tokeniza `command` en ejecutable + argv.

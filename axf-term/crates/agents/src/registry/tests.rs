@@ -178,3 +178,17 @@ fn custom_specs_override_builtins_in_place() {
     );
     assert_eq!(registry.lookup("claude"), None);
 }
+
+#[test]
+fn gemini_is_detected_but_not_offered_for_launch() {
+    let registry = AgentRegistry::default();
+    assert!(!spec(&registry, "gemini").launchable);
+    for id in ["opencode", "copilot", "claude-code", "agy", "codex"] {
+        assert!(spec(&registry, id).launchable, "{id} debe poder abrirse");
+    }
+    let custom = AgentRegistry::new(vec![CustomAgentSpec {
+        id: "aider".into(),
+        ..CustomAgentSpec::default()
+    }]);
+    assert!(spec(&custom, "aider").launchable);
+}

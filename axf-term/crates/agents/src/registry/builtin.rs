@@ -20,6 +20,8 @@ struct Builtin {
     session_id: SessionIdFormat,
     title_hints: fn() -> Vec<TitleRule>,
     quirks: SettleQuirks,
+    /// Aparece en los accesos para abrirlo (botones, paleta, menús).
+    launchable: bool,
 }
 
 const NO_QUIRKS: SettleQuirks = SettleQuirks {
@@ -48,6 +50,7 @@ const TABLE: &[Builtin] = &[
             report_idle_keeps_finished: true,
             title_idle_finishes_work: false,
         },
+        launchable: true,
     },
     Builtin {
         id: "copilot",
@@ -64,6 +67,7 @@ const TABLE: &[Builtin] = &[
         session_id: SessionIdFormat::Uuid,
         title_hints: Vec::new,
         quirks: NO_QUIRKS,
+        launchable: true,
     },
     Builtin {
         id: "claude-code",
@@ -82,6 +86,7 @@ const TABLE: &[Builtin] = &[
             report_idle_keeps_finished: false,
             title_idle_finishes_work: true,
         },
+        launchable: true,
     },
     Builtin {
         id: "agy",
@@ -98,6 +103,7 @@ const TABLE: &[Builtin] = &[
         session_id: SessionIdFormat::None,
         title_hints: Vec::new,
         quirks: NO_QUIRKS,
+        launchable: true,
     },
     Builtin {
         id: "gemini",
@@ -112,6 +118,7 @@ const TABLE: &[Builtin] = &[
         session_id: SessionIdFormat::None,
         title_hints: Vec::new,
         quirks: NO_QUIRKS,
+        launchable: false,
     },
     Builtin {
         id: "codex",
@@ -135,6 +142,7 @@ const TABLE: &[Builtin] = &[
         session_id: SessionIdFormat::Uuid,
         title_hints: Vec::new,
         quirks: NO_QUIRKS,
+        launchable: true,
     },
 ];
 
@@ -180,5 +188,6 @@ fn to_spec(row: &Builtin) -> AgentSpec {
         session_id: row.session_id,
         title_hints: (row.title_hints)(),
         quirks: row.quirks,
+        launchable: row.launchable,
     }
 }

@@ -11,6 +11,7 @@ impl SettingsView {
         let agents = self.draft.config().agents.clone();
         let enabled_view = cx.entity().downgrade();
         let notify_view = enabled_view.clone();
+        let quota_view = enabled_view.clone();
         let enabled = SwitchField::new("settings-agents-enabled")
             .checked(agents.enabled)
             .label("Detectar agentes")
@@ -34,6 +35,17 @@ impl SettingsView {
                     })
                     .ok();
             });
+        let quota = SwitchField::new("settings-agents-quota")
+            .checked(agents.show_quota)
+            .label("Mostrar la cuota de la suscripción")
+            .on_click(move |checked, _, cx| {
+                quota_view
+                    .update(cx, |this, cx| {
+                        this.draft.set_show_quota(*checked);
+                        cx.notify();
+                    })
+                    .ok();
+            });
         let custom = match agents.custom.len() {
             0 => "No hay agentes personalizados.".to_owned(),
             1 => "Hay 1 agente personalizado.".to_owned(),
@@ -49,6 +61,12 @@ impl SettingsView {
             ))
             .child(row("Detección", None, enabled, cx))
             .child(row("Avisos", None, notify, cx))
+            .child(row(
+                "Cuota",
+                Some("Anillo en los botones de agente; solo con datos locales del CLI (hoy, Codex)."),
+                quota,
+                cx,
+            ))
             .child(row(
                 "Intervalo de escaneo",
                 Some("Cada cuánto se revisa el árbol de procesos."),

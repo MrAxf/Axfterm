@@ -1,6 +1,7 @@
 //! Paleta de comandos: un solo campo para saltar a una terminal, ejecutar una
-//! acción, abrir un perfil o cambiar de tema.
+//! acción, abrir un agente o un perfil, o cambiar de tema.
 
+use axf_agents::AgentKind;
 use axf_config::ProfileId;
 use axf_ui::components::{
     ControlSize, Icon, IconSize, Kbd, ProfileIcon, ProfileIconSource, StatusDot, SurfaceExt as _,
@@ -32,6 +33,8 @@ pub(crate) enum PaletteCommand {
     Tab(TabId),
     /// Ejecutar una acción del registro.
     Action(&'static ActionSpec),
+    /// Abrir el CLI de un agente en el proyecto actual.
+    Agent(AgentKind),
     /// Abrir una terminal con un perfil.
     Profile(ProfileId),
     /// Aplicar un tema (en memoria).
@@ -52,6 +55,7 @@ pub(crate) enum PaletteEvent {
 enum Kind {
     Terminal,
     Action,
+    Agent,
     Profile,
     Theme,
 }
@@ -61,6 +65,7 @@ impl Kind {
         match self {
             Self::Terminal => "Terminales",
             Self::Action => "Acciones",
+            Self::Agent => "Agentes",
             Self::Profile => "Perfiles",
             Self::Theme => "Temas",
         }
@@ -70,6 +75,7 @@ impl Kind {
         match self {
             Self::Terminal => "Terminal",
             Self::Action => "Acción",
+            Self::Agent => "Agente",
             Self::Profile => "Perfil",
             Self::Theme => "Tema",
         }
@@ -147,7 +153,7 @@ impl Palette {
     ) -> Self {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Buscar terminales, acciones, perfiles o temas…")
+                .placeholder("Buscar terminales, acciones, agentes, perfiles o temas…")
         });
         cx.subscribe_in(&input, window, |this, _, event, _, cx| match event {
             InputEvent::Change => this.refilter(cx),
@@ -250,7 +256,8 @@ fn collect_items(model: &Entity<AppModel>, cx: &Context<'_, Palette>) -> Vec<Ite
         }
     }
     for spec in actions::REGISTRY.iter().filter(|spec| spec.available()) {
-        if spec.id == "palette.open" {
+        // Los agentes tienen su propia sección.
+        if spec.id == "palette.open" || spec.id.starts_with("agents.open_") {
             continue;
         }
         items.push(Item {
@@ -261,6 +268,25 @@ fn collect_items(model: &Entity<AppModel>, cx: &Context<'_, Palette>) -> Vec<Ite
             icon: icons::COMMAND,
             keys: keymap.and_then(|keymap| keymap.0.display_for(spec.id)),
             command: PaletteCommand::Action(spec),
+        });
+    }
+    for spec in model
+        .agents
+        .registry()
+        .specs()
+        .iter()
+        .filter(|spec| spec.launchable)
+    {
+        let keys = actions::agent_launch_action(spec.id.as_str())
+            .and_then(|action| keymap.and_then(|keymap| keymap.0.display_for(action.id)));
+        items.push(Item {
+            kind: Kind::Agent,
+            status: None,
+            label: format!("Abrir agente: {}", spec.label),
+            detail: Some(spec.command.clone()),
+            icon: crate::icon_ids::agent(&spec.icon),
+            keys,
+            command: PaletteCommand::Agent(spec.id.clone()),
         });
     }
     for profile in &model.config.profiles {

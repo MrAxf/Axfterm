@@ -1,19 +1,28 @@
 //! Tira de pestañas de un panel: pestañas arrastrables, `+` con menú de
-//! perfiles y acciones del panel.
+//! perfiles, agentes y acciones del panel.
 
 use axf_ui::components::{IconButton, IconSize, TabView};
+use axf_ui::gpui::base::ElementExt as _;
 use axf_ui::gpui::component::button::{Button as KitButton, ButtonVariants as _};
-use axf_ui::gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
+use axf_ui::gpui::component::menu::{
+    ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem,
+};
 use axf_ui::gpui::component::{Icon as KitIcon, Sizable as _};
+use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    AnyElement, AppContext as _, Context, DragMoveEvent, Entity, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, div,
 };
 use axf_ui::{icons, theme};
+use axf_workspace::TabId;
 
 use super::drag::{DragGhost, TabDrag};
 use super::pane::PaneView;
-use crate::actions::{ClosePane, SplitDown, SplitRight};
+use super::tab_geometry::ScrollDir;
+use super::tab_scroll::OverflowState;
+use crate::actions::{ClosePane, RenameTab, SplitDown, SplitRight};
+use crate::model::AppModel;
 use crate::tab_info;
 
 impl PaneView {
@@ -31,19 +40,36 @@ impl PaneView {
             .iter()
             .filter_map(|tab| {
                 let data = model.workspace.tab(*tab)?;
-                Some(tab_info::entry(model, *tab, data, cx))
+                Some((tab_info::entry(model, *tab, data, cx), data.custom_title))
             })
             .collect();
         let active = pane.active;
+        let active_index = active.and_then(|tab| pane.tabs.iter().position(|id| *id == tab));
         let profiles: Vec<(axf_config::ProfileId, String)> = model
             .config
             .profiles
             .iter()
             .map(|profile| (profile.id.clone(), profile.name.clone()))
             .collect();
+        let agents: Vec<(axf_agents::AgentKind, String, &'static str)> = model
+            .agents
+            .registry()
+            .specs()
+            .iter()
+            .filter(|spec| spec.launchable)
+            .map(|spec| {
+                (
+                    spec.id.clone(),
+                    spec.label.clone(),
+                    crate::icon_ids::agent(&spec.icon),
+                )
+            })
+            .collect();
+
+        self.reveal_active(active, active_index, cx);
 
         let mut tabs = Vec::with_capacity(entries.len());
-        for (index, entry) in entries.into_iter().enumerate() {
+        for (entry, custom_title) in entries {
             let tab = entry.tab;
             let icon = tab_info::icon(&entry);
             let status = tab_info::status(&entry);
@@ -56,23 +82,14 @@ impl PaneView {
             };
             let activate = self.model.clone();
             let close = self.model.clone();
-            let drop = self.model.clone();
             let middle = self.model.clone();
+            let menu_model = self.model.clone();
             tabs.push(
                 div()
                     .id(("tab", tab.get()))
                     .flex_shrink_0()
                     .on_drag(drag, |drag, _, _, cx| cx.new(|_| DragGhost::tab(drag)))
                     .rounded(metrics.radius_md())
-                    .drag_over::<TabDrag>(move |style, _, _, _| {
-                        style.border_l_2().border_color(ui.accent)
-                    })
-                    .on_drop(move |drag: &TabDrag, window, cx| {
-                        let moved = drag.tab;
-                        drop.update(cx, |model, cx| {
-                            model.drop_tab_on_strip(moved, pane_id, index, window, cx);
-                        });
-                    })
                     .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
                         middle.update(cx, |model, cx| model.close_tab(tab, window, cx));
                     })
@@ -82,46 +99,77 @@ impl PaneView {
                             .active(is_active)
                             .focused(is_active && pane_focused)
                             .status(status)
-                            .on_click(move |_, window, cx| {
+                            .on_click(move |event, window, cx| {
                                 activate
                                     .update(cx, |model, cx| model.activate_tab(tab, window, cx));
+                                // Doble clic: renombrar la pestaña (ya enfocada).
+                                if event.click_count() == 2 {
+                                    window.dispatch_action(Box::new(RenameTab), cx);
+                                }
                             })
                             .on_close(move |_, window, cx| {
                                 close.update(cx, |model, cx| model.close_tab(tab, window, cx));
                             }),
                     )
+                    .context_menu(move |menu, _, _| {
+                        tab_context_menu(menu, &menu_model, tab, custom_title)
+                    })
                     .into_any_element(),
             );
         }
 
-        let append = self.model.clone();
         let strip = div()
             .id(("tab-strip", pane_id.get()))
             .flex()
             .items_center()
             .gap(metrics.spacing_xxs())
-            .flex_1()
-            .min_w_0()
-            .h_full()
+            .size_full()
             .overflow_x_scroll()
             .track_scroll(&self.scroll)
             .children(tabs)
-            // Hueco tras la última pestaña: soltar aquí la añade al final.
-            .child(
-                div()
-                    .id(("tab-strip-tail", pane_id.get()))
-                    .flex_1()
-                    .min_w(metrics.spacing_xl())
-                    .h_full()
-                    .rounded(metrics.radius_md())
-                    .drag_over::<TabDrag>(move |style, _, _, _| style.bg(ui.accent_soft))
-                    .on_drop(move |drag: &TabDrag, window, cx| {
-                        let moved = drag.tab;
-                        append.update(cx, |model, cx| {
-                            model.drop_tab_on_strip(moved, pane_id, usize::MAX, window, cx);
-                        });
-                    }),
-            );
+            // Hueco tras la última pestaña: espacio para soltar al final.
+            .child(div().flex_1().min_w(metrics.spacing_xl()).h_full());
+
+        // Viewport relativo: el indicador de inserción flota encima sin
+        // aportar tamaño al contenido scrollable.
+        let viewport = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(strip)
+            .children(self.render_insert_marker(cx));
+
+        // Zona de pestañas: flechas + viewport. Recibe el arrastre (hueco y
+        // auto-scroll) y el soltado; repinta si el layout cambia el overflow.
+        let overflow = OverflowState::of(&self.scroll);
+        let probe = self.scroll.clone();
+        let entity = cx.entity_id();
+        let zone = div()
+            .id(("tab-zone", pane_id.get()))
+            .flex()
+            .items_center()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .when(overflow.overflow, |this| {
+                this.child(self.render_scroll_arrow(ScrollDir::Start, overflow, cx))
+            })
+            .child(viewport)
+            .when(overflow.overflow, |this| {
+                this.child(self.render_scroll_arrow(ScrollDir::End, overflow, cx))
+            })
+            .on_drag_move(cx.listener(|this, event: &DragMoveEvent<TabDrag>, _, cx| {
+                this.on_tab_drag_move(event, cx);
+            }))
+            .on_drop(cx.listener(|this, drag: &TabDrag, window, cx| {
+                this.drop_on_strip(drag, window, cx);
+            }))
+            .on_prepaint(move |_, _, cx| {
+                if OverflowState::of(&probe) != overflow {
+                    cx.notify(entity);
+                }
+            });
 
         let new_tab = self.model.clone();
         let menu_model = self.model.clone();
@@ -147,7 +195,7 @@ impl PaneView {
                     .icon(KitIcon::default().path(icons::CHEVRON_DOWN))
                     .ghost()
                     .xsmall()
-                    .tooltip("Perfiles y panel")
+                    .tooltip("Perfiles, agentes y panel")
                     .dropdown_menu(move |mut menu, _, _| {
                         for (id, name) in profiles.clone() {
                             let model = menu_model.clone();
@@ -166,6 +214,25 @@ impl PaneView {
                                 },
                             ));
                         }
+                        menu = menu.separator().label("Agentes");
+                        for (kind, label, icon) in agents.clone() {
+                            let model = menu_model.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(label)
+                                    .icon(KitIcon::default().path(icon))
+                                    .on_click(move |_, window, cx| {
+                                        model.update(cx, |model, cx| {
+                                            model.launch_agent(
+                                                &kind,
+                                                None,
+                                                Some(pane_id),
+                                                window,
+                                                cx,
+                                            );
+                                        });
+                                    }),
+                            );
+                        }
                         menu.separator()
                             .menu("Dividir a la derecha", Box::new(SplitRight))
                             .menu("Dividir hacia abajo", Box::new(SplitDown))
@@ -182,8 +249,40 @@ impl PaneView {
             .pl(metrics.spacing_xs())
             .border_b_1()
             .border_color(ui.text.opacity(0.06))
-            .child(strip)
+            .child(zone)
             .child(actions)
             .into_any_element()
     }
+}
+
+/// Menú contextual de una pestaña. Cada entrada actúa sobre la pestaña
+/// pulsada, no sobre la enfocada.
+fn tab_context_menu(
+    menu: PopupMenu,
+    model: &Entity<AppModel>,
+    tab: TabId,
+    custom_title: bool,
+) -> PopupMenu {
+    let rename = model.clone();
+    let reset = model.clone();
+    let close = model.clone();
+    menu.item(
+        PopupMenuItem::new("Renombrar…").on_click(move |_, window, cx| {
+            rename.update(cx, |model, cx| model.activate_tab(tab, window, cx));
+            window.dispatch_action(Box::new(RenameTab), cx);
+        }),
+    )
+    .item(
+        PopupMenuItem::new("Restaurar nombre")
+            .disabled(!custom_title)
+            .on_click(move |_, _, cx| {
+                reset.update(cx, |model, cx| model.reset_tab_title(tab, cx));
+            }),
+    )
+    .separator()
+    .item(
+        PopupMenuItem::new("Cerrar terminal").on_click(move |_, window, cx| {
+            close.update(cx, |model, cx| model.close_tab(tab, window, cx));
+        }),
+    )
 }

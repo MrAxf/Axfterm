@@ -15,6 +15,7 @@ mod logging;
 mod model;
 mod palette;
 mod panes;
+mod rename_dialog;
 mod settings;
 mod sidebar;
 mod spawn_plan;
@@ -37,8 +38,8 @@ use axf_ui::gpui::{
 };
 
 use actions::{
-    PALETTE_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT, palette as palette_nav,
-    settings as settings_nav, sidebar as nav,
+    PALETTE_CONTEXT, RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT,
+    palette as palette_nav, settings as settings_nav, sidebar as nav, wsl as wsl_nav,
 };
 use keymap::{ActiveKeymap, Keymap};
 use model::{AppModel, Startup};
@@ -58,6 +59,14 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("shift-tab", palette_nav::Previous, Some(PALETTE_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(PALETTE_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(WSL_CONTEXT)),
+        KeyBinding::new("escape", palette_nav::Cancel, Some(RENAME_CONTEXT)),
+        KeyBinding::new("down", wsl_nav::Next, Some(WSL_CONTEXT)),
+        KeyBinding::new("up", wsl_nav::Previous, Some(WSL_CONTEXT)),
+        KeyBinding::new("ctrl-n", wsl_nav::Next, Some(WSL_CONTEXT)),
+        KeyBinding::new("ctrl-p", wsl_nav::Previous, Some(WSL_CONTEXT)),
+        KeyBinding::new("tab", wsl_nav::Descend, Some(WSL_CONTEXT)),
+        KeyBinding::new("alt-up", wsl_nav::Ascend, Some(WSL_CONTEXT)),
+        KeyBinding::new("shift-tab", wsl_nav::Ascend, Some(WSL_CONTEXT)),
         KeyBinding::new("escape", settings_nav::Cancel, Some(SETTINGS_CONTEXT)),
         KeyBinding::new("ctrl-s", settings_nav::Save, Some(SETTINGS_CONTEXT)),
         KeyBinding::new(

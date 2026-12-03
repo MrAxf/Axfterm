@@ -1,66 +1,55 @@
-//! Fila rica de una terminal con agente: dos líneas con marca, título, tiempo
-//! en curso, motivo de la atención, mensaje y progreso.
+//! Tarjeta rica de una terminal con agente: marca, título, tiempo en curso,
+//! motivo de la atención, mensaje, progreso y una línea de contexto con
+//! perfil, directorio actual y última actividad.
 
 use std::rc::Rc;
 use std::time::SystemTime;
 
 use axf_agents::AgentState;
-use axf_ui::components::{
-    ControlSize, IconButton, IconSize, ProfileIcon, ProfileIconSource, ProgressBar, StatusDot, Tone,
-};
+use axf_ui::components::{ProgressBar, Tone};
 use axf_ui::gpui;
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    App, ClickEvent, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    transparent_black,
+    App, ClickEvent, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString,
+    Styled as _, Window, div,
 };
-use axf_ui::{brand, icons, theme};
+use axf_ui::theme;
 
-use super::rows::AgentBadge;
+use super::card::{CardChrome, detail_indent, ellipsis, icon_lane};
+use super::rows::{AgentBadge, TabEntry};
 use crate::tab_info;
-
-type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// Tarjeta de agente en la sidebar.
 #[derive(IntoElement)]
 pub(crate) struct AgentCard {
-    id: SharedString,
-    title: SharedString,
+    chrome: CardChrome,
     icon: &'static str,
+    entry: TabEntry,
     agent: AgentBadge,
-    selected: bool,
-    focused: bool,
-    on_click: Option<Handler>,
-    on_close: Option<Handler>,
 }
 
 impl AgentCard {
     pub(crate) fn new(
         id: impl Into<SharedString>,
-        title: impl Into<SharedString>,
         icon: &'static str,
+        entry: TabEntry,
         agent: AgentBadge,
     ) -> Self {
         Self {
-            id: id.into(),
-            title: title.into(),
+            chrome: CardChrome::new(id.into()),
             icon,
+            entry,
             agent,
-            selected: false,
-            focused: false,
-            on_click: None,
-            on_close: None,
         }
     }
 
     pub(crate) fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
+        self.chrome.selected = selected;
         self
     }
 
     pub(crate) fn focused(mut self, focused: bool) -> Self {
-        self.focused = focused;
+        self.chrome.focused = focused;
         self
     }
 
@@ -68,7 +57,7 @@ impl AgentCard {
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_click = Some(Rc::new(handler));
+        self.chrome.on_click = Some(Rc::new(handler));
         self
     }
 
@@ -76,7 +65,7 @@ impl AgentCard {
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_close = Some(Rc::new(handler));
+        self.chrome.on_close = Some(Rc::new(handler));
         self
     }
 }
@@ -96,75 +85,21 @@ impl RenderOnce for AgentCard {
         let metrics = state.metrics;
         let agent = self.agent;
         let status = tab_info::agent_status(agent.state);
-        let group = SharedString::from(format!("{}-group", self.id));
-        let lane = metrics.icon_lg();
-        let elapsed = agent.elapsed(SystemTime::now());
-        let selected = self.selected;
+        let now = SystemTime::now();
+        let elapsed = agent.elapsed(now);
+        let selected = self.chrome.selected;
         let tone_color = status.color(ui);
-
-        let icon_color = brand::icon_color(self.icon, ui.muted);
-        let icon = div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .flex_shrink_0()
-            .size(lane)
-            .child(
-                ProfileIcon::new(ProfileIconSource::Svg(self.icon))
-                    .size(IconSize::Md)
-                    .color(icon_color),
-            );
-
-        // Carril final: estado; cede el sitio al cierre en hover.
-        let close = self.on_close.clone().map(|handler| {
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .opacity(0.0)
-                .group_hover(group.clone(), |this| this.opacity(1.0))
-                .child(
-                    IconButton::new(format!("{}-close", self.id), icons::CLOSE)
-                        .size(ControlSize::Xs)
-                        .icon_size(IconSize::Xs)
-                        .tooltip("Cerrar terminal")
-                        .on_click(move |event, window, cx| handler(event, window, cx)),
-                )
-        });
-        let trailing = div()
-            .relative()
-            .flex()
-            .items_center()
-            .justify_center()
-            .flex_shrink_0()
-            .size(metrics.control_height_xs())
-            .child(
-                div()
-                    .when(close.is_some(), |this| {
-                        this.group_hover(group.clone(), |this| this.opacity(0.0))
-                    })
-                    .child(StatusDot::new(status)),
-            )
-            .children(close);
+        let indent = detail_indent(metrics);
 
         let title_line = div()
             .flex()
             .items_center()
             .gap(metrics.spacing_xs())
             .min_w_0()
-            .child(icon)
+            .child(icon_lane(self.icon, ui.muted, metrics))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_color(ui.text)
-                    .when(selected, |this| this.font_weight(FontWeight::MEDIUM))
-                    .child(self.title.clone()),
+                ellipsis(ui.text, self.entry.title.clone())
+                    .when(selected, |this| this.font_weight(FontWeight::MEDIUM)),
             )
             .when(agent.count > 1, |this| {
                 this.child(
@@ -187,7 +122,7 @@ impl RenderOnce for AgentCard {
                         .child(elapsed),
                 )
             })
-            .child(trailing);
+            .child(self.chrome.trailing(Some(status), metrics));
 
         let attention = agent
             .attention
@@ -213,20 +148,11 @@ impl RenderOnce for AgentCard {
             .items_center()
             .gap(metrics.spacing_xs())
             .min_w_0()
-            .pl(lane + metrics.spacing_xs())
+            .pl(indent)
             .pr(metrics.control_height_xs())
             .text_size(metrics.palette_detail_size())
             .children(attention)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_color(detail_color)
-                    .child(detail_text(&agent)),
-            )
+            .child(ellipsis(detail_color, detail_text(&agent)))
             .when_some(agent.progress, |this, progress| {
                 this.child(
                     div()
@@ -238,57 +164,30 @@ impl RenderOnce for AgentCard {
             });
         let progress = agent.progress.map(|value| {
             div()
-                .pl(lane + metrics.spacing_xs())
+                .pl(indent)
                 .pr(metrics.control_height_xs())
                 .pt(metrics.spacing_xxs())
                 .child(ProgressBar::new(value).tone(status.tone()))
         });
 
-        let bar = selected.then(|| {
+        // Contexto: perfil · cwd · última actividad (omitida mientras trabaja).
+        let ago = agent.ago(now);
+        let context = self.entry.context(ago.as_deref()).map(|text| {
             div()
-                .absolute()
-                .left_0()
-                .top(metrics.spacing_sm())
-                .bottom(metrics.spacing_sm())
-                .w(metrics.selection_bar())
-                .rounded(metrics.radius_full())
-                .bg(ui.accent)
+                .flex()
+                .min_w_0()
+                .pl(indent)
+                .pr(metrics.control_height_xs())
+                .text_size(metrics.palette_meta_size())
+                .child(ellipsis(ui.subtle, text))
         });
 
-        let on_click = self.on_click.clone();
-        div()
-            .id(self.id.clone())
-            .group(group)
-            .relative()
-            .flex()
-            .flex_col()
-            .justify_center()
-            .gap(metrics.spacing_xxs())
-            .min_h(metrics.agent_row_height())
-            .py(metrics.spacing_xs())
-            .pl(metrics.spacing_xs() + metrics.list_indent())
-            .pr(metrics.spacing_xs())
-            .rounded(metrics.radius_md())
-            .border_1()
-            .border_color(if self.focused {
-                ui.focus
-            } else {
-                transparent_black()
-            })
-            .text_size(metrics.font_size * 0.875)
-            .cursor_pointer()
-            .when(selected, |this| this.bg(ui.accent_soft))
-            .when(!selected, |this| {
-                this.hover(move |this| this.bg(ui.chrome_hover))
-                    .active(move |this| this.bg(ui.chrome_active))
-            })
-            .when_some(on_click, |this, handler| {
-                this.on_click(move |event, window, cx| handler(event, window, cx))
-            })
-            .children(bar)
+        self.chrome
+            .frame(metrics, ui)
             .child(title_line)
             .child(detail_line)
             .children(progress)
+            .children(context)
     }
 }
 

@@ -18,7 +18,7 @@ mod terminal;
 use axf_config::ProfileId;
 use axf_ui::components::{ControlSize, IconButton, Pill, SurfaceExt as _, Tone};
 use axf_ui::gpui::component::input::{InputEvent, InputState};
-use axf_ui::gpui::component::select::SelectState;
+use axf_ui::gpui::component::select::{SearchableVec, SelectState};
 use axf_ui::gpui::component::slider::SliderState;
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
@@ -47,7 +47,7 @@ enum Confirm {
 }
 
 /// Lista de un selector de fuente.
-type FontSelect = Entity<SelectState<Vec<SharedString>>>;
+type FontSelect = Entity<SelectState<SearchableVec<SharedString>>>;
 
 /// Estados de los sliders.
 struct Sliders {

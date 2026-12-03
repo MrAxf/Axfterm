@@ -116,6 +116,25 @@ impl AppModel {
         self.refocus(window, cx);
     }
 
+    /// Pone un nombre manual a una pestaña; un nombre vacío vuelve al
+    /// automático (el del perfil).
+    pub(crate) fn rename_tab(&mut self, tab: TabId, title: &str, cx: &mut Context<'_, Self>) {
+        let result = if title.trim().is_empty() {
+            self.workspace.reset_tab_title(tab)
+        } else {
+            self.workspace.rename_tab(tab, title)
+        };
+        match result {
+            Ok(()) => self.changed(cx),
+            Err(error) => self.notify_warning(error.to_string(), cx),
+        }
+    }
+
+    /// Quita el nombre manual de una pestaña.
+    pub(crate) fn reset_tab_title(&mut self, tab: TabId, cx: &mut Context<'_, Self>) {
+        self.rename_tab(tab, "", cx);
+    }
+
     /// Pestaña siguiente (`delta = 1`) o anterior (`-1`) del panel enfocado.
     pub(crate) fn cycle_tab(
         &mut self,

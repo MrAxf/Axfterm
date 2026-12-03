@@ -2,6 +2,66 @@
 
 Lo más reciente arriba.
 
+- 2026-12-03: tarjetas de la sidebar más ricas. Las shells pasan a tarjeta de
+  dos líneas (`sidebar/shell_card.rs`): perfil · cwd relativo y la actividad
+  («ahora», «hace 3 min») o el estado de salida («Terminado», «Salió con
+  código 1» en rojo, «No arrancó»). Los agentes suman una línea de contexto con
+  perfil · cwd · última actividad (sin el «hace» mientras trabajan). El perfil
+  se omite si coincide con el título. Marco común en `sidebar/card.rs`, textos
+  puros con tests en `sidebar/detail.rs`; la sidebar se repinta cada 10 s para
+  que el tiempo relativo avance.
+
+- 2026-12-03: renombrar terminales. Acciones `tab.rename` («Renombrar
+  terminal…», `Ctrl+Shift+N`) y `tab.reset_title` (sin atajo), en paleta y
+  `[keymap]`. Diálogo `rename_dialog.rs` con el título seleccionado: Enter
+  guarda, Esc cancela, vacío o «Restaurar» vuelve al nombre del perfil. Se abre
+  también con doble clic en la pestaña o en su fila de la sidebar y desde el
+  menú contextual de la pestaña (Renombrar…, Restaurar nombre, Cerrar). El
+  nombre manual se persiste en sesión y el título del shell (OSC 0/2) no lo
+  pisa.
+
+- 2026-12-03: Tira de pestañas con overflow. Flechas ‹ › a los lados cuando
+  no caben (desactivadas en cada extremo) y la pestaña activa se revela al
+  cambiar. Al arrastrar, una barra de inserción única flota entre pestañas
+  (mitad izquierda/derecha del chip, también en huecos y al final) y el
+  soltado cae justo ahí, compensando que `move_tab` quite antes de insertar.
+  Mantener el puntero en un borde o sobre una flecha desplaza la tira de
+  forma continua. Geometría pura y testeada en `panes/tab_geometry.rs`;
+  vista en `panes/tab_scroll.rs`.
+
+- 2026-12-03: el diálogo «Añadir proyecto WSL» pasa a ser un navegador de
+  carpetas (`wsl_dialog/`): arranca en el home de la distro, lista subcarpetas
+  con `find -printf` (fallback `ls`) en segundo plano y con caché, filtra
+  mientras se escribe (prefijo antes que subcadena, ocultas solo con `.`), y
+  tiene migas clicables. ↑/↓ eligen, Tab/Enter con filtro entran, Alt+↑ o
+  Shift+Tab suben, Enter añade la carpeta y Ctrl+Enter lo escrito. La ruta se
+  valida con `realpath -e` + `test -d` y se guarda canónica.
+
+- 2026-12-03: Gemini deja de ofrecerse para abrir (`AgentSpec::launchable`;
+  se sigue detectando) y Codex pasa a `Ctrl+Alt+Shift+5`. Antigravity usa su
+  marca real (LobeHub Icons, MIT) en vez del cohete de Tabler.
+
+- 2026-12-03: M7 lanzar agentes. `AppModel::launch_agent` abre una pestaña
+  en el proyecto actual con el shell del perfil y escribe el comando del agente
+  cuando el shell pinta su prompt (primera salida + 150 ms de silencio, tope
+  4 s); al salir del agente se vuelve al shell. Accesos: `Ctrl+Alt+Shift+1…6`
+  (OpenCode, Copilot, Claude Code, Antigravity, Gemini, Codex), paleta,
+  sección «Agentes» del menú `+` del panel y botones al pie de la sidebar
+  (`LaunchButton` de `axf_ui`) con anillo de cuota. Config:
+  `[profiles.agent_commands]`, `[[agents.custom]] command` y
+  `[agents] show_quota`. Cuota local de Codex en `axf_agents::quota`.
+
+- 2026-12-03: El buscador de los selectores de fuente de Ajustes filtra. La
+  lista era un `Vec<SharedString>`, cuyo `perform_search` en gpui-component no
+  hace nada; ahora es un `SearchableVec` (filtro sin distinguir mayúsculas).
+
+- 2026-12-03: Menos ruido de agentes. Se quitan los chips de resumen de la
+  cabecera de la sidebar y la píldora de alertas de la barra de título: el
+  estado sigue en las tarjetas y en el grupo de agentes de la barra de estado
+  (que salta con `NextAttention`). El engranaje de ajustes pasa de la barra de
+  título al primer elemento de la barra de estado; la derecha de la barra de
+  título queda solo con los controles de ventana.
+
 - 2026-12-03: Barra de título en tres zonas. Izquierda, con el ancho de la
   sidebar: semáforos de macOS o botones de Linux a la izquierda (según
   `button_layout`), logo y «Axfterm»; pegados al borde de la sidebar, la lupa

@@ -116,6 +116,9 @@ impl AppModel {
     pub(super) fn apply_config(&mut self, config: Config, cx: &mut Context<'_, Self>) {
         self.config = config;
         self.agents.reconfigure(&self.config);
+        if !self.config.agents.show_quota {
+            self.quotas.clear();
+        }
         let keymap = Keymap::resolve(&self.config.keymap);
         keymap.install(cx);
         for error in keymap.errors.clone() {

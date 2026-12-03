@@ -1,5 +1,5 @@
-//! Barra de estado: contexto de la terminal enfocada a la izquierda y estado
-//! global (agentes, config, tema) a la derecha.
+//! Barra de estado: acceso a ajustes y contexto de la terminal enfocada a la
+//! izquierda; estado global (agentes, config, tema) a la derecha.
 //!
 //! Solo lee el modelo compartido; cada elemento con acción despacha una acción
 //! del registro, así que todo lo que hace también tiene atajo.
@@ -15,7 +15,7 @@ use axf_ui::gpui::{
 };
 use axf_ui::{brand, icons, theme};
 
-use crate::actions::{NextAttention, NextTheme, OpenConfig};
+use crate::actions::{NextAttention, NextTheme, OpenConfig, OpenSettings};
 use crate::model::AppModel;
 use crate::tab_info;
 
@@ -160,7 +160,20 @@ impl Render for StatusBarView {
                 .bg(ui.chrome_border)
         };
 
-        let mut left: Vec<AnyElement> = Vec::new();
+        let mut left: Vec<AnyElement> = vec![
+            item(
+                "status-settings",
+                Some(Box::new(OpenSettings)),
+                Some("Ajustes"),
+                cx,
+            )
+            .child(
+                ProfileIcon::new(ProfileIconSource::Svg(icons::SETTINGS))
+                    .size(IconSize::Sm)
+                    .color(ui.subtle),
+            )
+            .into_any_element(),
+        ];
         if let Some((name, icon)) = focused.profile {
             let color = brand::icon_color(icon, ui.muted);
             left.push(

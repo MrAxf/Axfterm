@@ -16,6 +16,7 @@ fn agent(id: &str) -> CustomAgent {
         binaries: vec!["aider".into()],
         script_markers: Vec::new(),
         icon: None,
+        command: None,
         resume_args: vec!["--restore-chat-history".into()],
     }
 }
@@ -167,4 +168,75 @@ fn cursor_style_is_parsed() {
     assert!(!config.terminal.cursor_blink);
     let bad = source.replace("bar", "beam");
     assert!(parse_str(&bad, "config.toml").is_err());
+}
+
+#[test]
+fn agent_commands_are_validated() {
+    let mut profile = Profile::new("pwsh", "PowerShell", "pwsh.exe");
+    profile
+        .agent_commands
+        .insert("opencode".into(), "opencode2 --port 0".into());
+    let config = Config::with_profiles(vec![profile.clone()], Some(ProfileId::new("pwsh")));
+    config.validate().expect("override válido");
+    assert_eq!(
+        profile.agent_command("opencode"),
+        Some("opencode2 --port 0")
+    );
+    assert_eq!(profile.agent_command("codex"), None);
+
+    let mut bad = profile.clone();
+    bad.agent_commands.insert("codex".into(), "  ".into());
+    let config = Config::with_profiles(vec![bad], Some(ProfileId::new("pwsh")));
+    assert_eq!(
+        field_of(config.validate().expect_err("vacío")),
+        "profiles[0].agent_commands.codex"
+    );
+
+    let mut bad = profile;
+    bad.agent_commands.insert("Con Espacio".into(), "x".into());
+    let config = Config::with_profiles(vec![bad], Some(ProfileId::new("pwsh")));
+    assert_eq!(
+        field_of(config.validate().expect_err("clave")),
+        "profiles[0].agent_commands.Con Espacio"
+    );
+}
+
+#[test]
+fn custom_agent_command_is_validated() {
+    let mut config = Config::default();
+    let mut aider = agent("aider");
+    aider.command = Some("aider --model sonnet".into());
+    config.agents.custom.push(aider.clone());
+    config.validate().expect("comando válido");
+
+    aider.command = Some(" ".into());
+    config.agents.custom = vec![aider];
+    assert_eq!(
+        field_of(config.validate().expect_err("vacío")),
+        "agents.custom[0].command"
+    );
+}
+
+#[test]
+fn agent_commands_round_trip_through_toml() {
+    let source = r#"
+schema_version = 1
+
+[terminal]
+default_profile = "ubuntu"
+
+[[profiles]]
+id = "ubuntu"
+name = "Ubuntu"
+command = "wsl.exe -d Ubuntu"
+
+[profiles.agent_commands]
+opencode = "opencode2"
+"#;
+    let config = parse_str(source, "test").expect("parsea");
+    let profile = &config.profiles[0];
+    assert_eq!(profile.agent_command("opencode"), Some("opencode2"));
+    let written = toml::to_string(&config).expect("serializa");
+    let again = parse_str(&written, "test").expect("reparsea");
+    assert_eq!(again.profiles[0].agent_commands, profile.agent_commands);
 }

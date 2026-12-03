@@ -105,6 +105,15 @@ Tabla de candidatos por plataforma, en segundo plano y escrita una sola vez:
 5. **M4 Sidebar y proyectos**: proyectos locales y WSL, sidebar densa, filtro Todo/Agentes/Shells.
 6. **M5 Agentes**: spike con CLIs reales → registro, escaneo en fondo, reconciliación, estados en sidebar y pestañas, salto a atención.
 7. **M6 Paleta, keymap y sesión**: `Ctrl+K`, `[keymap]`, guardar/restaurar sesión.
+8. **M7 Lanzar agentes**: abrir el CLI de un agente en el proyecto actual
+   (pestaña nueva con el shell del perfil + comando escrito al estar listo).
+   Accesos: `agents.open_*` (`Ctrl+Alt+Shift+1…5`; no `Ctrl+Alt+N`, que es
+   AltGr en teclados ES), paleta («Abrir agente: …», incluye agentes de
+   usuario; Gemini solo se detecta, `launchable: false` en la tabla), sección «Agentes» en el menú del `+` del panel y fila de botones
+   al pie de la sidebar. Comandos: `[profiles.agent_commands]` por perfil y
+   `command` en `[[agents.custom]]`. Cuota: anillo en el botón solo con datos
+   locales del CLI (hoy Codex, `rate_limits` de sus sesiones JSONL), leída en
+   fondo cada 60 s; `[agents] show_quota`. Sin red.
 
 ## Rediseño visual («capas con profundidad»)
 
@@ -132,7 +141,7 @@ sale del tema activo.
 
 ## Panel de ajustes
 
-Overlay centrado (`Ctrl+,`, engranaje de la barra de título o paleta) con
+Overlay centrado (`Ctrl+,`, engranaje de la barra de estado o paleta) con
 cinco secciones: Apariencia, Terminal, Perfiles, Atajos y Agentes.
 
 - **Borrador** puro en `app/src/settings/draft.rs` (sin GPUI ni disco, con

@@ -4,7 +4,9 @@ use super::keymap::MAX_KEYMAP_ENTRIES;
 use super::ranges;
 use super::{CONFIG_SCHEMA_VERSION, Config, MAX_CUSTOM_AGENTS, MAX_SCROLLBACK_LINES};
 use crate::error::ConfigError;
-use crate::profiles::{MAX_PROFILE_COMMAND_CHARS, MAX_PROFILE_NAME_CHARS, MAX_PROFILES, is_slug};
+use crate::profiles::{
+    MAX_PROFILE_COMMAND_CHARS, MAX_PROFILE_NAME_CHARS, MAX_PROFILES, is_slug, tokenize,
+};
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
@@ -105,6 +107,16 @@ impl Config {
             if let Some(icon) = &profile.icon {
                 check_text(&format!("{prefix}.icon"), icon, MAX_PROFILE_COMMAND_CHARS)?;
             }
+            for (agent, command) in &profile.agent_commands {
+                let field = format!("{prefix}.agent_commands.{agent}");
+                if !is_slug(agent) {
+                    return Err(ConfigError::field(
+                        field,
+                        "la clave es el id del agente: minúsculas, dígitos, `-` o `_`",
+                    ));
+                }
+                check_command(&field, command)?;
+            }
         }
         if self.default_profile().is_none() {
             return Err(ConfigError::field(
@@ -169,6 +181,9 @@ impl Config {
             }
             if let Some(icon) = &agent.icon {
                 check_text(&format!("{prefix}.icon"), icon, MAX_PROFILE_COMMAND_CHARS)?;
+            }
+            if let Some(command) = &agent.command {
+                check_command(&format!("{prefix}.command"), command)?;
             }
         }
         Ok(())
@@ -238,6 +253,13 @@ fn check_text(field: &str, value: &str, max_chars: usize) -> Result<(), ConfigEr
             format!("admite como máximo {max_chars} caracteres"),
         ));
     }
+    Ok(())
+}
+
+/// Una línea de ejecutable + argumentos, no vacía y tokenizable.
+fn check_command(field: &str, value: &str) -> Result<(), ConfigError> {
+    check_text(field, value, MAX_PROFILE_COMMAND_CHARS)?;
+    tokenize(value).map_err(|error| ConfigError::field(field, error.to_string()))?;
     Ok(())
 }
 

@@ -44,6 +44,9 @@ enabled = true
 scan_interval_ms = 1500
 # Avisar cuando un agente espera una respuesta.
 notify_on_attention = true
+# Cuota de la suscripción en los botones de agente, si el CLI la guarda en
+# disco (hoy, Codex). Nunca se consulta la red.
+show_quota = true
 
 # Agentes propios, además de los integrados:
 # [[agents.custom]]
@@ -52,6 +55,7 @@ notify_on_attention = true
 # binaries = ["aider", "aider.exe"]
 # script_markers = []
 # icon = "tabler/robot"
+# command = "aider --model sonnet"
 # resume_args = ["--restore-chat-history"]
 
 [keymap]
@@ -64,6 +68,8 @@ notify_on_attention = true
 # Perfiles de terminal en orden de menú. `command` es una línea con el
 # ejecutable y sus argumentos: sin shell, sin variables y sin operadores.
 # `icon` es un id de catálogo (brand/git, tabler/terminal-2) o una imagen.
+# `[profiles.agent_commands]` cambia el comando de un agente en ese perfil:
+# opencode = "opencode2"
 "#;
 
 /// Plantilla completa con los perfiles descubiertos y el perfil por defecto

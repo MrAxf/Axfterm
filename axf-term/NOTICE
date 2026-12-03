@@ -25,3 +25,6 @@ Assets
 - simple-icons (CC0 1.0) — https://github.com/simple-icons/simple-icons
   Vendorizados en `crates/ui/assets/icons/simple/` (ver su README). Las marcas
   pertenecen a sus propietarios y se usan solo para identificar el programa.
+- LobeHub Icons (MIT) — https://github.com/lobehub/lobe-icons
+  Marca de Google Antigravity vendorizada en `crates/ui/assets/icons/lobehub/`
+  (ver su LICENSE). La marca pertenece a su propietario.

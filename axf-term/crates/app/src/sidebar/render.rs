@@ -1,6 +1,5 @@
-//! Pintado de la sidebar: cabecera con resumen de agentes, filas y pie.
+//! Pintado de la sidebar: cabecera, filas y pie.
 
-use axf_agents::AgentState;
 use axf_ui::components::{
     ControlSize, Icon, IconButton, IconSize, ListRow, SegmentedControl, StatusDot, with_hand,
 };
@@ -9,30 +8,18 @@ use axf_ui::gpui::component::menu::DropdownMenu as _;
 use axf_ui::gpui::component::{Icon as KitIcon, Sizable as _, Size as KitSize};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    Anchor, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    Anchor, AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, ParentElement as _,
+    Styled as _, Window, div,
 };
 use axf_ui::metrics::UiMetrics;
 use axf_ui::{icons, theme};
 
 use super::SidebarView;
 use super::agent_card::AgentCard;
-use super::rows::{SidebarFilter, SidebarRow, summarize};
-use crate::actions::{AddProject, AddWslProject};
+use super::rows::{SidebarFilter, SidebarRow};
+use super::shell_card::ShellCard;
+use crate::actions::{AddProject, AddWslProject, RenameTab};
 use crate::tab_info;
-
-/// Etiqueta corta de un estado en el resumen.
-fn summary_label(state: AgentState, count: usize) -> String {
-    let plural = if count == 1 { "" } else { "s" };
-    match state {
-        AgentState::NeedsAttention => format!("{count} esperando"),
-        AgentState::Working => format!("{count} trabajando"),
-        AgentState::Error => format!("{count} con error"),
-        AgentState::Finished => format!("{count} listo{plural}"),
-        AgentState::Idle => format!("{count} inactivo{plural}"),
-        AgentState::Stopped => format!("{count} detenido{plural}"),
-    }
-}
 
 impl SidebarView {
     pub(super) fn render_header(&self, cx: &mut Context<'_, Self>) -> AnyElement {
@@ -76,7 +63,6 @@ impl SidebarView {
             .pt(metrics.spacing_xs())
             .pb(metrics.spacing_sm())
             .child(title)
-            .children(self.render_summary(cx))
             .child(
                 SegmentedControl::new("sidebar-filter")
                     .options(["Todo", "Agentes", "Shells"])
@@ -96,58 +82,6 @@ impl SidebarView {
             .into_any_element()
     }
 
-    /// Chips con el recuento de agentes por estado; un clic filtra por
-    /// agentes y salta a la primera pestaña de ese estado.
-    fn render_summary(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
-        let metrics = theme::metrics(cx);
-        let ui = theme::tokens(cx);
-        let summary = summarize(&self.all_entries(cx));
-        if summary.is_empty() {
-            return None;
-        }
-        let chips = summary.into_iter().map(|(state, count, tab)| {
-            let status = tab_info::agent_status(state);
-            let tone = status.color(ui);
-            let model = self.model.clone();
-            let this = cx.entity().downgrade();
-            div()
-                .id(SharedString::from(format!(
-                    "agent-summary-{}",
-                    state.label()
-                )))
-                .flex()
-                .items_center()
-                .gap(metrics.spacing_xs())
-                .h(metrics.control_height_xs())
-                .px(metrics.spacing_sm())
-                .rounded(metrics.radius_full())
-                .bg(tone.opacity(0.12))
-                .border_1()
-                .border_color(tone.opacity(0.25))
-                .cursor_pointer()
-                .hover(move |this| this.bg(tone.opacity(0.22)))
-                .text_size(metrics.palette_meta_size())
-                .text_color(ui.text)
-                .child(StatusDot::new(status))
-                .child(summary_label(state, count))
-                .on_click(move |_, window, cx| {
-                    this.update(cx, |sidebar, cx| {
-                        sidebar.set_filter(SidebarFilter::Agents, cx)
-                    })
-                    .ok();
-                    model.update(cx, |model, cx| model.activate_tab(tab, window, cx));
-                })
-        });
-        Some(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(metrics.spacing_xs())
-                .children(chips)
-                .into_any_element(),
-        )
-    }
-
     pub(super) fn render_row(
         &self,
         row: &SidebarRow,
@@ -159,48 +93,34 @@ impl SidebarView {
             SidebarRow::Project { .. } => self.render_project(row, keyboard, cx),
             SidebarRow::Tab { entry, active, .. } => {
                 let tab = entry.tab;
+                let id = format!("tab-row-{}", tab.get());
                 let icon = tab_info::icon(entry);
                 let activate = self.model.clone();
                 let close = self.model.clone();
-                if let Some(agent) = entry.agent.clone() {
-                    return AgentCard::new(
-                        format!("tab-row-{}", tab.get()),
-                        entry.title.clone(),
-                        icon,
-                        agent,
-                    )
-                    .selected(*active)
-                    .focused(keyboard)
-                    .on_click(move |_, window, cx| {
-                        activate.update(cx, |model, cx| model.activate_tab(tab, window, cx));
-                    })
-                    .on_close(move |_, window, cx| {
-                        close.update(cx, |model, cx| model.close_tab(tab, window, cx));
-                    })
-                    .into_any_element();
+                let on_click = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    activate.update(cx, |model, cx| model.activate_tab(tab, window, cx));
+                    // Doble clic: renombrar la terminal (ya enfocada).
+                    if event.click_count() == 2 {
+                        window.dispatch_action(Box::new(RenameTab), cx);
+                    }
+                };
+                let on_close = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    close.update(cx, |model, cx| model.close_tab(tab, window, cx));
+                };
+                match entry.agent.clone() {
+                    Some(agent) => AgentCard::new(id, icon, entry.clone(), agent)
+                        .selected(*active)
+                        .focused(keyboard)
+                        .on_click(on_click)
+                        .on_close(on_close)
+                        .into_any_element(),
+                    None => ShellCard::new(id, icon, entry.clone())
+                        .selected(*active)
+                        .focused(keyboard)
+                        .on_click(on_click)
+                        .on_close(on_close)
+                        .into_any_element(),
                 }
-                let status = tab_info::status(entry);
-                ListRow::new(format!("tab-row-{}", tab.get()), entry.title.clone())
-                    .indent(1)
-                    .icon(icon)
-                    .when_some(entry.cwd.clone(), |row, cwd| row.detail(cwd))
-                    .selected(*active)
-                    .focused(keyboard)
-                    .dimmed(entry.exited)
-                    .when_some(status, |row, status| row.trailing(StatusDot::new(status)))
-                    .actions(
-                        IconButton::new(format!("tab-row-close-{}", tab.get()), icons::CLOSE)
-                            .size(ControlSize::Xs)
-                            .icon_size(IconSize::Xs)
-                            .tooltip("Cerrar terminal")
-                            .on_click(move |_, window, cx| {
-                                close.update(cx, |model, cx| model.close_tab(tab, window, cx));
-                            }),
-                    )
-                    .on_click(move |_, window, cx| {
-                        activate.update(cx, |model, cx| model.activate_tab(tab, window, cx));
-                    })
-                    .into_any_element()
             }
         }
     }
@@ -297,7 +217,7 @@ impl SidebarView {
             SidebarFilter::Agents => (
                 icons::SPARKLES,
                 "Ningún agente activo",
-                "Abre claude, opencode, copilot, gemini, codex o agy en una terminal.",
+                "Ábrelo con los botones de abajo o desde la paleta de comandos.",
             ),
             SidebarFilter::Shells => (icons::TERMINAL, "No hay shells abiertas", ""),
             SidebarFilter::All => (

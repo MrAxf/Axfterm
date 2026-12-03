@@ -172,8 +172,8 @@ icons! {
     BRAND_GEMINI = "brand/gemini" => "icons/simple/googlegemini.svg";
     /// OpenAI (Codex).
     BRAND_OPENAI = "brand/openai" => "icons/simple/openai.svg";
-    /// Google Antigravity (`agy`): sin marca en simple-icons, usa Tabler.
-    BRAND_ANTIGRAVITY = "brand/antigravity" => "icons/tabler/rocket.svg";
+    /// Google Antigravity (`agy`): no está en simple-icons; viene de LobeHub.
+    BRAND_ANTIGRAVITY = "brand/antigravity" => "icons/lobehub/antigravity.svg";
     /// Git (Git Bash).
     BRAND_GIT = "brand/git" => "icons/simple/git.svg";
     /// Ubuntu.

@@ -7,6 +7,7 @@
 //! - `reconcile`: función pura que aplica escaneos y señales a una pestaña.
 //! - `title`: clasificación del título de la ventana con pistas por agente.
 //! - `aggregate`: resumen de varias sesiones para la UI.
+//! - `quota`: cuota de la suscripción leída de los ficheros locales del CLI.
 //!
 //! El parser OSC 7501 vive en el motor de terminal; la app traduce sus
 //! reportes a [`AgentReport`]. El estado nunca se serializa en la sesión.
@@ -14,6 +15,7 @@
 mod aggregate;
 mod kind;
 mod process;
+mod quota;
 mod reconcile;
 mod registry;
 mod report;
@@ -24,6 +26,7 @@ mod title;
 pub use aggregate::{AgentAggregate, aggregate};
 pub use kind::AgentKind;
 pub use process::{DetectedAgent, ProcessInfo, ProcessScanner, ProcessSnapshot, ProcessTree};
+pub use quota::{Quota, QuotaPaths, has_quota_source, read_quota};
 pub use reconcile::{
     AgentSignal, ProcessObservation, ReconcileInput, ReconcileOutcome, ShellStatus, acknowledge,
     reconcile,

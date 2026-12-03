@@ -189,6 +189,9 @@ pub struct AgentsConfig {
     pub scan_interval_ms: u64,
     /// Avisar cuando un agente necesita al usuario.
     pub notify_on_attention: bool,
+    /// Mostrar la cuota de la suscripción en los botones de agente cuando el
+    /// CLI la deja escrita en disco (sin red).
+    pub show_quota: bool,
     /// Agentes definidos por el usuario (`[[agents.custom]]`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub custom: Vec<CustomAgent>,
@@ -200,6 +203,7 @@ impl Default for AgentsConfig {
             enabled: true,
             scan_interval_ms: 1500,
             notify_on_attention: true,
+            show_quota: true,
             custom: Vec::new(),
         }
     }
@@ -223,6 +227,10 @@ pub struct CustomAgent {
     /// Icono: id de catálogo o ruta a una imagen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Comando que lo lanza (`aider --model x`). Sin él se usa el primer
+    /// ejecutable de `binaries`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     /// Argumentos que reanudan la última sesión (`--continue`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resume_args: Vec<String>,

@@ -4,16 +4,15 @@
 //!   izquierdo (semáforos de macOS, Linux configurado así), logo, nombre de la
 //!   app, botón de la paleta y, pegado al borde de la sidebar, su toggle.
 //! - Centro: «proyecto / terminal» de la pestaña enfocada; arrastra la ventana.
-//! - Derecha: agentes que piden atención, ajustes y controles de ventana.
+//! - Derecha: controles de ventana.
 //!
-//! Sin pestañas aquí: cada panel tiene su propia tira.
+//! Sin pestañas aquí: cada panel tiene su propia tira. Los ajustes y el
+//! estado de los agentes viven en la barra de estado.
 
 mod window_controls;
 
-use axf_agents::AgentState;
-use axf_ui::components::{IconButton, IconSize, StatusDot};
+use axf_ui::components::{IconButton, IconSize};
 use axf_ui::gpui::prelude::FluentBuilder as _;
-use axf_ui::gpui::{Animation, AnimationExt as _, ease_out_quint};
 use axf_ui::gpui::{
     AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
@@ -23,9 +22,8 @@ use axf_ui::icons;
 use axf_ui::metrics::UiMetrics;
 use axf_ui::theme::{self, UiTokens};
 
-use crate::actions::{NextAttention, OpenPalette, OpenSettings, ToggleSidebar};
+use crate::actions::{OpenPalette, ToggleSidebar};
 use crate::keymap::ActiveKeymap;
-use crate::tab_info;
 use window_controls::Side;
 
 /// Datos que pinta la barra.
@@ -34,8 +32,6 @@ pub(crate) struct TitlebarState {
     /// Ancho de la sidebar si está visible: el bloque izquierdo lo ocupa
     /// entero para que el toggle caiga en su borde.
     pub(crate) sidebar_width: Option<Pixels>,
-    /// Estado de agente más urgente y cuántas pestañas lo comparten.
-    pub(crate) alerts: Option<(AgentState, usize)>,
     /// Proyecto y terminal enfocados.
     pub(crate) context: Option<(String, String)>,
 }
@@ -53,7 +49,7 @@ pub(crate) fn render(data: TitlebarState, window: &Window, cx: &App) -> AnyEleme
         .bg(ui.chrome)
         .child(left(data.sidebar_width, metrics, ui, window, cx))
         .child(center(data.context, metrics, ui))
-        .child(right(data.alerts, metrics, ui, window, cx))
+        .child(right(metrics, ui, window, cx))
         .into_any_element()
 }
 
@@ -176,19 +172,7 @@ fn center(context: Option<(String, String)>, metrics: UiMetrics, ui: UiTokens) -
         .into_any_element()
 }
 
-fn right(
-    alerts: Option<(AgentState, usize)>,
-    metrics: UiMetrics,
-    ui: UiTokens,
-    window: &Window,
-    cx: &App,
-) -> AnyElement {
-    let settings = IconButton::new("title-settings", icons::SETTINGS)
-        .size_px(metrics.titlebar_button())
-        .icon_size(IconSize::Custom(metrics.titlebar_button_icon()))
-        .tooltip(tooltip("Ajustes", "settings.open", cx))
-        .aria_label("Ajustes")
-        .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx));
+fn right(metrics: UiMetrics, ui: UiTokens, window: &Window, cx: &App) -> AnyElement {
     let controls = window_controls::render(Side::Right, metrics, ui, window, cx);
     div()
         .flex()
@@ -199,47 +183,7 @@ fn right(
         .when(controls.is_none(), |this| {
             this.pr(metrics.titlebar_padding())
         })
-        .children(alerts.map(|(state, count)| alerts_pill(state, count, metrics, ui)))
-        .child(settings)
         .children(controls)
-        .into_any_element()
-}
-
-/// Píldora con el estado de agente más urgente; un clic salta a la siguiente.
-fn alerts_pill(state: AgentState, count: usize, metrics: UiMetrics, ui: UiTokens) -> AnyElement {
-    let status = tab_info::agent_status(state);
-    let tone = status.color(ui);
-    let label = match state {
-        AgentState::NeedsAttention => format!("{count} esperando"),
-        AgentState::Error => format!("{count} con error"),
-        _ => format!("{count} terminado{}", if count == 1 { "" } else { "s" }),
-    };
-    div()
-        .id("title-alerts")
-        .flex()
-        .items_center()
-        .gap(metrics.spacing_xs())
-        .h(metrics.titlebar_button() - metrics.spacing_xs())
-        .px(metrics.spacing_sm())
-        .rounded(metrics.radius_full())
-        .bg(tone.opacity(0.14))
-        .border_1()
-        .border_color(tone.opacity(0.35))
-        .cursor_pointer()
-        .hover(move |this| this.bg(tone.opacity(0.24)))
-        .on_click(|_, window, cx| window.dispatch_action(Box::new(NextAttention), cx))
-        .child(StatusDot::new(status))
-        .child(
-            div()
-                .text_size(metrics.titlebar_font_size())
-                .text_color(ui.text)
-                .child(label),
-        )
-        .with_animation(
-            ("title-alerts-in", count),
-            Animation::new(metrics.motion_base()).with_easing(ease_out_quint()),
-            |this, delta| this.opacity(delta),
-        )
         .into_any_element()
 }
 

@@ -10,17 +10,41 @@ use axf_workspace::{Tab, TabId};
 
 use crate::icon_ids;
 use crate::model::AppModel;
+use crate::sidebar::detail::TabActivity;
 use crate::sidebar::rows::TabEntry;
 
 /// Construye la entrada de una pestaña.
 pub(crate) fn entry(model: &AppModel, tab_id: TabId, tab: &Tab, cx: &App) -> TabEntry {
-    let profile_icon = model
-        .config
-        .profile(&tab.profile_id)
-        .and_then(|profile| profile.icon.clone());
+    let profile = model.config.profile(&tab.profile_id);
+    let profile_icon = profile.and_then(|profile| profile.icon.clone());
+    // El título inicial es el nombre del perfil: no repetirlo.
+    let profile_name = profile
+        .map(|profile| profile.name.clone())
+        .filter(|name| name.trim() != tab.title.trim());
     let view = model.terminal_view(tab.terminal_id);
-    let exited = view.is_some_and(|view| !view.read(cx).is_running())
-        || model.terminal_error(tab.terminal_id).is_some();
+    let activity = if model.terminal_error(tab.terminal_id).is_some() {
+        TabActivity::Failed
+    } else {
+        match view.map(|view| view.read(cx)) {
+            Some(view) => match view.exit_info() {
+                Some(exit) => TabActivity::Exited {
+                    code: exit.code,
+                    success: exit.success,
+                },
+                // Sin sesión: el PTY no llegó a arrancar.
+                None if view.program().is_none() => TabActivity::Failed,
+                // Terminó sin estado de salida conocido.
+                None if !view.is_running() => TabActivity::Exited {
+                    code: None,
+                    success: true,
+                },
+                None => TabActivity::Running {
+                    idle_for: view.last_output_at().map(|at| at.elapsed()),
+                },
+            },
+            None => TabActivity::Running { idle_for: None },
+        }
+    };
     let root = model
         .workspace
         .project(tab.project_id)
@@ -33,7 +57,8 @@ pub(crate) fn entry(model: &AppModel, tab_id: TabId, tab: &Tab, cx: &App) -> Tab
         title: tab.title.clone(),
         icon: profile_icon.unwrap_or_default(),
         agent: model.agents.badge(tab_id),
-        exited,
+        activity,
+        profile: profile_name,
         cwd,
     }
 }
@@ -64,7 +89,7 @@ pub(crate) fn status(entry: &TabEntry) -> Option<TabStatus> {
     if let Some(agent) = &entry.agent {
         return Some(agent_status(agent.state));
     }
-    entry.exited.then_some(TabStatus::Stopped)
+    entry.exited().then_some(TabStatus::Stopped)
 }
 
 /// Estado de agente → indicador.

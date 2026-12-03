@@ -106,7 +106,13 @@ impl AgentHost {
             attention: aggregate.dominant.attention,
             progress: aggregate.dominant.progress,
             started_at: aggregate.dominant.started_at,
+            last_activity: aggregate.dominant.last_activity,
         })
+    }
+
+    /// Registro de agentes vigente (integrados + los de la config).
+    pub(crate) fn registry(&self) -> &AgentRegistry {
+        &self.registry
     }
 
     /// Estado dominante de una pestaña.
@@ -124,6 +130,7 @@ fn registry_from(config: &Config) -> AgentRegistry {
             id: agent.id.clone(),
             label: Some(agent.label.clone()).filter(|label| !label.is_empty()),
             icon: agent.icon.clone(),
+            command: agent.command.clone(),
             binaries: agent.binaries.clone(),
             script_markers: agent.script_markers.clone(),
             resume_args: agent.resume_args.clone(),
