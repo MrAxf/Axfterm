@@ -31,5 +31,9 @@ thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+[build-dependencies]
+# Icono y metadatos de Windows embebidos en el `.exe` (ver build.rs).
+winresource.workspace = true
+
 [lints]
 workspace = true

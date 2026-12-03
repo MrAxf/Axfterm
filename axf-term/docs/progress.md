@@ -2,6 +2,13 @@
 
 Lo más reciente arriba.
 
+- 2026-12-03: empaquetado 0.4.0. `crates/app/build.rs` embebe
+  `assets/axfterm.ico` y los metadatos con `winresource`;
+  `scripts/package.ps1` genera zip portable, MSI per-user (WiX 5,
+  `installer/Axfterm.wxs`) y `SHA256SUMS.txt` en `dist/`, tras verificar el
+  icono con `scripts/verify-exe-icon.ps1`. El MSI comparte `UpgradeCode` con la
+  Axfterm original y la sustituye. Ver `docs/release.md`.
+
 - 2026-12-03: tarjetas de la sidebar más ricas. Las shells pasan a tarjeta de
   dos líneas (`sidebar/shell_card.rs`): perfil · cwd relativo y la actividad
   («ahora», «hace 3 min») o el estado de salida («Terminado», «Salió con

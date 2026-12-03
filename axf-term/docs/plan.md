@@ -59,7 +59,9 @@ Dependencias: `app → todo`; `term_view → {core, ui}`; `workspace → {config
 | `ui/assets/icons/tabler/*`, `simple/*`, `ui/src/assets.rs`, `metrics_parts/` | `ui/` | se añaden iconos de marca para Claude, Gemini, Codex/OpenAI y Antigravity si existen en simple-icons; si no, Tabler |
 | `terminal/tests/fixtures/fake-agent.{sh,ps1}`, `tests/vt.rs`, tests de `layout.rs`, tokenizer, WSL, migraciones | mismos crates | |
 
-Lo que **no** se porta: `Shell`/`shell_parts`, Studio, galería, instancia única, MSI, historial de scrollback, migraciones v1→v2 (esquema nuevo empieza en v1).
+Lo que **no** se porta: `Shell`/`shell_parts`, Studio, galería, instancia única, historial de scrollback, migraciones v1→v2 (esquema nuevo empieza en v1).
+
+El empaquetado (icono embebido, zip portable y MSI con el mismo `UpgradeCode` que la original) sí se porta desde 0.4.0: ver `docs/release.md`.
 
 ## Diseño de funcionalidades nuevas
 

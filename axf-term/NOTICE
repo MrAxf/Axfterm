@@ -14,6 +14,7 @@ Crates de Rust
 - sysinfo (MIT) — árbol de procesos para detectar agentes.
 - async-channel, thiserror, anyhow, serde, serde_json, toml, toml_edit,
   notify, tracing, tracing-subscriber, windows-sys (MIT OR Apache-2.0).
+- winresource (MIT) — solo en compilación: embebe icono y metadatos en el `.exe`.
 
 Las versiones exactas se fijan en `Cargo.lock`.
 
