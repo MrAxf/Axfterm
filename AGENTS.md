@@ -206,10 +206,12 @@ Focus       { pane: PaneId, tab: Option<TabId> }
 
 ### Persistencia
 
-- Config: `%APPDATA%\axfterm\config.toml` y `themes/`. En Unix,
-  `~/.config/axfterm/` (o `$XDG_CONFIG_HOME/axfterm/`); en macOS,
-  `~/Library/Application Support/axfterm/`. `AXFTERM_CONFIG_DIR` solo para tests
-  y diagnóstico.
+- Config: `%APPDATA%\axfterm\config.toml` y `themes/` en la app empaquetada. En
+  Unix, `~/.config/axfterm/` (o `$XDG_CONFIG_HOME/axfterm/`); en macOS,
+  `~/Library/Application Support/axfterm/`. Las builds locales usan el mismo
+  árbol con el sufijo `axfterm-dev` y nunca comparten sesión, historial ni logs
+  con producción. `scripts/package.ps1` compila con la feature `stable`;
+  `AXFTERM_CONFIG_DIR` solo para tests, diagnóstico y Studio.
 - Config y sesión llevan versión de esquema (`schema_version` / `version`) con
   migraciones encadenadas; una versión futura se rechaza con error, no se
   degrada. Escribir siempre es atómico (temporal + rename).
@@ -233,8 +235,12 @@ Focus       { pane: PaneId, tab: Option<TabId> }
 - Límites de terminales, perfiles, scrollback, pegado e iconos: ADR 0005.
   `terminal.scrollback_lines` (0–50 000) se recorta por el tope de 32 MiB por
   terminal según el ancho; el slider afecta a terminales nuevas.
-- Instancia única: la segunda instancia reenvía sus carpetas por un named pipe
-  local (sin red) y sale. El MSI registra «Abrir con Axfterm» en Explorer.
+- Instancia única por directorio de estado efectivo: producción conserva los
+  nombres históricos, dev usa los suyos y `AXFTERM_CONFIG_DIR`/Studio obtienen
+  un ámbito por hash del directorio. La segunda instancia reenvía sus carpetas
+  por un named pipe local (sin red) y sale. Dos procesos no comparten nunca los
+  mismos archivos de sesión, historial o config. El MSI registra «Abrir con
+  Axfterm» en Explorer.
 
 ## Convenciones de código
 

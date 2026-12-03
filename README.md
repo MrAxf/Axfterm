@@ -67,6 +67,10 @@ El archivo es la fuente de verdad y se recarga en caliente. La sesión
 (`session.json`), el scrollback (`scrollback/`) y los logs opcionales
 (`logs/`) viven junto a él.
 
+Las builds locales usan `axfterm-dev` en la misma raíz y una instancia propia,
+así que pueden ejecutarse a la vez que la app instalada sin compartir estado.
+Ver [Configuración](docs/config.md).
+
 ## Documentación
 
 - [Configuración (`config.toml`)](docs/config.md)

@@ -20,7 +20,48 @@ pub enum PathError {
     Io(String),
 }
 
+/// Canal con el que se compiló el binario.
+///
+/// La app empaquetada (`scripts/package.ps1`) activa la feature `stable`. Una
+/// build local, aunque sea en release, se queda en `Dev` y usa su propio
+/// directorio para no compartir sesión, historial ni logs con producción.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Channel {
+    /// Artefacto empaquetado que se instala o se distribuye.
+    Stable,
+    /// Build local de desarrollo, pruebas o diagnóstico.
+    Dev,
+}
+
+/// Canal de compilación actual.
+pub const fn channel() -> Channel {
+    if cfg!(feature = "stable") {
+        Channel::Stable
+    } else {
+        Channel::Dev
+    }
+}
+
+impl Channel {
+    /// Nombre del directorio dentro de la raíz de configuración.
+    const fn directory_name(self) -> &'static str {
+        match self {
+            Channel::Stable => "axfterm",
+            Channel::Dev => "axfterm-dev",
+        }
+    }
+}
+
+/// Directorio de configuración por defecto de un canal, sin aplicar
+/// `AXFTERM_CONFIG_DIR`.
+pub fn default_config_dir(channel: Channel) -> Result<PathBuf, PathError> {
+    Ok(config_root()?.join(channel.directory_name()))
+}
+
 /// Directorio de configuración de Axfterm.
+///
+/// `AXFTERM_CONFIG_DIR` (absoluto) manda sobre el canal; se usa en tests,
+/// diagnóstico y para aislar instancias como Studio.
 pub fn config_dir() -> Result<PathBuf, PathError> {
     if let Some(value) = std::env::var_os("AXFTERM_CONFIG_DIR") {
         let path = PathBuf::from(&value);
@@ -32,10 +73,15 @@ pub fn config_dir() -> Result<PathBuf, PathError> {
         return Ok(path);
     }
 
+    default_config_dir(channel())
+}
+
+/// Raíz de configuración de la plataforma.
+fn config_root() -> Result<PathBuf, PathError> {
     #[cfg(target_os = "windows")]
     {
         let base = std::env::var_os("APPDATA").ok_or(PathError::MissingBase("APPDATA"))?;
-        Ok(PathBuf::from(base).join("axfterm"))
+        Ok(PathBuf::from(base))
     }
 
     #[cfg(target_os = "macos")]
@@ -43,8 +89,7 @@ pub fn config_dir() -> Result<PathBuf, PathError> {
         let home = std::env::var_os("HOME").ok_or(PathError::MissingBase("HOME"))?;
         Ok(PathBuf::from(home)
             .join("Library")
-            .join("Application Support")
-            .join("axfterm"))
+            .join("Application Support"))
     }
 
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
@@ -52,11 +97,11 @@ pub fn config_dir() -> Result<PathBuf, PathError> {
         if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
             let xdg = PathBuf::from(xdg);
             if xdg.is_absolute() {
-                return Ok(xdg.join("axfterm"));
+                return Ok(xdg);
             }
         }
         let home = std::env::var_os("HOME").ok_or(PathError::MissingBase("HOME"))?;
-        Ok(PathBuf::from(home).join(".config").join("axfterm"))
+        Ok(PathBuf::from(home).join(".config"))
     }
 }
 
@@ -125,5 +170,28 @@ mod tests {
         assert!(base.is_dir());
         unsafe { std::env::remove_var("AXFTERM_CONFIG_DIR") };
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn channels_have_separate_default_dirs() {
+        let stable = default_config_dir(Channel::Stable).expect("stable");
+        let dev = default_config_dir(Channel::Dev).expect("dev");
+        assert_eq!(
+            stable.file_name().and_then(|name| name.to_str()),
+            Some("axfterm")
+        );
+        assert_eq!(
+            dev.file_name().and_then(|name| name.to_str()),
+            Some("axfterm-dev")
+        );
+        assert_eq!(stable.parent(), dev.parent());
+    }
+
+    #[test]
+    fn channel_matches_the_compile_feature() {
+        #[cfg(feature = "stable")]
+        assert_eq!(channel(), Channel::Stable);
+        #[cfg(not(feature = "stable"))]
+        assert_eq!(channel(), Channel::Dev);
     }
 }

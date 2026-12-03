@@ -13,7 +13,9 @@ escribe PowerShell, cmd, Git Bash, Nu y WSL en el primer arranque, la sesión v3
 conserva host y perfil por proyecto y los iconos salen del ejecutable con caché acotada y
 fallback Tabler. Tests, clippy, fmt y release en verde; gate manual con pwsh,
 cmd y WSL.
-Spikes S1–S8 hechos y medidos; ADR 0001–0013 aceptados en `adr/`.
+Spikes S1–S8 hechos y medidos; ADR 0001–0014 aceptados en `adr/`.
+La app empaquetada (feature `stable`) y las builds locales conviven: dev usa
+`axfterm-dev` y una instancia propia por directorio de estado.
 Adelanto de M9: cada terminal guarda su historial en `scrollback/` y lo restaura
 al activar su pestaña; el fallo visible abre el mismo perfil desde cero.
 M5 Agentes y sidebar implementado: OSC 7501 + árbol de procesos, varias sesiones

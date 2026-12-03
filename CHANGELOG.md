@@ -4,6 +4,15 @@ Todas las fechas usan el calendario local del proyecto. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado
 semántico.
 
+## [No publicado]
+
+### Añadido
+
+- Canales estable/dev: las builds locales usan `%APPDATA%\axfterm-dev` y su
+  propia instancia, así que pueden ejecutarse a la vez que la app instalada sin
+  compartir sesión, historial ni logs. La app empaquetada conserva
+  `%APPDATA%\axfterm` y sigue siendo una sola instancia.
+
 ## [0.3.0] — 2026-11-26
 
 ### Cambiado

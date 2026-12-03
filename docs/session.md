@@ -5,11 +5,14 @@ Axfterm guarda dos cosas distintas:
 - **`session.json`**: qué proyectos, paneles, pestañas, perfiles y foco había.
 - **`scrollback/`**: el contenido de cada terminal (pantalla + historial).
 
-Ambos viven en el mismo directorio de configuración:
+Ambos viven en el mismo directorio de configuración. La app empaquetada usa
+`%APPDATA%\axfterm\` (y sus equivalentes macOS/Linux); una build local usa
+`axfterm-dev` en la misma raíz, con sesión e historial separados. Ver
+`docs/config.md`.
 
-- Windows: `%APPDATA%\axfterm\`
-- macOS: `~/Library/Application Support/axfterm/`
-- Linux: `~/.config/axfterm/` o `$XDG_CONFIG_HOME/axfterm/`
+- Windows: `%APPDATA%\axfterm\` o `%APPDATA%\axfterm-dev\` para dev
+- macOS: `~/Library/Application Support/axfterm(-dev)/`
+- Linux: `~/.config/axfterm(-dev)/` o `$XDG_CONFIG_HOME/axfterm(-dev)/`
 
 ## Qué se restaura al reabrir
 

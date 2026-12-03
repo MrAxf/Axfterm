@@ -44,7 +44,10 @@ try {
     $icon = Join-Path $repoRoot 'crates/app/assets/axfterm.ico'
 
     if (-not $SkipBuild) {
-        & (Join-Path $PSScriptRoot 'cargo-low.ps1') build --release
+        # `stable` fija las rutas de producción y la instancia única del canal
+        # empaquetado; sin la feature, un `cargo build --release` local usa el
+        # canal dev y su propio directorio.
+        & (Join-Path $PSScriptRoot 'cargo-low.ps1') build --release -p axfterm --features stable
         if ($LASTEXITCODE -ne 0) {
             throw "Fallo la build release (exit $LASTEXITCODE)."
         }

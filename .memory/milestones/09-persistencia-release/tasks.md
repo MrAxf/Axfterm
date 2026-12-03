@@ -30,6 +30,8 @@
 - [x] Límite de terminales abiertas con aviso (32)
 - [x] Crash log y `tracing` opt-in (`AXFTERM_LOG`, rotación 2 MiB)
 - [x] Instancia única y abrir carpeta desde CLI/Explorer (mutex + named pipe)
+- [x] Canales estable/dev: estado separado en `axfterm-dev` e instancia por
+      directorio (ADR 0014)
 
 ## Release
 

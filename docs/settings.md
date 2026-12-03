@@ -142,12 +142,13 @@ y avisos se aplican en caliente al guardar.
 
 ## Rutas
 
-| Plataforma | Directorio |
-| --- | --- |
-| Windows | `%APPDATA%\axfterm\` |
-| macOS | `~/Library/Application Support/axfterm/` |
-| Linux/BSD | `$XDG_CONFIG_HOME/axfterm/` o `~/.config/axfterm/` |
+| Plataforma | Directorio estable | Directorio dev |
+| --- | --- | --- |
+| Windows | `%APPDATA%\axfterm\` | `%APPDATA%\axfterm-dev\` |
+| macOS | `~/Library/Application Support/axfterm/` | `~/Library/Application Support/axfterm-dev/` |
+| Linux/BSD | `$XDG_CONFIG_HOME/axfterm/` o `~/.config/axfterm/` | `.../axfterm-dev/` |
 
+El panel escribe en el directorio del canal con el que se compiló el binario.
 `AXFTERM_CONFIG_DIR` permite usar un directorio temporal en tests y diagnóstico.
 
 ## Pruebas y gate manual

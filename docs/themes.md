@@ -3,13 +3,15 @@
 Axfterm lee `config.toml` y los temas de `themes/*.toml` del directorio de
 configuración (ver `crates/config/src/paths.rs`):
 
-| Plataforma | Directorio |
-| --- | --- |
-| Windows | `%APPDATA%\axfterm\` |
-| macOS | `~/Library/Application Support/axfterm/` |
-| Linux/BSD | `$XDG_CONFIG_HOME/axfterm/` o `~/.config/axfterm/` |
+| Plataforma | Directorio estable | Directorio dev |
+| --- | --- | --- |
+| Windows | `%APPDATA%\axfterm\` | `%APPDATA%\axfterm-dev\` |
+| macOS | `~/Library/Application Support/axfterm/` | `~/Library/Application Support/axfterm-dev/` |
+| Linux/BSD | `$XDG_CONFIG_HOME/axfterm/` o `~/.config/axfterm/` | `.../axfterm-dev/` |
 
-`AXFTERM_CONFIG_DIR` (ruta absoluta) solo se usa en tests y diagnóstico.
+Una build local usa el directorio dev; la app empaquetada usa el estable. Los
+temas no se comparten entre canales salvo que se copien o se use
+`AXFTERM_CONFIG_DIR` (ruta absoluta, para tests y diagnóstico).
 
 ## `config.toml`
 

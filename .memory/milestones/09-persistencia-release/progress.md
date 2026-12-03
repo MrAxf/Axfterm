@@ -1,5 +1,17 @@
 # Progreso — M9 Persistencia y release
 
+## 2026-11-26 — Canales estable/dev e instancia por directorio
+
+- La feature `stable` (solo en `scripts/package.ps1`) mantiene la app
+  empaquetada en `%APPDATA%\axfterm`; cualquier build local usa
+  `%APPDATA%\axfterm-dev` con sesión, scrollback, temas y logs propios.
+- El mutex y el pipe se separan por directorio de estado efectivo: producción
+  conserva los nombres históricos y dev, `AXFTERM_CONFIG_DIR` o Studio usan
+  `dir-<fnv1a64>`. Dev y producción pueden estar abiertos a la vez y Studio ya
+  no choca con una app en ejecución.
+- Tests de rutas y de ámbito; ADR 0014 y docs de config, sesión, diagnóstico,
+  release, Studio y troubleshooting actualizados.
+
 ## 2026-11-25 — Icono garantizado en release
 
 - El icono de la app sale de una sola fuente, `crates/app/assets/axfterm.ico`:

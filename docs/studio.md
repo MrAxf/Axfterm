@@ -17,7 +17,9 @@ parte de escala 1,0; el manifiesto guarda el DPI (`scale`) y la escala de UI
 ## Aislamiento
 
 - `AXFTERM_CONFIG_DIR` apunta a `target/studio/home`: no se lee ni se escribe
-  `%APPDATA%\axfterm`.
+  `%APPDATA%\axfterm` ni `%APPDATA%\axfterm-dev`.
+- La instancia única se separa por ese directorio, así que Studio puede
+  arrancar mientras la app de producción o una build dev siguen abiertas.
 - Antes de cada tanda se borran `session.json` y `scrollback/` del perfil de
   Studio.
 - El fixture `demo` crea tres proyectos en `target/studio/projects` (atlas,

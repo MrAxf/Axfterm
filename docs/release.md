@@ -7,6 +7,9 @@
 - El número de versión vive en `Cargo.toml` (`[workspace.package].version`) y se
   propaga al MSI, al zip, a `FileVersion`/`ProductVersion` del `.exe` y a los
   crash reports.
+- Los artefactos se compilan con la feature `stable` (`scripts/package.ps1` lo
+  hace). Sin esa feature, un `cargo build --release` local es una build dev:
+  usa `%APPDATA%\axfterm-dev` y puede convivir con la app instalada.
 
 ## Artefactos
 
@@ -40,7 +43,9 @@ dotnet tool restore
 pwsh -File scripts/package.ps1
 ```
 
-Opciones: `-SkipBuild`, `-SkipZip`, `-SkipMsi`.
+Opciones: `-SkipBuild`, `-SkipZip`, `-SkipMsi`. Con `-SkipBuild` el
+`target/release/axfterm.exe` existente debe haberse compilado con la feature
+`stable`; si no, el artefacto usaría el canal dev.
 
 ## Instalación per-user
 
@@ -69,8 +74,9 @@ excede el objetivo de estabilidad de v0.1. La actualización manual conserva
 ## Checklist antes de publicar
 
 1. `pwsh -File scripts/check.ps1` en verde.
-2. `pwsh -File scripts/cargo-low.ps1 build --release` en verde; el icono y los
-   metadatos se embeben en el `.exe` (requiere el Windows SDK).
+2. `pwsh -File scripts/cargo-low.ps1 build --release -p axfterm --features stable`
+   en verde; el icono y los metadatos se embeben en el `.exe` (requiere el
+   Windows SDK).
 3. `pwsh -File scripts/verify-exe-icon.ps1` en verde (lo ejecuta también
    `package.ps1`).
 4. `pwsh -File scripts/package.ps1` genera zip y MSI con `axfterm.ico`.
@@ -78,8 +84,12 @@ excede el objetivo de estabilidad de v0.1. La actualización manual conserva
    - abrir desde el menú Inicio;
    - ejecutar `axfterm C:\ruta` desde Win+R/PowerShell;
    - «Abrir con Axfterm» sobre una carpeta;
-   - comprobar que una segunda instancia reenvía la carpeta.
-6. Desinstalar y verificar que `%APPDATA%\axfterm` se conserva.
+   - comprobar que una segunda instancia reenvía la carpeta;
+   - con la app instalada abierta, ejecutar `cargo run`: debe abrir una segunda
+     ventana dev sin cerrar la de producción, y un segundo `cargo run` debe
+     reenviar y salir.
+6. Desinstalar y verificar que `%APPDATA%\axfterm` se conserva y que
+   `%APPDATA%\axfterm-dev` no se toca.
 7. Probar el zip portable en una carpeta con espacios y sin permisos de admin.
 8. Matriz manual: Windows 10/11, DPI 100/150/200, teclado ES y CJK.
 9. Actualizar `CHANGELOG.md` y esta página si cambia el canal.

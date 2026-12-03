@@ -6,12 +6,21 @@ validan con las mismas reglas.
 
 ## Ubicación
 
+La app empaquetada usa el canal estable:
+
 - Windows: `%APPDATA%\axfterm\config.toml`
 - macOS: `~/Library/Application Support/axfterm/config.toml`
 - Linux: `~/.config/axfterm/config.toml` o `$XDG_CONFIG_HOME/axfterm/config.toml`
 
-`AXFTERM_CONFIG_DIR` (ruta absoluta) cambia el directorio para tests y
-diagnóstico. No es un modo portable de producto.
+Una build local (`cargo run` o `cargo build --release` sin la feature `stable`)
+usa el canal de desarrollo y su propio directorio (`axfterm-dev` en la misma
+raíz). Así puede ejecutarse a la vez que la app de producción sin compartir
+configuración, sesión, historial ni logs. `scripts/package.ps1` compila con la
+feature `stable`.
+
+`AXFTERM_CONFIG_DIR` (ruta absoluta) cambia el directorio para tests,
+diagnóstico y herramientas como Studio. Tiene prioridad sobre el canal y no es
+un modo portable de producto.
 
 ## Esquema
 

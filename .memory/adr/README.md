@@ -33,6 +33,8 @@ Cada ADR usa MADR-lite en español:
 | [0010](0010-panel-ajustes-reorganizacion.md) | Reorganización del panel de ajustes: cuatro secciones, tipografía en Apariencia y acciones en el pie | Aceptado | 2026-11-24 |
 | [0011](0011-proyectos-wsl.md) | Proyectos WSL y hosts de proyecto | Aceptado | 2026-11-24 |
 | [0012](0012-lanzamiento-agentes.md) | Lanzamiento de agentes desde la app: pestaña nueva, perfil por host y comando inyectado | Aceptado | 2026-11-25 |
+| [0013](0013-escala-controles-estados.md) | Escala de controles y proyección de estados | Aceptado | 2026-11-25 |
+| [0014](0014-canales-build-instancia.md) | Canales estable/dev y una instancia por directorio de estado | Aceptado | 2026-11-26 |
 
 ## Cuándo escribir uno
 

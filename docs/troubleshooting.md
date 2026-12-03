@@ -3,7 +3,8 @@
 ## La app no arranca
 
 1. Ejecuta desde una consola con `AXFTERM_LOG=debug` para ver el motivo.
-2. Revisa `%APPDATA%\axfterm\logs\crash-*.log` si hubo un panic.
+2. Revisa `%APPDATA%\axfterm\logs\crash-*.log` si hubo un panic. En una build
+   local mira `%APPDATA%\axfterm-dev\logs\`.
 3. Prueba con un directorio aislado:
    ```powershell
    $env:AXFTERM_CONFIG_DIR = "$env:TEMP\axfterm-diagnostico"
@@ -76,8 +77,22 @@ fondo de carpeta. Si no aparece:
 2. Reinicia Explorer o cierra y abre sesión.
 3. Puedes usar `axfterm "C:\ruta\a\la\carpeta"` o arrastrar la carpeta.
 
-Si ya hay una ventana abierta, la carpeta se envía a esa instancia y la segunda
-sale. Si la ventana se está cerrando, vuelve a intentarlo.
+Si ya hay una ventana abierta en el mismo directorio de estado, la carpeta se
+envía a esa instancia y la segunda sale. Si la ventana se está cerrando, vuelve
+a intentarlo.
+
+## Producción y build de desarrollo a la vez
+
+La app empaquetada y una build local pueden estar abiertas al mismo tiempo:
+
+- la instalada usa `%APPDATA%\axfterm` y su propia instancia;
+- `cargo run` o un `cargo build --release` local usan `%APPDATA%\axfterm-dev`,
+  su propia sesión, historial y logs, y otra instancia.
+
+El estado no se comparte: los proyectos y ajustes de producción no aparecen en
+la build dev hasta que se copien. Si se fuerza `AXFTERM_CONFIG_DIR` al
+directorio de producción, la build dev se considera la misma instancia y
+reenvía en vez de abrir otra ventana, para no corromper la sesión.
 
 ## Teclado, AltGr e IME
 

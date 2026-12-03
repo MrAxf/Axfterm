@@ -4,19 +4,19 @@
 //! local. Las siguientes reenvían sus argumentos por el pipe y salen. El pipe
 //! es local a la máquina y no usa red. En otras plataformas el módulo deja
 //! pasar todas las instancias (el empaquetado de v0.1 es Windows).
+//!
+//! El ámbito se deriva del directorio de estado efectivo: producción conserva
+//! los nombres históricos, dev usa los suyos y Studio o `AXFTERM_CONFIG_DIR`
+//! obtienen un hash del directorio. Dos procesos nunca comparten los archivos
+//! de sesión, historial o config.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use async_channel::{Receiver, Sender};
 
-/// Nombre del mutex de instancia.
 #[cfg(windows)]
-const MUTEX_NAME: &str = "Local\\Axfterm.SingleInstance";
-
-/// Nombre del pipe local; `PIPE_REJECT_REMOTE_CLIENTS` impide conexiones remotas.
-#[cfg(windows)]
-const PIPE_NAME: &str = r"\\.\pipe\axfterm-single-instance";
+mod scope;
 
 /// Tope de un mensaje reenviado.
 pub(crate) const MAX_MESSAGE_BYTES: usize = 64 * 1024;
@@ -146,7 +146,7 @@ fn acquire_windows() -> Option<windows_sys::Win32::Foundation::HANDLE> {
     use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
     use windows_sys::Win32::System::Threading::CreateMutexW;
 
-    let name = wide(MUTEX_NAME);
+    let name = wide(&scope::names().mutex);
     // SAFETY: nombre UTF-16 terminado en NUL; sin atributos de seguridad.
     let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
     if mutex.is_null() {
@@ -181,7 +181,7 @@ fn pipe_loop(sender: Sender<Vec<PathBuf>>) {
         PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
     };
 
-    let name = wide(PIPE_NAME);
+    let name = wide(&scope::names().pipe);
     loop {
         // SAFETY: nombre válido y buffers acotados. Sin SECURITY_ATTRIBUTES.
         let pipe = unsafe {
@@ -255,7 +255,7 @@ fn forward_windows(paths: &[PathBuf]) -> bool {
     if message.len() > MAX_MESSAGE_BYTES {
         return false;
     }
-    let name = wide(PIPE_NAME);
+    let name = wide(&scope::names().pipe);
 
     for attempt in 0..20 {
         // SAFETY: nombre válido y sin atributos de seguridad.

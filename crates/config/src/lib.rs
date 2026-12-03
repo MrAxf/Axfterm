@@ -12,8 +12,8 @@ mod write;
 mod timestamp;
 
 pub use paths::{
-    PathError, config_dir, config_path, ensure_config_dir, logs_dir, scrollback_dir, session_path,
-    themes_dir,
+    Channel, PathError, channel, config_dir, config_path, default_config_dir, ensure_config_dir,
+    logs_dir, scrollback_dir, session_path, themes_dir,
 };
 pub use profiles::{
     CommandError, CommandLine, DetectedProfile, Discovery, MAX_ICON_BYTES,

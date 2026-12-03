@@ -1,7 +1,9 @@
 # Diagnóstico, logs y benchmarks
 
 Axfterm no envía datos a ninguna red. Todo el diagnóstico se escribe en
-`<config>/logs` y es opcional salvo los crash reports.
+`<config>/logs` y es opcional salvo los crash reports. `<config>` es
+`%APPDATA%\axfterm` en la app empaquetada y `%APPDATA%\axfterm-dev` en una build
+local; los logs nunca se mezclan entre canales.
 
 ## Logs normales (opt-in)
 
