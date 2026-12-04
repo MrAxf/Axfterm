@@ -1,7 +1,10 @@
 //! Métricas de celda: fuente resuelta, ancho de celda y altura de línea.
 
 use crate::options::TerminalStyle;
-use axf_ui::gpui::{Font, FontFallbacks, FontId, Pixels, Point, TextSystem, Window, font, px};
+use axf_ui::gpui::{
+    Font, FontFallbacks, FontId, Pixels, Point, TextRun, TextSystem, Window, font, px,
+    underline_y_offset,
+};
 use axf_ui::theme::TerminalPalette;
 
 /// Fuente y tamaño de celda derivados del estilo.
@@ -11,6 +14,12 @@ pub(crate) struct Metrics {
     pub(crate) font_size: Pixels,
     pub(crate) cell_width: Pixels,
     pub(crate) line_height: Pixels,
+    /// Baseline desde el borde superior de la fila, de la fuente primaria:
+    /// fija para que un glifo de fallback no mueva la fila.
+    pub(crate) baseline: Pixels,
+    /// Subrayado y tachado desde el borde superior de la fila.
+    pub(crate) underline_y: Pixels,
+    pub(crate) strikethrough_y: Pixels,
     pub(crate) palette: TerminalPalette,
 }
 
@@ -101,11 +110,37 @@ impl Metrics {
             );
         }
 
+        // Las métricas de línea de DirectWrite pueden diferir de las de la
+        // fuente; se miden con una línea de muestra para que el texto normal
+        // quede exactamente donde lo dejaba `ShapedLine::paint`.
+        let sample = text_system.layout_line(
+            "M",
+            style.font_size,
+            &[TextRun {
+                len: 1,
+                font: font.clone(),
+                color: style.palette.foreground,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            }],
+            None,
+        );
+        let (line_ascent, line_descent) = if sample.ascent > px(0.0) {
+            (sample.ascent, sample.descent)
+        } else {
+            (ascent, descent.abs())
+        };
+        let vertical = VerticalMetrics::new(line_height, line_ascent, line_descent);
+
         Self {
             font,
             font_size: style.font_size,
             cell_width,
             line_height,
+            baseline: vertical.baseline,
+            underline_y: vertical.underline_y,
+            strikethrough_y: vertical.strikethrough_y,
             palette: style.palette,
         }
     }
@@ -119,6 +154,26 @@ impl Metrics {
             .floor()
             .max(1.0) as usize;
         (cols, rows)
+    }
+}
+
+/// Posiciones verticales dentro de una fila; mismas fórmulas que
+/// `ShapedLine::paint` de GPUI.
+struct VerticalMetrics {
+    baseline: Pixels,
+    underline_y: Pixels,
+    strikethrough_y: Pixels,
+}
+
+impl VerticalMetrics {
+    fn new(line_height: Pixels, ascent: Pixels, descent: Pixels) -> Self {
+        let padding_top = (line_height - ascent - descent) / 2.0;
+        let baseline = padding_top + ascent;
+        Self {
+            baseline,
+            underline_y: underline_y_offset(line_height, ascent, descent),
+            strikethrough_y: (ascent * 0.5 + baseline) * 0.5,
+        }
     }
 }
 
@@ -156,5 +211,13 @@ mod tests {
         assert_eq!(pixels_to_u16(px(0.2)), 1);
         assert_eq!(pixels_to_u16(px(16.4)), 16);
         assert_eq!(pixels_to_u16(px(1.0e6)), u16::MAX);
+    }
+
+    #[test]
+    fn baseline_centers_the_primary_font_in_the_row() {
+        let vertical = VerticalMetrics::new(px(20.0), px(12.0), px(4.0));
+        assert_eq!(vertical.baseline, px(14.0));
+        assert!(vertical.underline_y > vertical.baseline);
+        assert!(vertical.strikethrough_y < vertical.baseline);
     }
 }

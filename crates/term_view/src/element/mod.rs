@@ -4,6 +4,7 @@
 //! - `text`: colores de celda y runs de texto por fila.
 //! - `paint`: fondos, selección, enlaces, cursor y scrollbar.
 //! - `block_glyph`: elementos de bloque (U+2580–U+259F) como quads.
+//! - `row_glyphs`: glifos encajados en su celda con baseline fija.
 //!
 //! `prepaint` informa del tamaño a la vista (resize del parser y del PTY) y
 //! shapea solo las filas sin caché; `paint` no shapea nada.
@@ -11,9 +12,11 @@
 mod block_glyph;
 mod layout;
 mod paint;
+mod row_glyphs;
 mod text;
 
 pub(crate) use layout::{GridGeometry, Metrics, pixels_to_u16};
+pub(crate) use row_glyphs::GridRow;
 
 use crate::debug::DebugRender;
 use crate::render_state::RenderState;
@@ -66,10 +69,10 @@ pub(crate) struct ScrollbarPaint {
 
 /// Resultado de `prepaint`: filas shapeadas y geometría del frame.
 pub(crate) struct PrepaintState {
-    lines: Vec<(usize, ShapedLine)>,
+    lines: Vec<(usize, Rc<GridRow>)>,
     preedit: Option<(ShapedLine, Point<Pixels>)>,
     /// Glifo bajo un cursor de bloque sólido, en el color del fondo.
-    cursor_glyph: Option<ShapedLine>,
+    cursor_glyph: Option<GridRow>,
     rows: usize,
     cols: usize,
     origin: Point<Pixels>,
@@ -79,7 +82,7 @@ pub(crate) struct PrepaintState {
 
 impl TerminalElement {
     /// Shapea las filas visibles reutilizando la caché de las no dañadas.
-    fn shape_rows(&self, visible: usize, window: &mut Window) -> Vec<(usize, ShapedLine)> {
+    fn shape_rows(&self, visible: usize, window: &mut Window) -> Vec<(usize, Rc<GridRow>)> {
         let mut state = self.state.borrow_mut();
         let mut lines = Vec::with_capacity(visible);
         for row in 0..visible {
@@ -93,6 +96,7 @@ impl TerminalElement {
                 cache,
                 scratch_text,
                 scratch_runs,
+                scratch_columns,
                 ..
             } = &mut *state;
             text::row_text_runs(
@@ -100,15 +104,25 @@ impl TerminalElement {
                 &combining[row],
                 &self.metrics,
                 self.debug,
-                scratch_text,
-                scratch_runs,
+                text::RowText {
+                    text: scratch_text,
+                    runs: scratch_runs,
+                    columns: scratch_columns,
+                },
             );
-            let line = window.text_system().shape_line(
-                scratch_text.clone().into(),
+            let layout = window.text_system().layout_line(
+                scratch_text,
                 self.metrics.font_size,
                 scratch_runs,
                 None,
             );
+            let line = Rc::new(GridRow::build(
+                scratch_text,
+                &layout,
+                scratch_columns,
+                scratch_runs,
+                cells[row].len(),
+            ));
             cache[row] = Some(line.clone());
             lines.push((row, line));
         }
@@ -159,7 +173,7 @@ impl TerminalElement {
 impl TerminalElement {
     /// Shapea el carácter bajo un cursor de bloque sólido para pintarlo
     /// invertido encima del bloque.
-    fn shape_cursor_glyph(&self, window: &mut Window) -> Option<ShapedLine> {
+    fn shape_cursor_glyph(&self, window: &mut Window) -> Option<GridRow> {
         if !self.cursor.focused || !self.cursor.visible || !self.preedit.is_empty() {
             return None;
         }
@@ -197,11 +211,12 @@ impl TerminalElement {
             underline: None,
             strikethrough: None,
         };
-        Some(
-            window
-                .text_system()
-                .shape_line(text.into(), self.metrics.font_size, &[run], None),
-        )
+        let runs = [run];
+        let layout = window
+            .text_system()
+            .layout_line(&text, self.metrics.font_size, &runs, None);
+        let width = if cell.attrs.wide { 2 } else { 1 };
+        Some(GridRow::build(&text, &layout, &[(0, 0)], &runs, width))
     }
 }
 
@@ -318,7 +333,7 @@ impl Element for TerminalElement {
                     continue;
                 }
                 let line_origin = point(painter.origin.x, painter.origin.y + line_height * *row);
-                let _ = line.paint(line_origin, line_height, TextAlign::Left, None, window, cx);
+                line.paint(line_origin, metrics, window);
             }
 
             for row in 0..rows {
@@ -357,7 +372,7 @@ impl Element for TerminalElement {
                         painter.origin.x + metrics.cell_width * cursor.column,
                         painter.origin.y + line_height * cursor.line,
                     );
-                    let _ = glyph.paint(origin, line_height, TextAlign::Left, None, window, cx);
+                    glyph.paint(origin, metrics, window);
                 }
             }
 

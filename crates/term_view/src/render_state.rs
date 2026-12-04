@@ -3,10 +3,12 @@
 //! Vive en un `Rc<RefCell<_>>`: el bucle de frames aplica el damage del
 //! parser y el elemento shapea solo las filas invalidadas (`cache[row]`).
 
+use crate::element::GridRow;
 use axf_core::{
     CursorSnapshot, ExitInfo, HyperlinkSpan, ModeFlags, ScreenFrame, SelectionSpan, SnapshotCell,
 };
-use axf_ui::gpui::{CursorStyle, ShapedLine, TextRun};
+use axf_ui::gpui::{CursorStyle, TextRun};
+use std::rc::Rc;
 use std::time::Instant;
 
 /// Grid visible, modos y caché de shaping por fila.
@@ -16,8 +18,9 @@ pub(crate) struct RenderState {
     pub(crate) cells: Vec<Vec<SnapshotCell>>,
     pub(crate) combining: Vec<Vec<(usize, char)>>,
     pub(crate) links: Vec<Vec<HyperlinkSpan>>,
-    /// Línea shapeada por fila; `None` = dañada, hay que volver a shapear.
-    pub(crate) cache: Vec<Option<ShapedLine>>,
+    /// Fila shapeada y encajada en la rejilla; `None` = dañada, hay que
+    /// volver a shapear.
+    pub(crate) cache: Vec<Option<Rc<GridRow>>>,
     pub(crate) cursor: Option<CursorSnapshot>,
     pub(crate) mode: ModeFlags,
     pub(crate) display_offset: usize,
@@ -32,6 +35,7 @@ pub(crate) struct RenderState {
     /// Búferes reutilizados al construir los runs de una fila.
     pub(crate) scratch_text: String,
     pub(crate) scratch_runs: Vec<TextRun>,
+    pub(crate) scratch_columns: Vec<(usize, usize)>,
 }
 
 impl RenderState {
@@ -57,6 +61,7 @@ impl RenderState {
             mouse_cursor: None,
             scratch_text: String::new(),
             scratch_runs: Vec::new(),
+            scratch_columns: Vec::new(),
         }
     }
 
@@ -65,6 +70,7 @@ impl RenderState {
         self.cache = vec![None; self.rows];
         self.scratch_text.clear();
         self.scratch_runs.clear();
+        self.scratch_columns.clear();
     }
 
     /// Aplica un frame del parser: reemplaza las filas dañadas e invalida solo
@@ -81,6 +87,7 @@ impl RenderState {
             self.cache = vec![None; self.rows];
             self.scratch_text.clear();
             self.scratch_runs.clear();
+            self.scratch_columns.clear();
         }
 
         for update in frame.updates {

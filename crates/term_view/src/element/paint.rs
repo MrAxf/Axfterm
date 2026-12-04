@@ -1,5 +1,5 @@
 //! Pintado fuera del texto: fondos por runs, selección, enlaces, cursor y
-//! scrollbar. Todo en quads; el texto lo pinta `ShapedLine`.
+//! scrollbar. Todo en quads; el texto lo pinta `GridRow`.
 
 use super::layout::Metrics;
 use super::text::resolve_cell_colors;

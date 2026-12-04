@@ -2,6 +2,16 @@
 
 Lo más reciente arriba.
 
+- 2026-12-04: glifos encajados en la rejilla. Con Claude Code la fila del
+  spinner saltaba en horizontal y las filas con `⎿` se desplazaban: la fila se
+  pintaba con `ShapedLine::paint`, que coloca cada glifo según el advance del
+  shaper (los de fallback, como `✻`, no miden `cell_width`) y toma la baseline
+  del máximo de todas las fuentes de la línea. Ahora `element/row_glyphs.rs`
+  (`GridRow`) usa `layout_line` y pinta cada glifo con `paint_glyph` en el
+  borde de su celda (mapa byte→columna de `row_text_runs`) sobre la baseline
+  fija de la fuente primaria (`Metrics::baseline`); subrayado y tachado por
+  tramos de columnas. El preedit del IME sigue con `ShapedLine`.
+
 - 2026-12-03: restaurar terminales al reabrir. Al salir (`model/quit.rs`) la
   ventana no se cierra en el acto: se pide la instantánea de cada terminal,
   se limpia (`history/cleanup.rs`) y se guarda en `history/` antes de
@@ -19,7 +29,6 @@ Lo más reciente arriba.
   Enter). Opciones nuevas: `terminal.restore_history`,
   `agents.resume_on_restore` y `resume_session_args` en agentes propios.
 
-- 2026-12-03: release 0.5.0. Ya se había empaquetado e instalado un 0.4.0
 - 2026-12-03: release 0.5.0. Ya se había empaquetado e instalado un 0.4.0
   (sin explorador ni confirmación al cerrar) y la release con esas dos
   funciones salió por error con la misma versión; el MSI no actualiza sobre

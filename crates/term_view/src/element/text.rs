@@ -7,17 +7,30 @@ use axf_core::{CellColor, SnapshotCell};
 use axf_ui::gpui::{Hsla, StrikethroughStyle, TextRun, UnderlineStyle, px};
 use axf_ui::theme::TerminalPalette;
 
-/// Construye el texto y los runs de una fila en búferes reutilizados.
+/// Búferes reutilizados con el texto de una fila listo para shapear.
+pub(crate) struct RowText<'a> {
+    pub(crate) text: &'a mut String,
+    pub(crate) runs: &'a mut Vec<TextRun>,
+    /// `(byte de inicio, columna)` de cada celda en `text`.
+    pub(crate) columns: &'a mut Vec<(usize, usize)>,
+}
+
+/// Construye el texto, los runs y el mapa byte→columna de una fila.
 pub(super) fn row_text_runs(
     cells: &[SnapshotCell],
     combining: &[(usize, char)],
     metrics: &Metrics,
     debug: DebugRender,
-    text: &mut String,
-    runs: &mut Vec<TextRun>,
+    out: RowText<'_>,
 ) {
+    let RowText {
+        text,
+        runs,
+        columns,
+    } = out;
     text.clear();
     runs.clear();
+    columns.clear();
     let mut current: Option<(RunKey, usize)> = None;
     let mut combining_index = 0;
 
@@ -42,6 +55,7 @@ pub(super) fn row_text_runs(
             strikethrough: cell.attrs.strikethrough && !debug.no_underline,
         };
         let mut len = ch.len_utf8();
+        columns.push((text.len(), column));
         text.push(ch);
 
         while combining_index < combining.len() && combining[combining_index].0 < column {
