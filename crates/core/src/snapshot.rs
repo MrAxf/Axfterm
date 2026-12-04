@@ -56,13 +56,26 @@ pub enum SnapshotError {
 }
 
 /// Buffer exportado por una terminal.
+///
+/// `cursor_line` solo existe en memoria (no se serializa): es la fila de la
+/// transcripción donde estaba el cursor al capturar, para que la app pueda
+/// recuperar el texto que el usuario dejó sin enviar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalSnapshot {
     cols: u16,
     rows: u16,
     truncated: bool,
     body: Vec<u8>,
+    cursor_line: Option<usize>,
+    screen_lines: Vec<String>,
 }
+
+/// Fin de fila en el cuerpo: el cuerpo solo contiene SGR y texto imprimible
+/// (los controles se sustituyen por espacios), así que `\r\n` siempre separa
+/// filas.
+const ROW_END: &[u8] = b"\r\n";
+/// Reset final que precede al prompt del shell nuevo.
+const RESET: &[u8] = b"\x1b[0m";
 
 impl TerminalSnapshot {
     /// Columnas del grid original.
@@ -88,6 +101,85 @@ impl TerminalSnapshot {
     /// Cuerpo ANSI que se entrega al parser al restaurar.
     pub(crate) fn body(&self) -> &[u8] {
         &self.body
+    }
+
+    /// Fila (índice en [`Self::lines_text`]) donde estaba el cursor, si cayó
+    /// en una fila con contenido. No sobrevive a `encode`/`decode`.
+    pub fn cursor_line(&self) -> Option<usize> {
+        self.cursor_line
+    }
+
+    /// Texto plano de cada fila, sin secuencias SGR ni espacios finales.
+    pub fn lines_text(&self) -> Vec<String> {
+        self.row_ranges()
+            .into_iter()
+            .map(|(start, end)| strip_sgr(&self.body[start..end], false))
+            .collect()
+    }
+
+    /// Texto de una fila sin las celdas atenuadas (SGR 2): los placeholders y
+    /// las predicciones de shells y TUIs se pintan así y no son del usuario.
+    pub fn typed_text(&self, index: usize) -> Option<String> {
+        let (start, end) = *self.row_ranges().get(index)?;
+        Some(strip_sgr(&self.body[start..end], true))
+    }
+
+    /// Filas visibles de la pantalla activa al capturar (también la
+    /// alternativa, si una TUI la usaba), sin celdas atenuadas. Solo en
+    /// memoria: sirve para recuperar lo que el usuario escribía en un agente.
+    pub fn screen_lines(&self) -> &[String] {
+        &self.screen_lines
+    }
+
+    /// Adjunta las filas visibles de la pantalla activa.
+    pub(crate) fn with_screen_lines(mut self, lines: Vec<String>) -> Self {
+        self.screen_lines = lines;
+        self
+    }
+
+    /// Descarta la fila `index` y todas las de debajo. Si no queda contenido,
+    /// la instantánea queda vacía.
+    pub fn truncate_at_line(&mut self, index: usize) {
+        let ranges = self.row_ranges();
+        let Some(&(start, _)) = ranges.get(index) else {
+            return;
+        };
+        self.body.truncate(start);
+        if self.cursor_line.is_some_and(|line| line >= index) {
+            self.cursor_line = None;
+        }
+        // Las filas en blanco que quedan al final no aportan.
+        while self.body.ends_with(ROW_END) {
+            let without = self.body.len() - ROW_END.len();
+            let previous_end = self.body[..without]
+                .windows(ROW_END.len())
+                .rposition(|window| window == ROW_END)
+                .map_or(0, |position| position + ROW_END.len());
+            if !strip_sgr(&self.body[previous_end..without], false).is_empty() {
+                break;
+            }
+            self.body.truncate(previous_end);
+        }
+        if !self.body.is_empty() {
+            self.body.extend_from_slice(RESET);
+        }
+    }
+
+    /// Rangos `[inicio, fin)` del contenido de cada fila (sin el `\r\n`).
+    fn row_ranges(&self) -> Vec<(usize, usize)> {
+        let mut ranges = Vec::new();
+        let mut start = 0;
+        let mut index = 0;
+        while index + ROW_END.len() <= self.body.len() {
+            if &self.body[index..index + ROW_END.len()] == ROW_END {
+                ranges.push((start, index));
+                index += ROW_END.len();
+                start = index;
+            } else {
+                index += 1;
+            }
+        }
+        ranges
     }
 
     /// Serializa cabecera + cuerpo.
@@ -169,6 +261,8 @@ impl TerminalSnapshot {
             rows,
             truncated: truncated != 0,
             body: body.to_vec(),
+            cursor_line: None,
+            screen_lines: Vec::new(),
         })
     }
 }
@@ -192,6 +286,9 @@ pub(crate) fn capture(grid: &Grid<Cell>, limit: usize) -> TerminalSnapshot {
     let mut seen_content = false;
     let top = grid.topmost_line().0;
     let bottom = grid.bottommost_line().0;
+    let cursor = grid.cursor.point.line.0;
+    // Posición del cursor contada desde la fila más reciente capturada.
+    let mut cursor_from_end = None;
 
     // De abajo arriba: primero interesan las líneas más recientes.
     for line in (top..=bottom).rev() {
@@ -212,6 +309,9 @@ pub(crate) fn capture(grid: &Grid<Cell>, limit: usize) -> TerminalSnapshot {
             break;
         }
         bytes += buffer.len();
+        if line == cursor && has_content {
+            cursor_from_end = Some(encoded.len());
+        }
         encoded.push(buffer);
     }
 
@@ -219,6 +319,9 @@ pub(crate) fn capture(grid: &Grid<Cell>, limit: usize) -> TerminalSnapshot {
     while encoded.last().is_some_and(|row| row == b"\r\n") {
         encoded.pop();
     }
+    let cursor_line = cursor_from_end
+        .filter(|from_end| *from_end < encoded.len())
+        .map(|from_end| encoded.len() - 1 - from_end);
     encoded.reverse();
 
     let mut body = Vec::with_capacity(bytes + 4);
@@ -227,7 +330,7 @@ pub(crate) fn capture(grid: &Grid<Cell>, limit: usize) -> TerminalSnapshot {
     }
     if !body.is_empty() {
         // El prompt del shell nuevo debe empezar con los atributos por defecto.
-        body.extend_from_slice(b"\x1b[0m");
+        body.extend_from_slice(RESET);
     }
 
     TerminalSnapshot {
@@ -235,6 +338,8 @@ pub(crate) fn capture(grid: &Grid<Cell>, limit: usize) -> TerminalSnapshot {
         rows,
         truncated,
         body,
+        cursor_line,
+        screen_lines: Vec::new(),
     }
 }
 
@@ -244,7 +349,107 @@ fn empty() -> TerminalSnapshot {
         rows: 0,
         truncated: false,
         body: Vec::new(),
+        cursor_line: None,
+        screen_lines: Vec::new(),
     }
+}
+
+/// Quita las secuencias CSI (solo hay SGR) y los espacios finales. Con
+/// `skip_dim`, los caracteres atenuados (SGR 2) se sustituyen por espacios.
+fn strip_sgr(bytes: &[u8], skip_dim: bool) -> String {
+    let mut text = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    let mut dim = false;
+    while index < bytes.len() {
+        if bytes[index] == 0x1b && bytes.get(index + 1) == Some(&b'[') {
+            index += 2;
+            let params_start = index;
+            while index < bytes.len() && !(0x40..=0x7e).contains(&bytes[index]) {
+                index += 1;
+            }
+            if bytes.get(index) == Some(&b'm') {
+                dim = sgr_sets_dim(&bytes[params_start..index], dim);
+            }
+            index += 1;
+            continue;
+        }
+        // Inicio de un carácter UTF-8 completo.
+        let width = utf8_width(bytes[index]);
+        let end = (index + width).min(bytes.len());
+        if skip_dim && dim {
+            text.push(b' ');
+        } else {
+            text.extend_from_slice(&bytes[index..end]);
+        }
+        index = end;
+    }
+    String::from_utf8_lossy(&text).trim_end().to_owned()
+}
+
+/// Estado de atenuación tras aplicar los parámetros de un SGR. Los colores
+/// extendidos (`38;5;n`, `38;2;r;g;b`) se saltan para no confundir su `2`.
+fn sgr_sets_dim(params: &[u8], mut dim: bool) -> bool {
+    let text = String::from_utf8_lossy(params);
+    let mut parts = text.split(';');
+    if text.is_empty() {
+        return false;
+    }
+    while let Some(part) = parts.next() {
+        match part {
+            "" | "0" => dim = false,
+            "2" => dim = true,
+            "22" => dim = false,
+            "38" | "48" | "58" => match parts.next() {
+                Some("5") => {
+                    parts.next();
+                }
+                Some("2") => {
+                    parts.next();
+                    parts.next();
+                    parts.next();
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    dim
+}
+
+fn utf8_width(first: u8) -> usize {
+    match first {
+        0xf0..=0xff => 4,
+        0xe0..=0xef => 3,
+        0xc0..=0xdf => 2,
+        _ => 1,
+    }
+}
+
+/// Texto de las filas visibles del grid, sin celdas atenuadas ni espacios
+/// finales.
+pub(crate) fn screen_text(grid: &Grid<Cell>) -> Vec<String> {
+    let cols = grid.columns();
+    (0..grid.screen_lines())
+        .map(|line| {
+            let row = &grid[Line(line as i32)];
+            let mut text = String::with_capacity(cols);
+            for column in 0..cols {
+                let cell = &row[Column(column)];
+                if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                    continue;
+                }
+                if cell.flags.contains(Flags::DIM) || cell.c.is_control() {
+                    text.push(' ');
+                    continue;
+                }
+                text.push(cell.c);
+                if let Some(zerowidth) = cell.zerowidth() {
+                    text.extend(zerowidth.iter());
+                }
+            }
+            text.trim_end().to_owned()
+        })
+        .collect()
 }
 
 fn encode_row(row: &Row<Cell>, cols: usize) -> Vec<u8> {

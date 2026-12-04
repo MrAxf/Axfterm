@@ -32,6 +32,10 @@ thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+[dev-dependencies]
+# `EngineBench` para construir instantáneas reales en los tests del historial.
+axf_core = { workspace = true, features = ["testing"] }
+
 [build-dependencies]
 # Icono y metadatos de Windows embebidos en el `.exe` (ver build.rs).
 winresource.workspace = true

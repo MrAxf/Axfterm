@@ -26,6 +26,9 @@ pub enum SessionIdFormat {
     OpenCodeSes,
     /// UUID canónico `8-4-4-4-12` en hexadecimal.
     Uuid,
+    /// Cualquier token sin espacios de 1–128 caracteres alfanuméricos, `-`,
+    /// `_` o `.` (agentes del usuario, cuyo formato no se conoce).
+    Token,
 }
 
 impl SessionIdFormat {
@@ -52,6 +55,12 @@ impl SessionIdFormat {
                         } else {
                             character.is_ascii_hexdigit()
                         }
+                    })
+            }
+            Self::Token => {
+                (1..=128).contains(&id.len())
+                    && id.chars().all(|character| {
+                        character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
                     })
             }
         }
@@ -105,9 +114,50 @@ pub struct AgentSpec {
     pub quirks: SettleQuirks,
     /// Se ofrece en los accesos para abrirlo; si no, solo se detecta.
     pub launchable: bool,
+    /// Prefijos de la fila donde el usuario escribe en la TUI del agente
+    /// (`>` en Claude, `›` en Codex), una vez quitados los bordes de caja.
+    /// Sirven para recuperar el texto sin enviar al cerrar la app.
+    pub input_markers: Vec<String>,
 }
 
 impl AgentSpec {
+    /// Id de sesión que trae una línea de comandos según
+    /// `resume_session_args` (`--resume <id>`, `--resume=<id>`,
+    /// `resume <id>`), validado con [`Self::session_id`].
+    pub fn session_from_argv(&self, argv: &[String]) -> Option<String> {
+        let slot = self
+            .resume_session_args
+            .iter()
+            .position(|arg| arg.contains("{id}"))?;
+        let template = &self.resume_session_args[slot];
+        let (prefix, suffix) = template.split_once("{id}")?;
+        let fixed = &self.resume_session_args[..slot];
+        // El binario va en argv[0]; las opciones pueden ir en cualquier orden.
+        for start in 1..argv.len() {
+            let Some(window) = argv.get(start..start + fixed.len() + 1) else {
+                break;
+            };
+            let matches_fixed = window
+                .iter()
+                .zip(fixed)
+                .all(|(argument, expected)| argument == expected);
+            if !matches_fixed {
+                continue;
+            }
+            let candidate = &window[fixed.len()];
+            let Some(id) = candidate
+                .strip_prefix(prefix)
+                .and_then(|rest| rest.strip_suffix(suffix))
+            else {
+                continue;
+            };
+            if self.session_id.accepts(id) {
+                return Some(id.trim().to_owned());
+            }
+        }
+        None
+    }
+
     /// `true` si `id` es un id de sesión reanudable de este agente.
     pub fn is_resumable_session_id(&self, id: &str) -> bool {
         self.session_id.accepts(id)
@@ -213,6 +263,7 @@ impl CustomAgentSpec {
             title_hints: self.title_hints,
             quirks: self.quirks,
             launchable: true,
+            input_markers: Vec::new(),
             id,
         })
     }

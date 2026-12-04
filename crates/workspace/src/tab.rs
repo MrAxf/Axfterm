@@ -1,7 +1,9 @@
 //! Pestañas: terminal, perfil, títulos y último directorio conocido.
 //!
-//! El estado de los agentes no vive aquí: es runtime-only y la app lo guarda
-//! indexado por `TabId`.
+//! El estado vivo de los agentes no vive aquí: es runtime-only y la app lo
+//! guarda indexado por `TabId`. Lo único que se persiste es [`TabResume`]: qué
+//! agente reabrir (y en qué sesión) y el texto que quedó sin enviar, para
+//! restaurar la pestaña al reabrir la app.
 
 use axf_config::ProfileId;
 use serde::{Deserialize, Serialize};
@@ -33,6 +35,42 @@ pub struct Tab {
     /// del proyecto. Al restaurar, la terminal arranca ahí.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// Qué hay que reabrir al restaurar la pestaña.
+    #[serde(default, skip_serializing_if = "TabResume::is_empty")]
+    pub resume: TabResume,
+}
+
+/// Lo que se reabre en una pestaña restaurada, además de su historial.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TabResume {
+    /// Agente que estaba abierto al cerrar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentResume>,
+    /// Texto escrito y sin enviar (prompt del shell o caja del agente).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_input: Option<String>,
+}
+
+impl TabResume {
+    /// `true` si no hay nada que reabrir.
+    pub fn is_empty(&self) -> bool {
+        self.agent.is_none() && self.pending_input.is_none()
+    }
+}
+
+/// Agente a reanudar. `kind` es el id del registro de agentes; `workspace` no
+/// conoce el registro, así que se guarda como texto.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentResume {
+    /// Id del agente en el registro (`claude-code`, `codex`…).
+    pub kind: String,
+    /// Sesión concreta del agente, si se pudo averiguar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// Directorio donde corría el agente (dialecto del host): la terminal
+    /// restaurada arranca ahí para que el CLI encuentre su sesión.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
 }
 
 impl Tab {
@@ -52,6 +90,7 @@ impl Tab {
             auto_title: title,
             custom_title: false,
             cwd: None,
+            resume: TabResume::default(),
         }
     }
 }

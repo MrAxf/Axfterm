@@ -18,6 +18,7 @@ fn agent(id: &str) -> CustomAgent {
         icon: None,
         command: None,
         resume_args: vec!["--restore-chat-history".into()],
+        resume_session_args: Vec::new(),
     }
 }
 

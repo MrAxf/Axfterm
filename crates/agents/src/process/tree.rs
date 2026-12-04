@@ -25,6 +25,12 @@ pub struct DetectedAgent {
     pub spec: Arc<AgentSpec>,
     /// PID del proceso más cercano al shell.
     pub pid: u32,
+    /// Línea de comandos del proceso (puede traer `--resume <id>`).
+    pub argv: Vec<String>,
+    /// Momento en que arrancó el proceso, si se conoce.
+    pub start_time: Option<std::time::SystemTime>,
+    /// Directorio de trabajo del proceso, si se conoce.
+    pub cwd: Option<String>,
 }
 
 impl DetectedAgent {
@@ -92,6 +98,9 @@ impl<'a> ProcessTree<'a> {
                 agents.push(DetectedAgent {
                     spec: Arc::clone(spec),
                     pid: process.pid,
+                    argv: process.argv.clone(),
+                    start_time: process.start_time,
+                    cwd: process.cwd.clone(),
                 });
                 continue;
             }

@@ -20,6 +20,7 @@ mod reconcile;
 mod registry;
 mod report;
 mod session;
+mod session_files;
 mod state;
 mod title;
 
@@ -36,5 +37,6 @@ pub use registry::{
 };
 pub use report::AgentReport;
 pub use session::{AgentSession, AgentSessionId, ReportedSession};
+pub use session_files::{SessionLookup, SessionRoots, find_sessions, has_session_files};
 pub use state::{AgentState, AgentTransition, AttentionKind};
 pub use title::{TitleMatch, TitleRule, TitleSignal, classify_title, identifies_title};

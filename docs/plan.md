@@ -63,7 +63,7 @@ Dependencias: `app → todo`; `term_view → {core, ui}`; `workspace → {config
 | `ui/assets/icons/tabler/*`, `simple/*`, `ui/src/assets.rs`, `metrics_parts/` | `ui/` | se añaden iconos de marca para Claude, Gemini, Codex/OpenAI y Antigravity si existen en simple-icons; si no, Tabler |
 | `terminal/tests/fixtures/fake-agent.{sh,ps1}`, `tests/vt.rs`, tests de `layout.rs`, tokenizer, WSL, migraciones | mismos crates | |
 
-Lo que **no** se porta: `Shell`/`shell_parts`, Studio, galería, instancia única, historial de scrollback, migraciones v1→v2 (esquema nuevo empieza en v1).
+Lo que **no** se porta: `Shell`/`shell_parts`, Studio, galería, instancia única, migraciones v1→v2 (esquema nuevo empieza en v1).
 
 El empaquetado (icono embebido, zip portable y MSI con el mismo `UpgradeCode` que la original) sí se porta desde 0.4.0: ver `docs/release.md`.
 
@@ -100,7 +100,7 @@ Tabla de candidatos por plataforma, en segundo plano y escrita una sola vez:
 
 ### Config y sesión
 - `config.toml` v1 nuevo: `[ui] theme, font_*`, `[terminal] default_profile, scrollback_lines`, `[[profiles]]`, `[agents] custom/overrides`, `[keymap]`. Directorio separado `%APPDATA%\axfterm-next\` (y `-dev` en debug) para no chocar con la Axfterm actual. Hot reload con `notify`; error conserva la última config válida.
-- `session.json` v1: proyectos (host Local/WSL, raíz, perfil), `PaneTree`, paneles, pestañas (`profile_id`, título, cwd), foco, contadores de ID. Al reabrir se relanzan los perfiles en su cwd; agentes no se reanudan automáticamente (acción «Reanudar agente» con `resume_args`).
+- `session.json` v1: proyectos (host Local/WSL, raíz, perfil), `PaneTree`, paneles, pestañas (`profile_id`, título, cwd), foco, contadores de ID. Al reabrir se relanzan los perfiles en su cwd con su historial (`history/<epoch>-<terminal>.snap`), se vuelve a escribir el texto que quedó sin enviar y se reabre el agente que estaba abierto en su misma sesión (`Tab.resume`: id por OSC 7501, ficheros locales de Claude/Codex o argv). Se controla con `terminal.restore_history` y `agents.resume_on_restore`.
 
 ## Hitos (cada uno compila, tests verdes, clippy limpio)
 

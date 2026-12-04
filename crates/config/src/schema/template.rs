@@ -36,6 +36,8 @@ scrollback_lines = 10000
 # Cursor: block | bar | underline.
 cursor_style = "block"
 cursor_blink = true
+# Guardar el historial al cerrar y restaurarlo (con el texto sin enviar) al reabrir.
+restore_history = true
 
 [agents]
 # Detección local de agentes de IA (sin red).
@@ -47,6 +49,8 @@ notify_on_attention = true
 # Cuota de la suscripción en los botones de agente, si el CLI la guarda en
 # disco (hoy, Codex). Nunca se consulta la red.
 show_quota = true
+# Reabrir al arrancar los agentes que estaban abiertos, en su misma sesión.
+resume_on_restore = true
 
 # Agentes propios, además de los integrados:
 # [[agents.custom]]
@@ -57,6 +61,7 @@ show_quota = true
 # icon = "tabler/robot"
 # command = "aider --model sonnet"
 # resume_args = ["--restore-chat-history"]
+# resume_session_args = ["--resume", "{id}"]
 
 [files]
 # Explorador de archivos del panel derecho.

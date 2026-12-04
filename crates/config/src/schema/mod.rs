@@ -172,6 +172,9 @@ pub struct TerminalConfig {
     pub cursor_style: CursorStyle,
     /// Parpadeo del cursor.
     pub cursor_blink: bool,
+    /// Guardar el historial de cada terminal al cerrar la app y restaurarlo
+    /// (junto con el texto sin enviar) al reabrirla.
+    pub restore_history: bool,
 }
 
 impl Default for TerminalConfig {
@@ -184,6 +187,7 @@ impl Default for TerminalConfig {
             scrollback_lines: 10_000,
             cursor_style: CursorStyle::Block,
             cursor_blink: true,
+            restore_history: true,
         }
     }
 }
@@ -201,6 +205,9 @@ pub struct AgentsConfig {
     /// Mostrar la cuota de la suscripción en los botones de agente cuando el
     /// CLI la deja escrita en disco (sin red).
     pub show_quota: bool,
+    /// Reabrir al arrancar los agentes que estaban abiertos al cerrar, en su
+    /// misma sesión cuando se puede averiguar.
+    pub resume_on_restore: bool,
     /// Agentes definidos por el usuario (`[[agents.custom]]`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub custom: Vec<CustomAgent>,
@@ -213,6 +220,7 @@ impl Default for AgentsConfig {
             scan_interval_ms: 1500,
             notify_on_attention: true,
             show_quota: true,
+            resume_on_restore: true,
             custom: Vec::new(),
         }
     }
@@ -243,4 +251,8 @@ pub struct CustomAgent {
     /// Argumentos que reanudan la última sesión (`--continue`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resume_args: Vec<String>,
+    /// Argumentos que reanudan una sesión concreta; `{id}` se sustituye por
+    /// el id de la sesión (`--resume {id}`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resume_session_args: Vec<String>,
 }

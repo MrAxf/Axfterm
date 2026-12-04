@@ -12,24 +12,29 @@ mod launch_agent;
 mod notices;
 mod open_file;
 mod persist;
+mod quit;
 mod quota;
 mod reload;
+mod resume;
 mod settings;
 #[cfg(feature = "studio")]
 mod studio;
 mod terminals;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axf_config::{Config, ConfigPaths, Profile};
 use axf_ui::gpui::{Context, EventEmitter};
 use axf_ui::theme::ThemeCatalog;
-use axf_workspace::{TerminalId, Workspace};
+use axf_workspace::{TabId, TerminalId, Workspace};
+
+use crate::history::HistoryStore;
 
 pub(crate) use agents::AgentHost;
 pub(crate) use close::{CloseSummary, CloseTarget};
 pub(crate) use notices::Notice;
 use persist::Persist;
+use resume::ResumeTracker;
 pub(crate) use settings::{SaveOutcome, SaveRequest};
 pub(crate) use terminals::TerminalSlot;
 
@@ -45,6 +50,8 @@ pub(crate) struct Startup {
     /// `false` si el archivo de sesión no debe sobrescribirse (versión futura).
     pub(crate) save_session: bool,
     pub(crate) warnings: Vec<String>,
+    /// Historial de las terminales entre ejecuciones.
+    pub(crate) history: HistoryStore,
     /// Carpetas recibidas por línea de comandos: se abren como proyectos.
     pub(crate) open_folders: Vec<std::path::PathBuf>,
 }
@@ -94,6 +101,16 @@ pub(crate) struct AppModel {
     persist: Persist,
     /// Carpetas pendientes de abrir cuando exista la ventana.
     pending_folders: Vec<std::path::PathBuf>,
+    /// Historial guardado de las terminales.
+    history: HistoryStore,
+    /// Terminales restauradas de la sesión que aún pueden tener historial.
+    restorable: HashSet<TerminalId>,
+    /// Línea con la que Axfterm lanzó el agente de cada pestaña.
+    launched: HashMap<TabId, String>,
+    /// Agentes que reabrir al arrancar.
+    resume: ResumeTracker,
+    /// La salida está en marcha.
+    quitting: bool,
     /// Studio: shells de la demo en las que se escribe algo.
     #[cfg(feature = "studio")]
     studio_shells: Vec<axf_workspace::TabId>,
@@ -114,6 +131,15 @@ impl AppModel {
     /// Construye el modelo y arranca sus tareas de fondo.
     pub(crate) fn new(startup: Startup, cx: &mut Context<'_, Self>) -> Self {
         let agents = AgentHost::new(&startup.config);
+        let restorable = if startup.history.is_enabled() {
+            startup
+                .workspace
+                .tabs()
+                .map(|(_, tab)| tab.terminal_id)
+                .collect()
+        } else {
+            HashSet::new()
+        };
         let disk_config = startup.config_text.as_deref().and_then(|text| {
             axf_config::parse_str(text, &startup.paths.config.display().to_string()).ok()
         });
@@ -133,6 +159,11 @@ impl AppModel {
             next_notice: 0,
             persist: Persist::new(startup.save_session),
             pending_folders: startup.open_folders,
+            history: startup.history,
+            restorable,
+            launched: HashMap::new(),
+            resume: ResumeTracker::default(),
+            quitting: false,
             #[cfg(feature = "studio")]
             studio_shells: Vec::new(),
         };

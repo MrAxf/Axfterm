@@ -128,8 +128,9 @@ impl AppModel {
             self.notify_warning(error.to_string(), cx);
             return;
         }
-        self.drop_terminal(terminal);
+        self.drop_terminal(terminal, cx);
         self.agents.forget(tab);
+        self.forget_resume(tab);
         self.refocus(window, cx);
     }
 
@@ -293,7 +294,7 @@ impl AppModel {
                 for tab in closed {
                     self.agents.forget(tab);
                 }
-                self.drop_orphan_terminals();
+                self.drop_orphan_terminals(cx);
                 self.refocus(window, cx);
             }
             Err(error) => self.notify_warning(error.to_string(), cx),
@@ -385,7 +386,7 @@ impl AppModel {
                 for tab in closed {
                     self.agents.forget(tab);
                 }
-                self.drop_orphan_terminals();
+                self.drop_orphan_terminals(cx);
                 self.refocus(window, cx);
             }
             Err(error) => self.notify_warning(error.to_string(), cx),
@@ -431,7 +432,7 @@ impl AppModel {
     }
 
     /// Suelta las terminales cuya pestaña ya no existe.
-    fn drop_orphan_terminals(&mut self) {
+    fn drop_orphan_terminals(&mut self, cx: &mut Context<'_, Self>) {
         let live: Vec<_> = self
             .workspace
             .tabs()
@@ -442,7 +443,7 @@ impl AppModel {
             .filter(|terminal| !live.contains(terminal))
             .collect();
         for terminal in orphans {
-            self.drop_terminal(terminal);
+            self.drop_terminal(terminal, cx);
         }
     }
 

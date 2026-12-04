@@ -22,6 +22,8 @@ struct Builtin {
     quirks: SettleQuirks,
     /// Aparece en los accesos para abrirlo (botones, paleta, menús).
     launchable: bool,
+    /// Prefijos de la fila de entrada de su TUI.
+    input_markers: &'static [&'static str],
 }
 
 const NO_QUIRKS: SettleQuirks = SettleQuirks {
@@ -51,6 +53,7 @@ const TABLE: &[Builtin] = &[
             title_idle_finishes_work: false,
         },
         launchable: true,
+        input_markers: &[],
     },
     Builtin {
         id: "copilot",
@@ -68,6 +71,7 @@ const TABLE: &[Builtin] = &[
         title_hints: Vec::new,
         quirks: NO_QUIRKS,
         launchable: true,
+        input_markers: &[">", "❯"],
     },
     Builtin {
         id: "claude-code",
@@ -87,6 +91,7 @@ const TABLE: &[Builtin] = &[
             title_idle_finishes_work: true,
         },
         launchable: true,
+        input_markers: &[">"],
     },
     Builtin {
         id: "agy",
@@ -104,6 +109,7 @@ const TABLE: &[Builtin] = &[
         title_hints: Vec::new,
         quirks: NO_QUIRKS,
         launchable: true,
+        input_markers: &[">"],
     },
     Builtin {
         id: "gemini",
@@ -119,6 +125,7 @@ const TABLE: &[Builtin] = &[
         title_hints: Vec::new,
         quirks: NO_QUIRKS,
         launchable: false,
+        input_markers: &[">"],
     },
     Builtin {
         id: "codex",
@@ -143,6 +150,7 @@ const TABLE: &[Builtin] = &[
         title_hints: Vec::new,
         quirks: NO_QUIRKS,
         launchable: true,
+        input_markers: &["›"],
     },
 ];
 
@@ -191,5 +199,6 @@ fn to_spec(row: &Builtin) -> AgentSpec {
         title_hints: (row.title_hints)(),
         quirks: row.quirks,
         launchable: row.launchable,
+        input_markers: owned(row.input_markers),
     }
 }

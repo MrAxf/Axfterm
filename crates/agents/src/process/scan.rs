@@ -1,6 +1,8 @@
 //! Escáner de procesos con `sysinfo`.
 
-use sysinfo::{ProcessesToUpdate, System};
+use std::time::{Duration, UNIX_EPOCH};
+
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 use super::{ProcessInfo, ProcessSnapshot};
 
@@ -41,7 +43,15 @@ impl ProcessScanner {
         let Some(system) = self.system.as_mut() else {
             return ProcessSnapshot::default();
         };
-        system.refresh_processes(ProcessesToUpdate::All, true);
+        // Línea de comandos y directorio se leen una vez por proceso: bastan
+        // para clasificarlo y para asociarlo con su fichero de sesión.
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing()
+                .with_cmd(UpdateKind::OnlyIfNotSet)
+                .with_cwd(UpdateKind::OnlyIfNotSet),
+        );
         let mut processes: Vec<ProcessInfo> = system
             .processes()
             .values()
@@ -54,6 +64,13 @@ impl ProcessScanner {
                     .iter()
                     .map(|arg| arg.to_string_lossy().into_owned())
                     .collect(),
+                cwd: process
+                    .cwd()
+                    .map(|cwd| cwd.to_string_lossy().into_owned())
+                    .filter(|cwd| !cwd.is_empty()),
+                start_time: Some(process.start_time())
+                    .filter(|seconds| *seconds > 0)
+                    .map(|seconds| UNIX_EPOCH + Duration::from_secs(seconds)),
             })
             .collect();
         processes.sort_by_key(|process| process.pid);

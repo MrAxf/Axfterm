@@ -397,8 +397,7 @@ impl Render for WorkspaceView {
             .text_color(ui.text)
             .font_family(theme::state(cx).fonts.ui.clone())
             .on_action(cx.listener(|this, _: &actions::Quit, _, cx| {
-                this.model.update(cx, |model, _| model.save_now());
-                cx.quit();
+                this.model.update(cx, |model, cx| model.request_quit(cx));
             }))
             .on_action(cx.listener(|this, _: &actions::ToggleSidebar, window, cx| {
                 this.sidebar_visible = !this.sidebar_visible;

@@ -3,6 +3,7 @@
 use std::time::SystemTime;
 
 use axf_agents::{AgentSignal, ShellStatus};
+use axf_core::TerminalSnapshot;
 use axf_term_view::{TerminalOptions, TerminalSignal, TerminalView, TerminalViewEvent};
 use axf_ui::gpui::{AppContext as _, Context, Entity, Subscription, Window};
 use axf_workspace::{TabId, TerminalId};
@@ -19,6 +20,9 @@ pub(crate) enum TerminalSlot {
     },
     /// El perfil o el proyecto no permiten arrancar: error visible.
     Failed(String),
+    /// Leyendo el historial guardado fuera del hilo de UI; la vista se crea
+    /// al terminar.
+    Loading,
 }
 
 impl std::fmt::Debug for TerminalSlot {
@@ -26,6 +30,7 @@ impl std::fmt::Debug for TerminalSlot {
         match self {
             Self::Live { .. } => f.write_str("Live"),
             Self::Failed(error) => f.debug_tuple("Failed").field(error).finish(),
+            Self::Loading => f.write_str("Loading"),
         }
     }
 }
@@ -35,7 +40,7 @@ impl AppModel {
     pub(crate) fn terminal_view(&self, terminal: TerminalId) -> Option<&Entity<TerminalView>> {
         match self.terminals.get(&terminal)? {
             TerminalSlot::Live { view, .. } => Some(view),
-            TerminalSlot::Failed(_) => None,
+            TerminalSlot::Failed(_) | TerminalSlot::Loading => None,
         }
     }
 
@@ -43,11 +48,14 @@ impl AppModel {
     pub(crate) fn terminal_error(&self, terminal: TerminalId) -> Option<&str> {
         match self.terminals.get(&terminal)? {
             TerminalSlot::Failed(error) => Some(error),
-            TerminalSlot::Live { .. } => None,
+            TerminalSlot::Live { .. } | TerminalSlot::Loading => None,
         }
     }
 
     /// Crea la terminal de una pestaña si aún no existe.
+    ///
+    /// Una pestaña restaurada lee antes su historial en segundo plano; la
+    /// vista se crea al terminar la lectura.
     pub(crate) fn ensure_terminal(
         &mut self,
         tab_id: TabId,
@@ -55,12 +63,50 @@ impl AppModel {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let Some(terminal) = self.workspace.tab(tab_id).map(|tab| tab.terminal_id) else {
+            return;
+        };
+        if self.terminals.contains_key(&terminal) {
+            return;
+        }
+        if !self.restorable.remove(&terminal) || !self.history.is_enabled() {
+            self.start_terminal(tab_id, None, focus, window, cx);
+            return;
+        }
+        self.terminals.insert(terminal, TerminalSlot::Loading);
+        let store = self.history.clone();
+        let load = cx
+            .background_executor()
+            .spawn(async move { store.load_or_discard(terminal) });
+        cx.spawn_in(window, async move |this, cx| {
+            let snapshot = load.await;
+            let _ = this.update_in(cx, |model, window, cx| {
+                // La pestaña pudo cerrarse mientras tanto.
+                if matches!(model.terminals.get(&terminal), Some(TerminalSlot::Loading)) {
+                    model.terminals.remove(&terminal);
+                    model.start_terminal(tab_id, snapshot, focus, window, cx);
+                    if focus {
+                        cx.emit(ModelEvent::FocusTerminal(terminal));
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Arranca la terminal de una pestaña, con su historial si lo hay, y
+    /// programa lo que había que reabrir en ella (agente, texto pendiente).
+    fn start_terminal(
+        &mut self,
+        tab_id: TabId,
+        restore: Option<TerminalSnapshot>,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let Some(tab) = self.workspace.tab(tab_id).cloned() else {
             return;
         };
-        if self.terminals.contains_key(&tab.terminal_id) {
-            return;
-        }
         let Some(project) = self.workspace.project(tab.project_id).cloned() else {
             return;
         };
@@ -74,7 +120,15 @@ impl AppModel {
             cx.notify();
             return;
         };
-        let plan = match spawn_plan::plan(&profile, &project, tab.cwd.as_deref()) {
+        // Un agente que se va a reanudar arranca donde corría: su CLI busca la
+        // sesión por directorio.
+        let cwd = tab
+            .resume
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.cwd.as_deref())
+            .or(tab.cwd.as_deref());
+        let plan = match spawn_plan::plan(&profile, &project, cwd) {
             Ok(plan) => plan,
             Err(error) => {
                 self.terminals
@@ -85,7 +139,7 @@ impl AppModel {
         };
         let style = appearance::terminal_style(cx, self.config.terminal.cursor_blink);
         let options = TerminalOptions {
-            restore: None,
+            restore,
             scrollback: self.config.terminal.scrollback_lines as usize,
             focus,
         };
@@ -101,7 +155,14 @@ impl AppModel {
                 _signals: subscription,
             },
         );
-        cx.notify();
+        let resume = self.workspace.take_tab_resume(tab_id);
+        if resume.is_empty() {
+            cx.notify();
+        } else {
+            let steps = self.resume_steps(tab_id, resume);
+            self.queue_launch_steps(terminal, steps, cx);
+            self.changed(cx);
+        }
     }
 
     /// Cierra y vuelve a arrancar la terminal de una pestaña.
@@ -116,6 +177,10 @@ impl AppModel {
         };
         self.terminals.remove(&terminal);
         self.agents.forget(tab_id);
+        // Un reinicio arranca limpio: sin historial ni agente que reabrir.
+        self.restorable.remove(&terminal);
+        self.forget_resume(tab_id);
+        self.workspace.take_tab_resume(tab_id);
         self.ensure_terminal(tab_id, true, window, cx);
         cx.emit(ModelEvent::FocusTerminal(terminal));
     }
@@ -125,9 +190,17 @@ impl AppModel {
         self.terminals.keys().copied()
     }
 
-    /// Suelta la terminal de una pestaña cerrada (el `Drop` mata el proceso).
-    pub(super) fn drop_terminal(&mut self, terminal: TerminalId) {
+    /// Suelta la terminal de una pestaña cerrada (el `Drop` mata el proceso)
+    /// y borra su historial guardado.
+    pub(super) fn drop_terminal(&mut self, terminal: TerminalId, cx: &mut Context<'_, Self>) {
         self.terminals.remove(&terminal);
+        self.restorable.remove(&terminal);
+        if self.history.is_enabled() {
+            let store = self.history.clone();
+            cx.background_executor()
+                .spawn(async move { store.remove(terminal) })
+                .detach();
+        }
     }
 
     /// Re-estila todas las terminales tras un cambio de tema o fuente.

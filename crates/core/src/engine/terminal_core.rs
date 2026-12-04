@@ -100,11 +100,15 @@ impl TerminalCore {
     /// pantalla principal antes de capturar y se restaura si hace falta, para
     /// no dejar el cuadro congelado de la TUI al reabrir la terminal.
     pub(crate) fn snapshot(&mut self) -> TerminalSnapshot {
+        // Lo visible de la pantalla activa (también la de una TUI) sirve para
+        // recuperar el texto que el usuario dejó sin enviar.
+        let screen = snapshot::screen_text(self.term.grid());
         let was_alt = self.term.mode().contains(TermMode::ALT_SCREEN);
         if was_alt {
             self.term.swap_alt();
         }
-        let snapshot = snapshot::capture(self.term.grid(), snapshot::MAX_SNAPSHOT_BYTES);
+        let snapshot = snapshot::capture(self.term.grid(), snapshot::MAX_SNAPSHOT_BYTES)
+            .with_screen_lines(screen);
         if was_alt {
             self.term.swap_alt();
         }

@@ -7,6 +7,8 @@
 mod scan;
 mod tree;
 
+use std::time::SystemTime;
+
 pub use scan::ProcessScanner;
 pub use tree::{DetectedAgent, ProcessSnapshot, ProcessTree};
 
@@ -21,6 +23,11 @@ pub struct ProcessInfo {
     pub name: String,
     /// Línea de comandos completa.
     pub argv: Vec<String>,
+    /// Momento en que arrancó el proceso, si el sistema lo informa. Sirve para
+    /// asociar el agente con el fichero de sesión que creó.
+    pub start_time: Option<SystemTime>,
+    /// Directorio de trabajo del proceso, si el sistema lo informa.
+    pub cwd: Option<String>,
 }
 
 impl ProcessInfo {
@@ -36,7 +43,16 @@ impl ProcessInfo {
             parent,
             name: name.into(),
             argv: argv.into_iter().map(Into::into).collect(),
+            start_time: None,
+            cwd: None,
         }
+    }
+
+    /// Fija el momento de arranque (tests y diagnóstico).
+    #[must_use]
+    pub fn started_at(mut self, start_time: SystemTime) -> Self {
+        self.start_time = Some(start_time);
+        self
     }
 }
 

@@ -328,6 +328,67 @@ fn snapshot_roundtrip_restores_text_and_history() {
 }
 
 #[test]
+fn snapshot_text_and_cursor_line() {
+    let mut engine = EngineBench::new(30, 4, 8, 16);
+    engine.advance(b"\x1b[32mhola\x1b[0m mundo\r\n\r\nPS C:\\> echo pendiente");
+    let snapshot = engine.snapshot();
+    let lines = snapshot.lines_text();
+    assert_eq!(lines, vec!["hola mundo", "", "PS C:\\> echo pendiente"]);
+    assert_eq!(snapshot.cursor_line(), Some(2));
+
+    let decoded = TerminalSnapshot::decode(&snapshot.encode()).expect("decodifica");
+    assert_eq!(decoded.cursor_line(), None, "el cursor no se serializa");
+    assert_eq!(decoded.lines_text(), lines);
+}
+
+#[test]
+fn snapshot_typed_text_skips_dim_predictions() {
+    let mut engine = EngineBench::new(40, 4, 8, 16);
+    // PSReadLine pinta la predicción en línea atenuada tras el cursor.
+    engine.advance(b"PS C:\\> git st\x1b[97;2;3matus --short\x1b[0m\x1b[13D");
+    let snapshot = engine.snapshot();
+    let line = snapshot.cursor_line().expect("fila del cursor");
+    assert_eq!(snapshot.lines_text()[line], "PS C:\\> git status --short");
+    assert_eq!(
+        snapshot.typed_text(line).as_deref(),
+        Some("PS C:\\> git st")
+    );
+    // Un color extendido con un `2` no cuenta como atenuado.
+    let mut engine = EngineBench::new(40, 4, 8, 16);
+    engine.advance(b"\x1b[38;2;10;20;30mazul\x1b[0m");
+    let snapshot = engine.snapshot();
+    assert_eq!(snapshot.typed_text(0).as_deref(), Some("azul"));
+}
+
+#[test]
+fn snapshot_keeps_the_alt_screen_text_in_memory() {
+    let mut engine = EngineBench::new(30, 4, 8, 16);
+    engine.advance(b"$ agente\r\n\x1b[?1049h\x1b[2;1H> \x1b[2mTry this\x1b[0m");
+    let snapshot = engine.snapshot();
+    assert_eq!(snapshot.lines_text(), vec!["$ agente"]);
+    assert_eq!(snapshot.screen_lines()[1], ">");
+    assert!(snapshot.screen_lines().len() == 4);
+}
+
+#[test]
+fn snapshot_truncate_at_line_drops_rows_and_blank_tail() {
+    let mut engine = EngineBench::new(30, 6, 8, 16);
+    engine.advance(b"uno\r\ndos\r\n\r\n$ claude\r\n> caja");
+    let mut snapshot = engine.snapshot();
+    snapshot.truncate_at_line(3);
+    assert_eq!(snapshot.lines_text(), vec!["uno", "dos"]);
+    assert_eq!(snapshot.cursor_line(), None);
+
+    let decoded = TerminalSnapshot::decode(&snapshot.encode()).expect("decodifica");
+    let mut restored = EngineBench::from_snapshot(decoded, 30, 6, 8, 16);
+    let frame = restored.frame();
+    assert_eq!(row_text(&frame, 1).trim_end(), "dos");
+
+    snapshot.truncate_at_line(0);
+    assert!(snapshot.is_empty());
+}
+
+#[test]
 fn snapshot_roundtrip_preserves_colors_and_wide_chars() {
     let mut engine = EngineBench::new(12, 2, 8, 16);
     engine.advance("A\x1b[31m红\x1b[0mB".as_bytes());

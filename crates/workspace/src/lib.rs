@@ -26,5 +26,5 @@ pub use session::{
     MAX_SESSION_BYTES, SESSION_VERSION, SessionError, SessionLoad, WorkspaceSession,
     load_or_recover, load_session, save_session,
 };
-pub use tab::Tab;
+pub use tab::{AgentResume, Tab, TabResume};
 pub use workspace::{Focus, NewTab, Workspace};

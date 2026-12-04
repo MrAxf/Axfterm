@@ -192,3 +192,44 @@ fn gemini_is_detected_but_not_offered_for_launch() {
     }]);
     assert!(spec(&custom, "aider").launchable);
 }
+
+#[test]
+fn session_ids_are_read_from_argv() {
+    let registry = AgentRegistry::default();
+    let argv = |args: &[&str]| args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
+    let uuid = "0f8b7c1e-2a1d-4c55-9a8e-1b2c3d4e5f60";
+    let claude = spec(&registry, "claude-code");
+    assert_eq!(
+        claude.session_from_argv(&argv(&["claude", "--model", "x", "--resume", uuid])),
+        Some(uuid.to_owned())
+    );
+    assert_eq!(
+        claude.session_from_argv(&argv(&["claude", "--resume"])),
+        None
+    );
+    assert_eq!(
+        claude.session_from_argv(&argv(&["claude", "--resume", "no-es-uuid"])),
+        None
+    );
+    let copilot = spec(&registry, "copilot");
+    assert_eq!(
+        copilot.session_from_argv(&argv(&["copilot", &format!("--resume={uuid}")])),
+        Some(uuid.to_owned())
+    );
+    let codex = spec(&registry, "codex");
+    assert_eq!(
+        codex.session_from_argv(&argv(&["codex", "resume", uuid])),
+        Some(uuid.to_owned())
+    );
+    assert_eq!(
+        spec(&registry, "agy").session_from_argv(&argv(&["agy"])),
+        None
+    );
+}
+
+#[test]
+fn token_format_accepts_simple_ids_only() {
+    assert!(SessionIdFormat::Token.accepts("chat-2024.01_a"));
+    assert!(!SessionIdFormat::Token.accepts("con espacio"));
+    assert!(!SessionIdFormat::Token.accepts(""));
+}

@@ -4,6 +4,7 @@
 //! cuando el shell está listo, se le escribe el comando del agente. Al salir
 //! del agente la pestaña sigue en el shell. Cada gesto abre una pestaña nueva.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use axf_agents::{AgentKind, AgentSpec};
@@ -19,6 +20,10 @@ const POLL: Duration = Duration::from_millis(50);
 const PROMPT_QUIET: Duration = Duration::from_millis(150);
 /// Tope de espera: pasado este tiempo se escribe igualmente.
 const READY_TIMEOUT: Duration = Duration::from_secs(4);
+/// Silencio que indica que la TUI de un agente terminó de pintarse.
+const AGENT_QUIET: Duration = Duration::from_millis(1500);
+/// Tope de espera a la TUI de un agente antes de escribirle.
+const AGENT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Línea que se escribe en el shell: el override del perfil o el comando
 /// base del registro.
@@ -46,49 +51,108 @@ impl AppModel {
         let profile = self.config.profile(&tab_info.profile_id)?.clone();
         self.workspace.set_tab_title(tab, spec.label.clone());
         let line = launch_line(&spec, &profile);
+        // Al cerrar, el historial se corta en esta línea.
+        self.launched.insert(tab, line.clone());
         self.queue_launch_line(tab_info.terminal_id, line, cx);
         Some(tab)
     }
 
-    /// Escribe `line` en la terminal cuando su shell termina de arrancar: tras
-    /// la primera salida y un breve silencio, o al agotar la espera. No
-    /// bloquea el hilo de UI.
+    /// Escribe `line` en la terminal cuando su shell termina de arrancar.
     pub(super) fn queue_launch_line(
         &mut self,
         terminal: TerminalId,
         line: String,
         cx: &mut Context<'_, Self>,
     ) {
-        let started = Instant::now();
+        self.queue_launch_steps(terminal, vec![LaunchStep::Command(line)], cx);
+    }
+
+    /// Ejecuta `steps` en orden. Antes de cada paso se espera a que la
+    /// terminal esté lista: salida nueva desde el paso anterior seguida de un
+    /// silencio, o el tope de espera del paso. No bloquea el hilo de UI.
+    pub(super) fn queue_launch_steps(
+        &mut self,
+        terminal: TerminalId,
+        steps: Vec<LaunchStep>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if steps.is_empty() {
+            return;
+        }
+        let mut steps: VecDeque<LaunchStep> = steps.into();
         cx.spawn(async move |this, cx| {
-            loop {
+            let mut since = Instant::now();
+            let mut after_command = false;
+            while let Some(step) = steps.front().cloned() {
                 cx.background_executor().timer(POLL).await;
-                let step = this.update(cx, |model, cx| {
-                    let Some(view) = model.terminal_view(terminal) else {
+                let (quiet, timeout) = step.wait(after_command);
+                let outcome = this.update(cx, |model, cx| {
+                    let Some(view) = model.terminal_view(terminal).cloned() else {
                         // La pestaña se cerró o no pudo arrancar.
-                        return true;
+                        return StepOutcome::Abort;
                     };
-                    let view = view.read(cx);
-                    if !view.is_running() {
-                        return started.elapsed() >= READY_TIMEOUT;
+                    let state = view.read(cx);
+                    if !state.is_running() {
+                        return if since.elapsed() >= timeout {
+                            StepOutcome::Abort
+                        } else {
+                            StepOutcome::Wait
+                        };
                     }
-                    let ready = view
+                    let ready = state
                         .last_output_at()
-                        .is_some_and(|at| at.elapsed() >= PROMPT_QUIET);
-                    if ready || started.elapsed() >= READY_TIMEOUT {
-                        view.send_command(&line);
-                        return true;
+                        .is_some_and(|at| at > since && at.elapsed() >= quiet);
+                    if !ready && since.elapsed() < timeout {
+                        return StepOutcome::Wait;
                     }
-                    false
+                    match &step {
+                        LaunchStep::Command(line) => state.send_command(line),
+                        LaunchStep::Type(text) => {
+                            view.update(cx, |view, cx| view.paste(text, cx));
+                        }
+                    }
+                    StepOutcome::Done
                 });
-                match step {
-                    Ok(false) => {}
-                    Ok(true) | Err(_) => break,
+                match outcome {
+                    Ok(StepOutcome::Wait) => {}
+                    Ok(StepOutcome::Done) => {
+                        after_command = matches!(step, LaunchStep::Command(_));
+                        since = Instant::now();
+                        steps.pop_front();
+                    }
+                    Ok(StepOutcome::Abort) | Err(_) => break,
                 }
             }
         })
         .detach();
     }
+}
+
+/// Paso de un arranque guionizado.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LaunchStep {
+    /// Línea que se ejecuta (se envía con Enter).
+    Command(String),
+    /// Texto que se escribe sin enviar (pegado, respeta bracketed paste).
+    Type(String),
+}
+
+impl LaunchStep {
+    /// Silencio y tope de espera antes del paso. Tras lanzar un comando (un
+    /// agente que arranca su TUI) se espera más antes de escribir.
+    fn wait(&self, after_command: bool) -> (Duration, Duration) {
+        if after_command && matches!(self, Self::Type(_)) {
+            (AGENT_QUIET, AGENT_TIMEOUT)
+        } else {
+            (PROMPT_QUIET, READY_TIMEOUT)
+        }
+    }
+}
+
+enum StepOutcome {
+    Wait,
+    Done,
+    Abort,
 }
 
 #[cfg(test)]

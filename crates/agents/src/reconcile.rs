@@ -173,6 +173,9 @@ fn apply_scan(
             .find(|session| session.pid == 0 && session.kind() == agent.kind());
         if let Some(session) = adopted {
             session.pid = agent.pid;
+            session.process_started = agent.start_time;
+            session.argv.clone_from(&agent.argv);
+            session.cwd.clone_from(&agent.cwd);
             session.alive = true;
             seen.push(session.id);
             continue;
@@ -180,6 +183,9 @@ fn apply_scan(
         let id = *next_id;
         *next_id = next_id.wrapping_add(1);
         let mut session = AgentSession::new(id, Arc::clone(&agent.spec), agent.pid, now);
+        session.process_started = agent.start_time;
+        session.argv.clone_from(&agent.argv);
+        session.cwd.clone_from(&agent.cwd);
         if scan.recent_output {
             session.state = AgentState::Working;
         }

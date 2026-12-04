@@ -3,7 +3,7 @@
 
 use axf_config::ProfileId;
 
-use crate::tab::Tab;
+use crate::tab::{AgentResume, Tab, TabResume};
 use crate::{PaneId, ProjectId, TabId, TerminalId, WorkspaceError};
 
 use super::{Focus, Workspace};
@@ -64,6 +64,8 @@ impl Workspace {
         let new_tab = self.ids.take_tab();
         let terminal = self.ids.take_terminal();
         copy.terminal_id = terminal;
+        // La copia es una terminal nueva: no hereda agente ni texto pendiente.
+        copy.resume = TabResume::default();
         self.tabs.insert(new_tab, copy);
         let index = self
             .pane(pane)
@@ -190,6 +192,40 @@ impl Workspace {
         }
         tab.cwd = cwd;
         true
+    }
+
+    /// Recuerda el agente abierto en la pestaña (o lo olvida con `None`).
+    /// Devuelve `true` si cambió.
+    pub fn set_tab_agent(&mut self, tab: TabId, agent: Option<AgentResume>) -> bool {
+        let Some(tab) = self.tabs.get_mut(&tab) else {
+            return false;
+        };
+        if tab.resume.agent == agent {
+            return false;
+        }
+        tab.resume.agent = agent;
+        true
+    }
+
+    /// Recuerda el texto sin enviar de la pestaña. Devuelve `true` si cambió.
+    pub fn set_tab_pending_input(&mut self, tab: TabId, input: Option<String>) -> bool {
+        let Some(tab) = self.tabs.get_mut(&tab) else {
+            return false;
+        };
+        let input = input.filter(|input| !input.trim().is_empty());
+        if tab.resume.pending_input == input {
+            return false;
+        }
+        tab.resume.pending_input = input;
+        true
+    }
+
+    /// Extrae (y vacía) lo que había que reabrir en la pestaña.
+    pub fn take_tab_resume(&mut self, tab: TabId) -> TabResume {
+        self.tabs
+            .get_mut(&tab)
+            .map(|tab| std::mem::take(&mut tab.resume))
+            .unwrap_or_default()
     }
 
     fn tab_mut(&mut self, tab: TabId) -> Result<&mut Tab, WorkspaceError> {

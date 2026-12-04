@@ -76,6 +76,8 @@ pub struct ConfigPaths {
     pub themes: PathBuf,
     /// `<dir>/logs`.
     pub logs: PathBuf,
+    /// `<dir>/history`: historial de cada terminal entre ejecuciones.
+    pub history: PathBuf,
 }
 
 impl ConfigPaths {
@@ -87,6 +89,7 @@ impl ConfigPaths {
             session: dir.join("session.json"),
             themes: dir.join("themes"),
             logs: dir.join("logs"),
+            history: dir.join("history"),
             dir,
         }
     }

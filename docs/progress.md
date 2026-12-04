@@ -2,6 +2,24 @@
 
 Lo más reciente arriba.
 
+- 2026-12-03: restaurar terminales al reabrir. Al salir (`model/quit.rs`) la
+  ventana no se cierra en el acto: se pide la instantánea de cada terminal,
+  se limpia (`history/cleanup.rs`) y se guarda en `history/` antes de
+  `save_now` y `cx.quit()`, con un tope de 2 s. Limpieza: sin agente, la fila
+  del prompt sale del historial y lo escrito tras él (sin las predicciones
+  atenuadas) se guarda como texto pendiente; con agente, el historial se
+  corta en la línea que lo lanzó y el texto pendiente sale de la fila de
+  entrada de su TUI (`input_markers` en la tabla de agentes). La sesión del
+  agente se resuelve por OSC 7501, por sus ficheros locales
+  (`axf_agents::session_files`: `~/.claude/projects`, `~/.codex/sessions`,
+  también en WSL) o por su argv; el escáner lee ahora argv, cwd y hora de
+  arranque de cada proceso. Al reabrir, la pestaña carga su historial en
+  segundo plano (`TerminalSlot::Loading`), arranca en el cwd del agente y
+  ejecuta los pasos `LaunchStep` (reanudar agente, escribir el texto sin
+  Enter). Opciones nuevas: `terminal.restore_history`,
+  `agents.resume_on_restore` y `resume_session_args` en agentes propios.
+
+- 2026-12-03: release 0.5.0. Ya se había empaquetado e instalado un 0.4.0
 - 2026-12-03: release 0.5.0. Ya se había empaquetado e instalado un 0.4.0
   (sin explorador ni confirmación al cerrar) y la release con esas dos
   funciones salió por error con la misma versión; el MSI no actualiza sobre

@@ -56,6 +56,13 @@ pub struct AgentSession {
     pub observed_sessions: Vec<ReportedSession>,
     /// Inicio de la sesión.
     pub started_at: SystemTime,
+    /// Arranque real del proceso, si el escáner lo conoce (más fiable que
+    /// `started_at`, que es cuándo se detectó).
+    pub process_started: Option<SystemTime>,
+    /// Línea de comandos del proceso detectado.
+    pub argv: Vec<String>,
+    /// Directorio de trabajo del proceso detectado.
+    pub cwd: Option<String>,
     /// Última actividad o reporte.
     pub last_activity: SystemTime,
     /// `true` si el CLI habló OSC 7501 al menos una vez.
@@ -84,6 +91,9 @@ impl AgentSession {
             external_id: None,
             observed_sessions: Vec::new(),
             started_at: now,
+            process_started: None,
+            argv: Vec::new(),
+            cwd: None,
             last_activity: now,
             reported: false,
             title_animates: false,
@@ -391,6 +401,18 @@ impl AgentSession {
             return Some(only.id.as_str());
         }
         self.external_id.as_deref()
+    }
+
+    /// Momento desde el que buscar los ficheros de sesión del agente: el
+    /// arranque del proceso o, sin él (agentes en WSL), cuándo se detectó.
+    pub fn process_start(&self) -> SystemTime {
+        self.process_started.unwrap_or(self.started_at)
+    }
+
+    /// Id de sesión que el proceso recibió en su línea de comandos
+    /// (`claude --resume <id>`), validado con el formato del agente.
+    pub fn argv_session_id(&self) -> Option<String> {
+        self.spec.session_from_argv(&self.argv)
     }
 
     /// Línea para reanudar esta sesión al reabrir la pestaña; `base` es el

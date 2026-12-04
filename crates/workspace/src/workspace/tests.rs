@@ -253,6 +253,33 @@ fn split_rejects_unknown_tabs_without_touching_the_layout() {
 }
 
 #[test]
+fn tab_resume_is_stored_taken_and_not_duplicated() {
+    let (mut workspace, _project, first) = workspace_with_project("resume");
+    let agent = crate::AgentResume {
+        kind: "claude-code".into(),
+        session_id: Some("0f8b7c1e-2a1d-4c55-9a8e-1b2c3d4e5f60".into()),
+        cwd: None,
+    };
+    assert!(workspace.set_tab_agent(first.tab, Some(agent.clone())));
+    assert!(!workspace.set_tab_agent(first.tab, Some(agent.clone())));
+    assert!(workspace.set_tab_pending_input(first.tab, Some("cargo test".into())));
+    assert!(!workspace.set_tab_pending_input(first.tab, Some("cargo test".into())));
+
+    // La sesión conserva lo que hay que reabrir.
+    let restored = Workspace::from_session(workspace.to_session());
+    let tab = restored.tab(first.tab).expect("pestaña restaurada");
+    assert_eq!(tab.resume.agent.as_ref(), Some(&agent));
+
+    workspace.set_tab_pending_input(first.tab, Some("cargo test".into()));
+    let copy = workspace.duplicate_tab(first.tab).expect("duplica");
+    assert!(workspace.tab(copy.tab).expect("copia").resume.is_empty());
+
+    let taken = workspace.take_tab_resume(first.tab);
+    assert_eq!(taken.agent, Some(agent));
+    assert!(workspace.tab(first.tab).expect("pestaña").resume.is_empty());
+}
+
+#[test]
 fn duplicate_preserves_profile_project_and_cwd() {
     let (mut workspace, project, first) = workspace_with_project("duplicate");
     assert!(workspace.set_tab_cwd(first.tab, Some("C:\\src".into())));

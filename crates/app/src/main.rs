@@ -11,6 +11,7 @@ mod appearance;
 mod close_dialog;
 mod explorer;
 mod fuzzy;
+mod history;
 mod icon_ids;
 mod keymap;
 mod logging;
@@ -128,6 +129,13 @@ fn load_startup(paths: ConfigPaths) -> Startup {
     let config_text = axf_config::read_config_text(&paths.config).unwrap_or_default();
     let session = axf_workspace::load_or_recover(&paths.session);
     warnings.extend(session.warning);
+    // Sin pestañas restauradas se estrena epoch: el historial de otra vida
+    // no debe aparecer en una pestaña nueva.
+    let history = if loaded.config.terminal.restore_history {
+        history::HistoryStore::open(paths.history.clone(), session.workspace.tab_count() == 0)
+    } else {
+        history::HistoryStore::disabled()
+    };
     let themes = appearance::catalog(axf_ui::theme::load_dir(&paths.themes));
     warnings.extend(
         themes
@@ -143,6 +151,7 @@ fn load_startup(paths: ConfigPaths) -> Startup {
         workspace: session.workspace,
         save_session: !session.preserve_file,
         warnings,
+        history,
         open_folders: Vec::new(),
     }
 }
@@ -220,9 +229,11 @@ fn main() {
             let opened = axf_ui::gpui::open_window(options, cx, move |window, cx| {
                 let model = cx.new(|cx| AppModel::new(startup, cx));
                 let closing = model.clone();
+                // Guardar historial y sesión es asíncrono: la ventana no se
+                // cierra aquí, la app sale cuando termina `request_quit`.
                 window.on_window_should_close(cx, move |_, cx| {
-                    closing.update(cx, |model, _| model.save_now());
-                    true
+                    closing.update(cx, |model, cx| model.request_quit(cx));
+                    false
                 });
                 cx.new(|cx| WorkspaceView::new(model, window, cx))
             });

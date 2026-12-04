@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use axf_agents::{
     AgentRegistry, AgentReport, AgentSession, AgentSessionId, AgentSignal, AgentState,
     AttentionKind, CustomAgentSpec, ProcessObservation, ProcessScanner, ProcessSnapshot,
-    ReconcileInput, ShellStatus, acknowledge, aggregate, reconcile,
+    ReconcileInput, SessionIdFormat, ShellStatus, acknowledge, aggregate, reconcile,
 };
 use axf_config::Config;
 use axf_core::{ProgramState, ProgramStatus};
@@ -134,6 +134,12 @@ fn registry_from(config: &Config) -> AgentRegistry {
             binaries: agent.binaries.clone(),
             script_markers: agent.script_markers.clone(),
             resume_args: agent.resume_args.clone(),
+            resume_session_args: agent.resume_session_args.clone(),
+            session_id: if agent.resume_session_args.is_empty() {
+                SessionIdFormat::None
+            } else {
+                SessionIdFormat::Token
+            },
             ..CustomAgentSpec::default()
         })
         .collect();
@@ -227,6 +233,7 @@ impl AppModel {
         }
         let live: Vec<TabId> = self.workspace.tabs().map(|(tab, _)| tab).collect();
         self.agents.sessions.retain(|tab, _| live.contains(tab));
+        self.track_agents(cx);
         if changed {
             cx.notify();
         }
