@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-04: release 0.6.0: restaurar terminales y reanudar agentes al
+  reabrir, y glifos encajados en la rejilla.
+
 - 2026-12-04: glifos encajados en la rejilla. Con Claude Code la fila del
   spinner saltaba en horizontal y las filas con `⎿` se desplazaban: la fila se
   pintaba con `ShapedLine::paint`, que coloca cada glifo según el advance del
