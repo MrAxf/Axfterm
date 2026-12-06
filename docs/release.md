@@ -2,7 +2,7 @@
 
 ## Versión
 
-- Versión actual: **0.6.0**, en `Cargo.toml` (`[workspace.package].version`).
+- Versión actual: **0.7.0**, en `Cargo.toml` (`[workspace.package].version`).
   Se propaga al MSI, al zip, a `FileVersion`/`ProductVersion` del `.exe` y a
   `TERM_PROGRAM_VERSION`.
 - La reescritura continúa la numeración de la Axfterm original (0.3.0): el MSI

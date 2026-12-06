@@ -2,6 +2,10 @@
 
 Lo más reciente arriba.
 
+- 2026-12-06: release 0.7.0: secciones «Contenedores» y «Puertos» en el
+  dock derecho, la ventana recuerda tamaño, posición y maximizado, y el
+  cierre solo confirma si la shell ejecuta algo.
+
 - 2026-12-06: la ventana recuerda tamaño, posición y maximizado. Al cerrar
   (botón, Alt+F4 o `app.quit`) se guarda en `session.json` (`window`, campo
   opcional: las sesiones antiguas siguen cargando) el tamaño restaurado, si
