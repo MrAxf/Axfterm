@@ -127,6 +127,13 @@ impl TerminalView {
         self.state.borrow().last_output
     }
 
+    /// Instante de la última salida no provocada por la entrada del usuario
+    /// (excluye el eco del teclado y el redibujado que provoca): la señal de
+    /// actividad propia del programa.
+    pub fn last_unprompted_output_at(&self) -> Option<Instant> {
+        self.state.borrow().last_unprompted_output
+    }
+
     /// Estado de salida, si el proceso ya terminó.
     pub fn exit_info(&self) -> Option<ExitInfo> {
         self.state.borrow().exited
@@ -158,6 +165,7 @@ impl TerminalView {
             return;
         }
         if let Some(writer) = self.session.as_ref().and_then(TerminalSession::writer) {
+            self.state.borrow_mut().last_input = Some(Instant::now());
             let _ = writer.write(bytes);
         }
     }

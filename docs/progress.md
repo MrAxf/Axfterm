@@ -2,6 +2,14 @@
 
 Lo más reciente arriba.
 
+- 2026-12-06: estados de agente más estables. La tarjeta de agente de la
+  sidebar reserva siempre su línea de contexto (antes desaparecía al
+  trabajar si no había perfil ni cwd y la tarjeta cambiaba de alto). El eco
+  de lo que teclea el usuario ya no cuenta como actividad: la terminal anota
+  la última entrada (teclado, IME, pegado, ratón, foco) y la salida dentro
+  de `ECHO_WINDOW` (500 ms) no alimenta el fallback de actividad, así que
+  escribir un prompt en Claude Code no lo pone en «Trabajando».
+
 - 2026-12-06: release 0.7.1: pulido de UI/UX (paleta, sidebar, pestañas,
   estados de agente) y sistema de diseño (escala tipográfica, tokens con
   contraste garantizado), sin funciones nuevas.

@@ -220,8 +220,9 @@ impl AppModel {
             .tabs()
             .filter_map(|(tab_id, tab)| {
                 let view = self.terminal_view(tab.terminal_id)?.read(cx);
+                // El eco de lo que teclea el usuario no es actividad del agente.
                 let recent = view
-                    .last_output_at()
+                    .last_unprompted_output_at()
                     .is_some_and(|at| at.elapsed() < super::agents::RECENT_OUTPUT);
                 Some((tab_id, view.pid(), recent))
             })

@@ -171,23 +171,27 @@ impl RenderOnce for AgentCard {
         });
 
         // Contexto: perfil · cwd · última actividad (omitida mientras trabaja).
+        // La línea se reserva siempre, aunque quede vacía, para que la tarjeta
+        // no cambie de alto al pasar de inactivo a trabajando.
         let ago = agent.ago(now);
-        let context = self.entry.context(ago.as_deref()).map(|text| {
-            div()
-                .flex()
-                .min_w_0()
-                .pl(indent)
-                .pr(metrics.control_height_xs())
-                .text_size(metrics.palette_meta_size())
-                .child(ellipsis(ui.subtle, text))
-        });
+        let context_text = self
+            .entry
+            .context(ago.as_deref())
+            .unwrap_or_else(|| "\u{a0}".to_owned());
+        let context = div()
+            .flex()
+            .min_w_0()
+            .pl(indent)
+            .pr(metrics.control_height_xs())
+            .text_size(metrics.palette_meta_size())
+            .child(ellipsis(ui.subtle, context_text));
 
         self.chrome
             .frame(metrics, ui)
             .child(title_line)
             .child(detail_line)
             .children(progress)
-            .children(context)
+            .child(context)
     }
 }
 

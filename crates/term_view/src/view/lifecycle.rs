@@ -206,7 +206,7 @@ fn start(
             {
                 let mut state = state.borrow_mut();
                 if had_output {
-                    state.last_output = Some(Instant::now());
+                    state.note_output(Instant::now());
                 }
                 state.apply(frame);
             }
@@ -274,7 +274,10 @@ fn register_focus_listeners(
     let focus_in_state = Rc::clone(state);
     let focus_in_writer = writer.clone();
     let focus_in = window.on_focus_in(focus, cx, move |_, _| {
-        if focus_in_state.borrow().mode.focus_in_out {
+        let mut state = focus_in_state.borrow_mut();
+        if state.mode.focus_in_out {
+            // La TUI suele redibujarse al recibir el foco: no es actividad.
+            state.last_input = Some(Instant::now());
             let _ = focus_in_writer.write(b"\x1b[I");
         }
     });
@@ -282,7 +285,9 @@ fn register_focus_listeners(
     let focus_out_state = Rc::clone(state);
     let focus_out_writer = writer;
     let focus_out = window.on_focus_out(focus, cx, move |_, _, _| {
-        if focus_out_state.borrow().mode.focus_in_out {
+        let mut state = focus_out_state.borrow_mut();
+        if state.mode.focus_in_out {
+            state.last_input = Some(Instant::now());
             let _ = focus_out_writer.write(b"\x1b[O");
         }
     });
