@@ -158,9 +158,11 @@ impl UiMetrics {
         px(self.unit() * 16.0)
     }
 
-    /// Ancho mínimo al que se comprime una pestaña antes de hacer scroll.
+    /// Ancho mínimo de una pestaña: las de nombre corto se ajustan a su
+    /// contenido para que el estado quede junto al nombre y quepan más antes
+    /// de hacer scroll.
     pub fn tab_min_width(self) -> Pixels {
-        px(self.unit() * 9.0)
+        px(self.unit() * 6.0)
     }
 
     /// Ancho de un aviso flotante. Es fijo para que el texto tenga un límite
@@ -253,12 +255,12 @@ impl UiMetrics {
 
     /// Tamaño del subtítulo de una fila de la paleta.
     pub fn palette_detail_size(self) -> Pixels {
-        px(self.unit() * 0.8125)
+        self.text_sm()
     }
 
     /// Tamaño de la etiqueta de tipo de una fila de la paleta.
     pub fn palette_meta_size(self) -> Pixels {
-        px(self.unit() * 0.75)
+        self.text_xs()
     }
 
     /// Altura de una fila de la sidebar.
@@ -476,11 +478,6 @@ impl UiMetrics {
         px(self.unit())
     }
 
-    /// Altura de una pestaña compacta dentro de la tab strip de un panel.
-    pub fn compact_tab_height(self) -> Pixels {
-        px(self.unit() * 1.75)
-    }
-
     /// Ancho y alto de la pista de un switch.
     pub fn switch_track(self) -> (Pixels, Pixels) {
         (px(self.unit() * 2.0), px(self.unit() * 1.125))
@@ -607,6 +604,9 @@ impl UiMetrics {
         px((logical * self.display_scale).round() / self.display_scale)
     }
 }
+
+mod overlay;
+mod type_scale;
 
 #[cfg(test)]
 mod tests;

@@ -38,7 +38,10 @@ impl AppModel {
         let watcher = match axf_config::watch(&self.paths.config, &self.paths.themes) {
             Ok(watcher) => watcher,
             Err(error) => {
-                self.notify_warning(format!("Sin recarga en caliente: {error}"), cx);
+                self.notify_warning(
+                    format!("Los cambios en config.toml no se aplicarán hasta reiniciar: {error}"),
+                    cx,
+                );
                 return;
             }
         };
@@ -92,7 +95,10 @@ impl AppModel {
                 Ok(None) => {}
                 Err(error) => {
                     self.config_error = Some(error.to_string());
-                    self.notify_warning(format!("config.toml no se aplicó: {error}"), cx);
+                    self.notify_warning(
+                        format!("No se pudieron aplicar los cambios de config.toml: {error}"),
+                        cx,
+                    );
                 }
                 Ok(Some(config)) => {
                     self.config_error = None;
@@ -149,10 +155,21 @@ impl AppModel {
             .iter()
             .position(|theme| theme.meta.name == current)
             .map_or(0, |index| (index + 1) % themes.len());
-        self.config.ui.theme = themes[index].meta.name.clone();
+        let name = themes[index].meta.name.clone();
+        self.preview_theme(name, cx);
+    }
+
+    /// Aplica el tema `name` solo en memoria y lo avisa: la paleta y
+    /// «Siguiente tema» comparten el mismo aviso.
+    pub(crate) fn preview_theme(&mut self, name: String, cx: &mut Context<'_, Self>) {
+        self.config.ui.theme = name.clone();
         self.apply_appearance(cx);
-        let name = self.config.ui.theme.clone();
-        self.notify_info(format!("Tema: {name}"), None, None, cx);
+        self.notify_info(
+            format!("Tema: {name}. Para conservarlo, elígelo en Ajustes y guarda."),
+            None,
+            None,
+            cx,
+        );
         cx.notify();
     }
 }

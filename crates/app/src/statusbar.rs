@@ -103,6 +103,30 @@ impl StatusBarView {
     }
 }
 
+/// Resumen legible de los agentes activos para el tooltip de la barra.
+fn agents_summary(counts: &[(AgentState, usize)]) -> String {
+    let parts: Vec<String> = counts
+        .iter()
+        .map(|(state, count)| {
+            let plural = *count != 1;
+            let what = match state {
+                AgentState::NeedsAttention if plural => "necesitan atención",
+                AgentState::NeedsAttention => "necesita atención",
+                AgentState::Working => "trabajando",
+                AgentState::Error => "con error",
+                AgentState::Finished if plural => "terminados",
+                AgentState::Finished => "terminado",
+                AgentState::Idle if plural => "inactivos",
+                AgentState::Idle => "inactivo",
+                AgentState::Stopped if plural => "detenidos",
+                AgentState::Stopped => "detenido",
+            };
+            format!("{count} {what}")
+        })
+        .collect();
+    format!("Agentes: {}. Clic para ir al siguiente.", parts.join(", "))
+}
+
 /// Sustituye la carpeta personal por `~`.
 pub(crate) fn home_relative(path: &str) -> String {
     let home = std::env::var("USERPROFILE")
@@ -176,8 +200,14 @@ impl Render for StatusBarView {
         ];
         if let Some((name, icon)) = focused.profile {
             let color = brand::icon_color(icon, ui.muted);
+            // El tamaño de la rejilla solo interesa a ratos: va al tooltip.
+            let tooltip = match focused.grid {
+                Some((cols, rows)) => format!("Perfil de la terminal · {cols}×{rows} celdas"),
+                None => "Perfil de la terminal".to_owned(),
+            };
             left.push(
                 item("status-profile", None, None, cx)
+                    .tooltip(text_tooltip(tooltip))
                     .child(
                         ProfileIcon::new(ProfileIconSource::Svg(icon))
                             .size(IconSize::Sm)
@@ -222,6 +252,7 @@ impl Render for StatusBarView {
 
         let mut right: Vec<AnyElement> = Vec::new();
         if !agents.is_empty() {
+            let summary = agents_summary(&agents);
             let chips = agents.into_iter().map(|(state, count)| {
                 div()
                     .flex()
@@ -231,20 +262,16 @@ impl Render for StatusBarView {
                     .child(count.to_string())
             });
             right.push(
-                item(
-                    "status-agents",
-                    Some(Box::new(NextAttention)),
-                    Some("Saltar al agente que necesita atención"),
-                    cx,
-                )
-                .gap(metrics.spacing_sm())
-                .child(
-                    ProfileIcon::new(ProfileIconSource::Svg(icons::SPARKLES))
-                        .size(IconSize::Sm)
-                        .color(ui.subtle),
-                )
-                .children(chips)
-                .into_any_element(),
+                item("status-agents", Some(Box::new(NextAttention)), None, cx)
+                    .tooltip(text_tooltip(summary))
+                    .gap(metrics.spacing_sm())
+                    .child(
+                        ProfileIcon::new(ProfileIconSource::Svg(icons::SPARKLES))
+                            .size(IconSize::Sm)
+                            .color(ui.subtle),
+                    )
+                    .children(chips)
+                    .into_any_element(),
             );
         }
         if config_error.is_some() {
@@ -263,13 +290,6 @@ impl Render for StatusBarView {
                 )
                 .child("config.toml")
                 .into_any_element(),
-            );
-        }
-        if let Some((cols, rows)) = focused.grid {
-            right.push(
-                item("status-grid", None, Some("Tamaño de la terminal"), cx)
-                    .child(format!("{cols}×{rows}"))
-                    .into_any_element(),
             );
         }
         right.push(
@@ -331,7 +351,19 @@ impl Render for StatusBarView {
 
 #[cfg(test)]
 mod tests {
-    use super::home_relative;
+    use super::{AgentState, agents_summary, home_relative};
+
+    #[test]
+    fn agents_summary_reads_as_a_sentence() {
+        assert_eq!(
+            agents_summary(&[
+                (AgentState::NeedsAttention, 1),
+                (AgentState::Working, 2),
+                (AgentState::Finished, 3),
+            ]),
+            "Agentes: 1 necesita atención, 2 trabajando, 3 terminados. Clic para ir al siguiente."
+        );
+    }
 
     #[test]
     fn paths_outside_home_are_kept() {

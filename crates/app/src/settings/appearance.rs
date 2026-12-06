@@ -199,13 +199,13 @@ impl SettingsView {
                     .gap(metrics.spacing_xs())
                     .child(
                         div()
-                            .text_size(metrics.font_size * 0.8125)
+                            .text_size(metrics.text_sm())
                             .when(selected, |this| this.font_weight(FontWeight::SEMIBOLD))
                             .child(label),
                     )
                     .child(
                         div()
-                            .text_size(metrics.font_size * 0.6875)
+                            .text_size(metrics.text_xs())
                             .text_color(ui.subtle)
                             .child(theme.meta.variant.label()),
                     ),

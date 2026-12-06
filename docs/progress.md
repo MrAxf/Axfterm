@@ -2,6 +2,29 @@
 
 Lo más reciente arriba.
 
+- 2026-12-06: pulido de UI/UX tras revisar capturas de Studio (sin funciones
+  nuevas). Paleta: sin consulta lista todas las secciones (antes cortaba a 40
+  y nunca se veían Agentes, Perfiles ni Temas), la lista sigue a la
+  selección, un icono por acción (`actions::icon`, tabla) en lugar del `⌘`
+  de macOS, el ratón mueve la selección (una sola fila resaltada) y elegir
+  un tema avisa como «Siguiente tema». Sidebar: el cursor de teclado hace
+  scroll, proyectos vacíos sin «0» ni chevron («Sin terminales»), el perfil
+  por defecto ya no se repite en cada tarjeta, pista en «Shells» vacío y
+  tooltips con atajo. Pestañas: ancho mínimo 6u (el estado queda junto al
+  nombre), tinte `warning_soft` si piden atención en segundo plano y
+  anillo/subrayado solo con el foco real del teclado. Estado: «Terminado»,
+  «Error» y «Detenido» con icono. `NextAttention` cae en un agente
+  trabajando si no hay alertas; el chip de la barra de estado resume los
+  agentes en su tooltip y el tamaño de la rejilla pasa al tooltip del perfil.
+  Sistema de diseño: escala tipográfica (`metrics/type_scale.rs`), anchos de
+  diálogo (`metrics/overlay.rs`), tokens `divider`, `ghost_*`,
+  `warning_soft`, `danger_soft`, `subtle` con contraste ≥ 4,5:1 garantizado,
+  `warning` propio en Cobalt2 y encabezados `SectionHeader` en tipo oración.
+  Textos: «Activar en Ajustes» en Contenedores/Puertos desactivados, PID/ID,
+  «motor», mensajes de config y perfiles orientados al usuario y glosario en
+  `docs/plan.md`. Studio: escenas `palette-end`, `dock-containers` y
+  `dock-ports`.
+
 - 2026-12-06: release 0.7.0: secciones «Contenedores» y «Puertos» en el
   dock derecho, la ventana recuerda tamaño, posición y maximizado, y el
   cierre solo confirma si la shell ejecuta algo.

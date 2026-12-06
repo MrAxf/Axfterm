@@ -4,15 +4,16 @@
 use axf_agents::AgentKind;
 use axf_config::ProfileId;
 use axf_ui::components::{
-    ControlSize, Icon, IconSize, Kbd, ProfileIcon, ProfileIconSource, StatusDot, SurfaceExt as _,
-    TabStatus, TextField,
+    ControlSize, Icon, IconSize, Kbd, ProfileIcon, ProfileIconSource, SectionHeader, StatusDot,
+    SurfaceExt as _, TabStatus, TextField,
 };
 use axf_ui::gpui::component::input::{InputEvent, InputState};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
     AnyElement, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, HighlightStyle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Window, div,
+    FontWeight, HighlightStyle, InteractiveElement as _, IntoElement, MouseMoveEvent,
+    ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledText, Window, div,
 };
 use axf_ui::{brand, icons, theme};
 use axf_workspace::TabId;
@@ -23,8 +24,16 @@ use crate::keymap::ActiveKeymap;
 use crate::model::AppModel;
 use crate::tab_info;
 
-/// Máximo de resultados visibles.
+/// Máximo de resultados visibles con consulta. Sin consulta se listan todos,
+/// agrupados por sección.
 const MAX_RESULTS: usize = 40;
+
+/// Índices de `scored` (ya ordenado) que se muestran: todos sin consulta y
+/// los [`MAX_RESULTS`] mejores con ella.
+fn visible_indices(scored: &[(i32, usize)], grouped: bool) -> Vec<usize> {
+    let limit = if grouped { usize::MAX } else { MAX_RESULTS };
+    scored.iter().take(limit).map(|(_, index)| *index).collect()
+}
 
 /// Lo que ejecuta un elemento.
 #[derive(Clone, Debug)]
@@ -126,6 +135,8 @@ pub(crate) struct Palette {
     /// `true` sin consulta: se muestran cabeceras de sección.
     grouped: bool,
     selected: usize,
+    /// Desplazamiento de la lista; sus hijos incluyen las cabeceras.
+    scroll: ScrollHandle,
     focus: FocusHandle,
 }
 
@@ -168,6 +179,7 @@ impl Palette {
             visible: Vec::new(),
             grouped: true,
             selected: 0,
+            scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
         };
         palette.refilter(cx);
@@ -191,10 +203,9 @@ impl Palette {
         // Orden estable: a igual puntuación manda el orden de las fuentes.
         scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         self.grouped = query.trim().is_empty();
-        self.visible = scored
+        self.visible = visible_indices(&scored, self.grouped)
             .into_iter()
-            .take(MAX_RESULTS)
-            .map(|(_, index)| Visible {
+            .map(|index| Visible {
                 index,
                 highlights: fuzzy::score(&query, &self.items[index].label)
                     .map(|found| found.indices)
@@ -202,7 +213,32 @@ impl Palette {
             })
             .collect();
         self.selected = 0;
+        self.scroll.scroll_to_item(0);
         cx.notify();
+    }
+
+    /// Hijo de la lista que pinta la fila `position`: con cabeceras de
+    /// sección, cada sección anterior suma uno.
+    fn child_index(&self, position: usize) -> usize {
+        if !self.grouped {
+            return position;
+        }
+        let mut headers = 0;
+        let mut last = None;
+        for visible in self.visible.iter().take(position + 1) {
+            let kind = self.items.get(visible.index).map(|item| item.kind);
+            if kind != last {
+                headers += 1;
+                last = kind;
+            }
+        }
+        position + headers
+    }
+
+    /// Studio: selecciona el último elemento (la selección da la vuelta).
+    #[cfg(feature = "studio")]
+    pub(crate) fn studio_select_last(&mut self, cx: &mut Context<'_, Self>) {
+        self.step(-1, cx);
     }
 
     fn step(&mut self, delta: isize, cx: &mut Context<'_, Self>) {
@@ -211,6 +247,13 @@ impl Palette {
         }
         let len = self.visible.len() as isize;
         self.selected = (self.selected as isize + delta).rem_euclid(len) as usize;
+        // Al volver a la primera fila se enseña también su cabecera.
+        let child = if self.selected == 0 {
+            0
+        } else {
+            self.child_index(self.selected)
+        };
+        self.scroll.scroll_to_item(child);
         cx.notify();
     }
 
@@ -265,7 +308,7 @@ fn collect_items(model: &Entity<AppModel>, cx: &Context<'_, Palette>) -> Vec<Ite
             label: spec.label.to_owned(),
             detail: None,
             status: None,
-            icon: icons::COMMAND,
+            icon: actions::icon(spec.id),
             keys: keymap.and_then(|keymap| keymap.0.display_for(spec.id)),
             command: PaletteCommand::Action(spec),
         });
@@ -346,9 +389,13 @@ impl Palette {
             .rounded(metrics.radius_md())
             .cursor_pointer()
             .when(selected, |this| this.bg(ui.accent_soft))
-            .when(!selected, |this| {
-                this.hover(|this| this.bg(ui.surface_hover))
-            })
+            // El ratón mueve la selección: una sola fila resaltada.
+            .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                if this.selected != position {
+                    this.selected = position;
+                    cx.notify();
+                }
+            }))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.selected = position;
                 this.accept(cx);
@@ -374,7 +421,7 @@ impl Palette {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(metrics.palette_label_size() * 0.9375)
+                            .text_size(metrics.text_base())
                             .text_color(ui.text)
                             .child(label),
                     )
@@ -410,15 +457,11 @@ impl Palette {
 
 fn section_header(label: &'static str, cx: &Context<'_, Palette>) -> AnyElement {
     let metrics = theme::metrics(cx);
-    let ui = theme::tokens(cx);
     div()
         .px(metrics.palette_row_padding_x())
         .pt(metrics.spacing_sm())
         .pb(metrics.spacing_xxs())
-        .text_size(metrics.palette_meta_size())
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(ui.subtle)
-        .child(label.to_uppercase())
+        .child(SectionHeader::new(label))
         .into_any_element()
 }
 
@@ -501,6 +544,7 @@ impl Render for Palette {
                     .max_h(max_height)
                     .p(metrics.spacing_xs())
                     .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
                     .children(rows)
                     .when(empty, |this| {
                         this.child(
@@ -516,6 +560,14 @@ impl Render for Palette {
                                         .text_size(metrics.palette_detail_size())
                                         .text_color(ui.muted)
                                         .child(SharedString::from("Sin resultados")),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(metrics.palette_meta_size())
+                                        .text_color(ui.subtle)
+                                        .child(SharedString::from(
+                                            "Prueba con otro término o pulsa Esc para cerrar.",
+                                        )),
                                 ),
                         )
                     }),
@@ -530,16 +582,24 @@ impl Render for Palette {
                     .border_t_1()
                     .border_color(divider)
                     .bg(ui.background.opacity(0.35))
-                    .child(hint("↑↓", "navegar", cx))
-                    .child(hint("enter", "abrir", cx))
-                    .child(hint("esc", "cerrar", cx)),
+                    .child(hint("↑↓", "Navegar", cx))
+                    .child(hint("Enter", "Abrir", cx))
+                    .child(hint("Esc", "Cerrar", cx)),
             )
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::highlight_ranges;
+    use super::{MAX_RESULTS, highlight_ranges, visible_indices};
+
+    #[test]
+    fn without_query_every_item_is_visible() {
+        let scored: Vec<(i32, usize)> = (0..120).map(|index| (0, index)).collect();
+        assert_eq!(visible_indices(&scored, true).len(), 120);
+        assert_eq!(visible_indices(&scored, false).len(), MAX_RESULTS);
+        assert_eq!(visible_indices(&scored[..3], false), vec![0, 1, 2]);
+    }
 
     #[test]
     fn highlights_merge_contiguous_characters_into_byte_ranges() {

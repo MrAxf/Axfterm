@@ -99,7 +99,7 @@ impl Render for CloseDialog {
             .on_action(cx.listener(|this, _: &nav::Accept, _, cx| this.confirm(cx)))
             .flex()
             .flex_col()
-            .w(metrics.font_size * 30.0)
+            .w(metrics.dialog_width_sm())
             .overlay_surface(ui, metrics)
             .overflow_hidden()
             .child(

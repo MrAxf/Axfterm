@@ -54,7 +54,7 @@ impl SettingsView {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_size(metrics.font_size * 0.8125)
+                            .text_size(metrics.text_sm())
                             .text_color(color)
                             .child(status),
                     )
@@ -213,7 +213,7 @@ fn band(
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(metrics.font_size * 0.8125)
+                .text_size(metrics.text_sm())
                 .child(text.into()),
         )
 }

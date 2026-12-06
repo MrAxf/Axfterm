@@ -40,7 +40,7 @@ impl RenderOnce for Kbd {
             .border_color(ui.border)
             .bg(ui.background)
             .text_color(ui.muted)
-            .text_size(metrics.font_size * 0.625)
+            .text_size(metrics.text_xs())
             .font_family(state.fonts.mono.clone())
             .whitespace_nowrap()
             .child(self.label)

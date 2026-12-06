@@ -127,7 +127,7 @@ impl RenderOnce for Menu {
                         .px(metrics.spacing_sm())
                         .rounded(metrics.radius_sm())
                         .cursor_pointer()
-                        .text_size(metrics.font_size * 0.875)
+                        .text_size(metrics.text_md())
                         .text_color(if checked { ui.accent } else { ui.text })
                         .when(checked, |this| this.bg(ui.surface_hover))
                         .hover(|this| this.bg(ui.surface_hover));
@@ -142,7 +142,7 @@ impl RenderOnce for Menu {
                     if let Some(shortcut) = item.shortcut {
                         row = row.child(
                             div()
-                                .text_size(metrics.font_size * 0.6875)
+                                .text_size(metrics.text_xs())
                                 .text_color(ui.subtle)
                                 .child(shortcut),
                         );

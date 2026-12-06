@@ -52,7 +52,7 @@ impl RenderOnce for Pill {
             .rounded(metrics.radius_full())
             .bg(color.opacity(0.18))
             .text_color(ui.text)
-            .text_size(metrics.font_size * 0.6875)
+            .text_size(metrics.text_xs())
             .when_some(self.icon, |this, icon| {
                 this.child(Icon::new(icon).size(IconSize::Xs).color(color))
             })

@@ -79,6 +79,16 @@ pub struct UiTokens {
     pub shadow: Hsla,
     /// Halo de acento alrededor del panel enfocado.
     pub glow: Hsla,
+    /// Separador translúcido sobre el lienzo (tiras de pestañas, barras).
+    pub divider: Hsla,
+    /// Hover de controles fantasma (sin fondo propio) sobre cualquier capa.
+    pub ghost_hover: Hsla,
+    /// Pulsado de controles fantasma.
+    pub ghost_active: Hsla,
+    /// Advertencia translúcida: pestañas y filas que piden atención.
+    pub warning_soft: Hsla,
+    /// Error translúcido: barras de confirmación destructiva.
+    pub danger_soft: Hsla,
 }
 
 /// Colores de UI tal como los declara un tema: obligatorios y opcionales.
@@ -164,6 +174,16 @@ const ACCENT_SOFT_ALPHA: u8 = 38;
 const ACCENT_MUTED_ALPHA: u8 = 115;
 /// Alfa del halo de foco.
 const GLOW_ALPHA: u8 = 56;
+/// Alfa del texto en separadores translúcidos.
+const DIVIDER_ALPHA: u8 = 15;
+/// Alfa del texto en hover y pulsado de controles fantasma.
+const GHOST_HOVER_ALPHA: u8 = 18;
+const GHOST_ACTIVE_ALPHA: u8 = 31;
+/// Alfa de los tonos de estado suaves.
+const WARNING_SOFT_ALPHA: u8 = 38;
+const DANGER_SOFT_ALPHA: u8 = 20;
+/// Contraste mínimo del texto sutil (WCAG AA para texto pequeño).
+const SUBTLE_MIN_CONTRAST: f64 = 4.5;
 /// Alfa de la sombra en temas oscuros y claros.
 const SHADOW_ALPHA_DARK: u8 = 120;
 const SHADOW_ALPHA_LIGHT: u8 = 30;
@@ -178,6 +198,22 @@ fn derive_chrome(background: Rgb, muted: Rgb) -> Rgb {
     } else {
         background.mix(muted, 0.075)
     }
+}
+
+/// Acerca `color` a `toward` en pasos pequeños hasta que contraste al menos
+/// `min` con todas las `surfaces` (o hasta llegar a `toward`).
+fn readable_on(color: Rgb, surfaces: &[Rgb], toward: Rgb, min: f64) -> Rgb {
+    const STEPS: u8 = 20;
+    for step in 0..=STEPS {
+        let candidate = color.mix(toward, f32::from(step) / f32::from(STEPS));
+        if surfaces
+            .iter()
+            .all(|surface| candidate.contrast(*surface) >= min)
+        {
+            return candidate;
+        }
+    }
+    toward
 }
 
 fn with_alpha(color: Rgb, alpha: u8) -> Rgb {
@@ -223,6 +259,11 @@ impl UiTokens {
             accent_muted: color,
             shadow: color,
             glow: color,
+            divider: color,
+            ghost_hover: color,
+            ghost_active: color,
+            warning_soft: color,
+            danger_soft: color,
         }
     }
 
@@ -238,6 +279,16 @@ impl UiTokens {
         let chrome = source
             .chrome
             .unwrap_or_else(|| derive_chrome(source.background, source.muted));
+        // El texto sutil se pinta sobre el fondo, el chrome y los popovers:
+        // declarado o derivado, se aclara hasta ser legible en los tres.
+        let subtle = readable_on(
+            source
+                .subtle
+                .unwrap_or_else(|| source.muted.mix(source.background, 0.35)),
+            &[source.background, raised, chrome],
+            text,
+            SUBTLE_MIN_CONTRAST,
+        );
         let shadow_alpha = if dark {
             SHADOW_ALPHA_DARK
         } else {
@@ -274,10 +325,7 @@ impl UiTokens {
                 .to_hsla(),
             text: text.to_hsla(),
             muted: source.muted.to_hsla(),
-            subtle: source
-                .subtle
-                .unwrap_or_else(|| source.muted.mix(source.background, 0.35))
-                .to_hsla(),
+            subtle: subtle.to_hsla(),
             accent: accent.to_hsla(),
             accent_text: source
                 .accent_text
@@ -305,6 +353,11 @@ impl UiTokens {
             accent_muted: with_alpha(accent, ACCENT_MUTED_ALPHA).to_hsla(),
             shadow: Rgb::rgba(0, 0, 0, shadow_alpha).to_hsla(),
             glow: with_alpha(accent, GLOW_ALPHA).to_hsla(),
+            divider: with_alpha(text, DIVIDER_ALPHA).to_hsla(),
+            ghost_hover: with_alpha(text, GHOST_HOVER_ALPHA).to_hsla(),
+            ghost_active: with_alpha(text, GHOST_ACTIVE_ALPHA).to_hsla(),
+            warning_soft: with_alpha(source.warning, WARNING_SOFT_ALPHA).to_hsla(),
+            danger_soft: with_alpha(source.danger, DANGER_SOFT_ALPHA).to_hsla(),
         }
     }
 }

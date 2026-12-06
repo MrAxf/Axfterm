@@ -9,7 +9,7 @@ use crate::gpui::{
 };
 use crate::theme;
 
-use super::button::ButtonVariant;
+use super::button::{ButtonVariant, interaction_colors};
 use super::icon::{Icon, IconSize};
 use super::{ClickHandler, ControlSize, Tone, tooltip};
 
@@ -149,23 +149,7 @@ impl RenderOnce for IconButton {
         if self.disabled {
             border = border.map(|border| border.opacity(0.55));
         }
-        let hover = match self.variant {
-            ButtonVariant::Filled => self.tone.hover(ui),
-            ButtonVariant::Outline => match self.tone {
-                Tone::Neutral => ui.surface_hover,
-                tone => tone.color(ui).opacity(0.14),
-            },
-            // Translúcido: el ghost vive sobre chrome, lienzo y overlays.
-            ButtonVariant::Ghost => ui.text.opacity(0.08),
-        };
-        let pressed = match self.variant {
-            ButtonVariant::Filled => self.tone.active(ui),
-            ButtonVariant::Outline => match self.tone {
-                Tone::Neutral => ui.surface_active,
-                tone => tone.color(ui).opacity(0.20),
-            },
-            ButtonVariant::Ghost => ui.text.opacity(0.13),
-        };
+        let (hover, pressed) = interaction_colors(self.variant, self.tone, ui);
         let border_color = if self.focused {
             ui.focus
         } else {

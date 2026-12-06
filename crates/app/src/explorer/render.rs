@@ -1,14 +1,13 @@
 //! Pintado del explorador: cabecera, filas virtualizadas, estados vacíos y
 //! menú de teclado.
 
-use axf_ui::components::{ControlSize, EmptyState, IconButton, IconSize, ListRow};
+use axf_ui::components::{ControlSize, EmptyState, IconButton, IconSize, ListRow, SectionHeader};
 use axf_ui::gpui::component::menu::ContextMenuExt as _;
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
     AnyElement, AppContext as _, ClickEvent, Context, ExternalDragPayload, ExternalPaths,
-    FileDragPaths, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div,
-    uniform_list,
+    FileDragPaths, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div, uniform_list,
 };
 use axf_ui::{icons, theme};
 
@@ -44,14 +43,7 @@ impl ExplorerView {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .pl(metrics.spacing_xs())
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(metrics.palette_meta_size())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(ui.subtle)
-                            .child("ARCHIVOS"),
-                    )
+                    .child(SectionHeader::new("Archivos"))
                     .when_some(project_name, |this, name| {
                         this.child(
                             div()

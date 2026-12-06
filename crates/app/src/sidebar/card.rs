@@ -76,7 +76,7 @@ impl CardChrome {
             } else {
                 transparent_black()
             })
-            .text_size(metrics.font_size * 0.875)
+            .text_size(metrics.text_md())
             .cursor_pointer()
             .when(self.selected, |this| this.bg(ui.accent_soft))
             .when(!self.selected, |this| {

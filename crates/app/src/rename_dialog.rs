@@ -120,7 +120,7 @@ impl Render for RenameDialog {
             .on_action(cx.listener(|_, _: &nav::Cancel, _, cx| cx.emit(RenameDialogEvent::Cancel)))
             .flex()
             .flex_col()
-            .w(metrics.font_size * 28.0)
+            .w(metrics.dialog_width_sm())
             .overlay_surface(ui, metrics)
             .overflow_hidden()
             .child(
@@ -150,7 +150,10 @@ impl Render for RenameDialog {
                         div()
                             .text_size(metrics.palette_detail_size())
                             .text_color(ui.muted)
-                            .child(format!("Vacío = nombre automático ({})", self.auto_title)),
+                            .child(format!(
+                                "Déjalo vacío para usar el nombre automático: {}",
+                                self.auto_title
+                            )),
                     ),
             )
             .child(

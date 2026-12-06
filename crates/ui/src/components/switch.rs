@@ -162,7 +162,7 @@ impl RenderOnce for SwitchField {
                 div()
                     .min_w_0()
                     .line_height(track_h)
-                    .text_size(metrics.font_size * 0.875)
+                    .text_size(metrics.text_md())
                     .text_color(label_color)
                     .child(label),
             );

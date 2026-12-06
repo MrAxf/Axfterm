@@ -4,7 +4,7 @@
 //! con pestañas usa la versión compacta (solo perfiles y atajos).
 
 use axf_config::ProfileId;
-use axf_ui::components::{IconSize, Kbd, ProfileIcon, ProfileIconSource};
+use axf_ui::components::{IconSize, Kbd, ProfileIcon, ProfileIconSource, SectionHeader};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -69,15 +69,8 @@ fn short_command(command: &str) -> String {
     }
 }
 
-fn section(title: &'static str, cx: &App) -> AnyElement {
-    let metrics = theme::metrics(cx);
-    let ui = theme::tokens(cx);
-    div()
-        .text_size(metrics.palette_meta_size())
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(ui.subtle)
-        .child(title.to_uppercase())
-        .into_any_element()
+fn section(title: &'static str, _cx: &App) -> AnyElement {
+    SectionHeader::new(title).into_any_element()
 }
 
 fn profile_card(
@@ -98,7 +91,7 @@ fn profile_card(
         .flex()
         .items_center()
         .gap(metrics.spacing_sm())
-        .w(metrics.font_size * 12.5)
+        .w(metrics.welcome_card_width())
         .p(metrics.spacing_sm())
         .rounded(metrics.radius_lg())
         .bg(ui.text.opacity(0.035))
@@ -134,7 +127,7 @@ fn profile_card(
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(metrics.font_size * 0.875)
+                        .text_size(metrics.text_md())
                         .text_color(ui.text)
                         .overflow_hidden()
                         .whitespace_nowrap()
@@ -174,7 +167,7 @@ fn project_row(
         .px(metrics.spacing_sm())
         .rounded(metrics.radius_md())
         .cursor_pointer()
-        .hover(move |this| this.bg(ui.text.opacity(0.05)))
+        .hover(move |this| this.bg(ui.ghost_hover))
         .on_click(move |_, window, cx| {
             model.update(cx, |model, cx| {
                 model.new_tab(Some(project), None, Some(pane), window, cx);
@@ -189,7 +182,7 @@ fn project_row(
         .child(
             div()
                 .flex_shrink_0()
-                .text_size(metrics.font_size * 0.875)
+                .text_size(metrics.text_md())
                 .text_color(ui.text)
                 .child(name),
         )
@@ -249,14 +242,14 @@ pub(crate) fn render(model: &Entity<AppModel>, pane: PaneId, cx: &App) -> AnyEle
         .flex()
         .flex_col()
         .gap(metrics.spacing_xs())
-        .max_w(metrics.font_size * 25.5)
+        .max_w(metrics.welcome_shortcuts_width())
         .children(keys.into_iter().map(|(label, keys)| {
             div()
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap(metrics.spacing_lg())
-                .text_size(metrics.font_size * 0.8125)
+                .text_size(metrics.text_sm())
                 .text_color(ui.muted)
                 .child(label)
                 .when_some(keys, |this, keys| this.child(Kbd::new(keys)))
@@ -290,14 +283,14 @@ pub(crate) fn render(model: &Entity<AppModel>, pane: PaneId, cx: &App) -> AnyEle
                     .flex_col()
                     .child(
                         div()
-                            .text_size(metrics.font_size * 1.5)
+                            .text_size(metrics.text_display())
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(ui.text)
                             .child("Axfterm"),
                     )
                     .child(
                         div()
-                            .text_size(metrics.font_size * 0.875)
+                            .text_size(metrics.text_md())
                             .text_color(ui.muted)
                             .child("Tus terminales por proyecto, con tus agentes a la vista."),
                     ),

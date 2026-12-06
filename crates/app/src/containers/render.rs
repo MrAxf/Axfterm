@@ -4,15 +4,14 @@
 use axf_containers::tree::Row;
 use axf_containers::{CliError, Container, ContainerState};
 use axf_ui::components::{
-    Button, ControlSize, EmptyState, IconButton, IconSize, ListRow, Pill, StatusDot, TabStatus,
-    Tone,
+    Button, ControlSize, EmptyState, IconButton, IconSize, ListRow, Pill, SectionHeader, StatusDot,
+    TabStatus, Tone,
 };
 use axf_ui::gpui::component::menu::ContextMenuExt as _;
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, anchored, deferred, div,
-    uniform_list,
+    AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Window, anchored, deferred, div, uniform_list,
 };
 use axf_ui::{icons, theme};
 
@@ -89,17 +88,10 @@ impl ContainersView {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .pl(metrics.spacing_xs())
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(metrics.palette_meta_size())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(ui.subtle)
-                            .child("CONTENEDORES"),
-                    )
+                    .child(SectionHeader::new("Contenedores"))
                     .when_some(project_name, |this, name| {
                         let label = if self.show_all {
-                            "todos".to_owned()
+                            "todos los proyectos".to_owned()
                         } else {
                             name.to_string()
                         };
@@ -117,14 +109,15 @@ impl ContainersView {
             .when(has_compose, |header| {
                 header
                     .child(
-                        button("containers-up", icons::ARROW_BAR_UP, "Compose up").on_click(
+                        button("containers-up", icons::ARROW_BAR_UP, "Levantar Compose").on_click(
                             |_, window, cx| window.dispatch_action(Box::new(ComposeUp), cx),
                         ),
                     )
                     .child(
-                        button("containers-down", icons::ARROW_BAR_DOWN, "Compose down…").on_click(
-                            |_, window, cx| window.dispatch_action(Box::new(ComposeDown), cx),
-                        ),
+                        button("containers-down", icons::ARROW_BAR_DOWN, "Bajar Compose…")
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(Box::new(ComposeDown), cx)
+                            }),
                     )
             })
             .when(enabled, |header| {
@@ -168,7 +161,7 @@ impl ContainersView {
                 "Bajar",
             ),
             Confirm::ComposeDown { stack: None } => (
-                "¿Compose down del proyecto? Se borran sus contenedores y redes.".to_owned(),
+                "¿Bajar el Compose del proyecto? Se borran sus contenedores y redes.".to_owned(),
                 "Bajar",
             ),
         };
@@ -185,7 +178,7 @@ impl ContainersView {
                 .rounded(metrics.radius_md())
                 .border_1()
                 .border_color(Tone::Danger.color(ui).opacity(0.5))
-                .bg(Tone::Danger.color(ui).opacity(0.08))
+                .bg(ui.danger_soft)
                 .child(
                     div()
                         .text_size(metrics.palette_detail_size())
@@ -232,10 +225,20 @@ impl ContainersView {
         if self.engine.is_none() {
             return EmptyState::new(
                 icons::CONTAINER,
-                "Contenedores desactivados",
-                "Actívalos con enabled = true en [containers] de config.toml.",
+                "Contenedores está desactivado",
+                "Actívalo para ver los contenedores de este proyecto.",
             )
             .compact()
+            .action(
+                Button::new("containers-enable", "Activar en Ajustes")
+                    .icon(icons::SETTINGS)
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(
+                            Box::new(crate::actions::settings_section::Containers),
+                            cx,
+                        );
+                    }),
+            )
             .into_any_element();
         }
         match &self.load {
@@ -269,7 +272,10 @@ impl ContainersView {
         if self.rows.is_empty() {
             let this = cx.entity().downgrade();
             let (title, detail) = if self.show_all {
-                ("Sin contenedores", "El engine no tiene contenedores.")
+                (
+                    "Sin contenedores",
+                    "El motor de contenedores no tiene ninguno.",
+                )
             } else {
                 (
                     "Sin contenedores en este proyecto",

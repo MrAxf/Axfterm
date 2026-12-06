@@ -2,8 +2,7 @@
 
 use crate::gpui::prelude::FluentBuilder as _;
 use crate::gpui::{
-    AnyElement, App, FontWeight, IntoElement, ParentElement, RenderOnce, SharedString, Styled,
-    Window, div,
+    AnyElement, App, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div,
 };
 use crate::theme;
 
@@ -74,11 +73,11 @@ impl RenderOnce for EmptyState {
 
         let title = div()
             .text_size(if self.compact {
-                metrics.font_size * 0.9375
+                metrics.text_base()
             } else {
-                metrics.font_size * 1.05
+                metrics.text_title()
             })
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(metrics.title_weight())
             .text_color(ui.text)
             .child(self.title.clone());
 
@@ -111,9 +110,9 @@ impl RenderOnce for EmptyState {
 
         root.child(
             div()
-                .max_w(metrics.font_size * 26.0)
+                .max_w(metrics.prose_width())
                 .text_center()
-                .text_size(metrics.font_size * 0.8125)
+                .text_size(metrics.text_sm())
                 .child(self.description.clone()),
         )
         .when_some(self.action, |this, action| this.child(action))

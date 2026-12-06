@@ -115,6 +115,12 @@ impl SidebarView {
                 .map(RowKey::Tab)
                 .or_else(|| self.rows(cx).first().map(SidebarRow::key));
         }
+        if let Some(index) = self
+            .cursor
+            .and_then(|key| self.rows(cx).iter().position(|row| row.key() == key))
+        {
+            self.scroll.scroll_to_item(index);
+        }
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -151,6 +157,8 @@ impl SidebarView {
             None => 0,
         };
         self.cursor = Some(rows[next].key());
+        // Cada fila es un hijo directo de la lista: el índice coincide.
+        self.scroll.scroll_to_item(next);
         cx.notify();
     }
 

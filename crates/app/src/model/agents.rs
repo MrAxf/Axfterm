@@ -319,8 +319,9 @@ impl AppModel {
         }
     }
 
-    /// Siguiente pestaña que pide atención (luego error/terminado), en orden
-    /// de sidebar y empezando tras la enfocada.
+    /// Siguiente pestaña que pide atención (luego error/terminado y, si no
+    /// hay alertas, un agente trabajando), en orden de sidebar y empezando
+    /// tras la enfocada.
     pub(crate) fn next_attention(&self) -> Option<TabId> {
         let order: Vec<TabId> = self
             .workspace
@@ -339,8 +340,7 @@ impl AppModel {
             .chain(order[..start.min(order.len())].iter());
         let alerts: Vec<(TabId, u8)> = rotated
             .filter_map(|tab| Some((*tab, self.agents.state(*tab)?)))
-            .filter(|(_, state)| state.is_terminal_alert())
-            .map(|(tab, state)| (tab, state.priority()))
+            .filter_map(|(tab, state)| Some((tab, attention_rank(state)?)))
             .collect();
         let best = alerts.iter().map(|(_, priority)| *priority).max()?;
         alerts
@@ -350,9 +350,37 @@ impl AppModel {
     }
 }
 
+/// Orden de [`AppModel::next_attention`]: las alertas antes que el trabajo
+/// en curso; inactivos y detenidos no cuentan.
+fn attention_rank(state: AgentState) -> Option<u8> {
+    if state.is_terminal_alert() {
+        Some(10 + state.priority())
+    } else if state == AgentState::Working {
+        Some(state.priority())
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alerts_rank_above_working_agents() {
+        let working = attention_rank(AgentState::Working);
+        assert!(working.is_some());
+        for alert in [
+            AgentState::NeedsAttention,
+            AgentState::Error,
+            AgentState::Finished,
+        ] {
+            assert!(attention_rank(alert) > working, "{alert:?}");
+        }
+        assert!(attention_rank(AgentState::NeedsAttention) > attention_rank(AgentState::Error));
+        assert_eq!(attention_rank(AgentState::Idle), None);
+        assert_eq!(attention_rank(AgentState::Stopped), None);
+    }
 
     fn status(state: ProgramState) -> ProgramStatus {
         ProgramStatus {

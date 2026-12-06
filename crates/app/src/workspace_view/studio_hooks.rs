@@ -38,11 +38,23 @@ impl WorkspaceView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if !matches!(self.overlay, Some(super::Overlay::Settings { .. })) {
-            self.open_settings(window, cx);
+        self.open_settings_at(section, window, cx);
+    }
+
+    /// Paleta abierta con la selección en su último elemento.
+    pub(crate) fn studio_palette_last(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if !matches!(self.overlay, Some(super::Overlay::Palette { .. })) {
+            self.open_palette(window, cx);
         }
-        if let Some(super::Overlay::Settings { view, .. }) = &self.overlay {
-            view.update(cx, |view, cx| view.studio_section(section, cx));
+        // Como haría el teclado: con la paleta ya pintada una vez. El primer
+        // frame aún no conoce el overflow de la lista y descartaría el scroll.
+        if let Some(super::Overlay::Palette { view, .. }) = &self.overlay {
+            let view = view.clone();
+            window.on_next_frame(move |window, _| {
+                window.on_next_frame(move |_, cx| {
+                    view.update(cx, |view, cx| view.studio_select_last(cx));
+                });
+            });
         }
     }
 

@@ -53,7 +53,7 @@ impl SidebarView {
             .px(metrics.spacing_sm())
             .py(metrics.spacing_xs())
             .border_t_1()
-            .border_color(ui.text.opacity(0.06))
+            .border_color(ui.divider)
             .children(buttons)
             .into_any_element()
     }

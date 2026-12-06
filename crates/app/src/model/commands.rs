@@ -55,7 +55,10 @@ impl AppModel {
             .profile_or_default(profile.as_ref().or(project_profile.as_ref()))
             .cloned()
         else {
-            self.notify_warning("No hay perfiles en config.toml.", cx);
+            self.notify_warning(
+                "No hay perfiles configurados. Añade uno en Ajustes › Perfiles.",
+                cx,
+            );
             return None;
         };
         match self

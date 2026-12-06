@@ -182,8 +182,35 @@ sale del tema activo.
   que aparece con el scroll o el ratón, se arrastra y se desvanece.
 - **Studio** (`scripts/studio.ps1`, feature `studio`): arranca la app con un
   fixture de 3 proyectos y agentes en todos los estados, captura escenas fijas
-  (6 temas, fuente 12/17, paleta, bienvenida) en `target/studio/shots/` y
+  (6 temas, fuente 12/17, paleta, panel derecho, bienvenida) en `target/studio/shots/` y
   sale. Nunca entra en release.
+
+## Pulido de UI/UX (tras 0.7.0)
+
+Revisión con capturas de Studio; correcciones sin funciones nuevas.
+
+- **Escala tipográfica** con nombre (`metrics/type_scale.rs`: `text_xs` …
+  `text_display`, `title_weight`) y anchos de diálogo en
+  `metrics/overlay.rs`: las vistas no multiplican `font_size` a mano.
+- **Tokens** `divider`, `ghost_hover`/`ghost_active`, `warning_soft` y
+  `danger_soft` en lugar de alfas sueltas; `subtle` se aclara hasta 4,5:1
+  sobre fondo, chrome y popovers (también en temas de usuario).
+- **Estado sin depender del color**: «Terminado», «Error» y «Detenido» se
+  pintan con su icono; las pestañas en segundo plano que piden atención se
+  tiñen.
+- **Encabezados en tipo oración** (`SectionHeader`), no en mayúsculas.
+- **Foco**: el anillo del panel y el subrayado de la pestaña activa siguen
+  al foco real del teclado, no solo al panel activo del modelo.
+
+### Glosario de la UI
+
+| Término | Qué es |
+|---|---|
+| terminal | una pestaña (shell o agente); «Nueva terminal», «Cerrar terminal» |
+| panel | un grupo de pestañas dentro del área central; «Dividir», «Cerrar panel» |
+| barra lateral | la lista de proyectos de la izquierda |
+| panel derecho | el dock de Archivos, Contenedores y Puertos |
+| proyecto | una carpeta de la barra lateral; se añade con «Añadir proyecto…» |
 
 ## Panel de ajustes
 

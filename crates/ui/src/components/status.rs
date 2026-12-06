@@ -89,6 +89,16 @@ impl TabStatus {
         matches!(self, Self::Working)
     }
 
+    /// `true` cuando el estado se pinta con su icono en vez de un punto:
+    /// así «Terminado» no se confunde con «En ejecución» ni «Detenido» con
+    /// «Inactivo» aunque no se distingan los colores.
+    pub const fn uses_icon(self) -> bool {
+        matches!(
+            self,
+            Self::Working | Self::Finished | Self::Error | Self::Stopped
+        )
+    }
+
     /// `true` cuando el punto debe pulsar para pedir atención.
     pub const fn is_pulsing(self) -> bool {
         matches!(self, Self::Attention)
@@ -110,8 +120,9 @@ impl TabStatus {
 
 /// Punto de estado compacto para pestañas y filas.
 ///
-/// `Working` se pinta como spinner con el acento; `Attention` pulsa; el resto
-/// es un punto del color del estado. Ocupa siempre el mismo carril
+/// `Working` se pinta como spinner con el acento; `Finished`, `Error` y
+/// `Stopped` con su icono; `Attention` es un punto que pulsa; `Running` e
+/// `Idle`, un punto del color del estado. Ocupa siempre el mismo carril
 /// (`metrics.icon_sm()`) para que el texto vecino no salte al cambiar.
 #[derive(IntoElement, Clone, Copy, Debug)]
 pub struct StatusDot {
@@ -136,12 +147,12 @@ impl RenderOnce for StatusDot {
             .justify_center()
             .flex_shrink_0()
             .size(metrics.icon_sm());
-        if self.status.is_spinning() {
+        if self.status.uses_icon() {
             return lane.child(
                 Icon::new(self.status.icon())
                     .size(IconSize::Sm)
                     .color(color)
-                    .spin(true),
+                    .spin(self.status.is_spinning()),
             );
         }
         let dot = div()

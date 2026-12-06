@@ -3,15 +3,14 @@
 
 use axf_ports::PortsError;
 use axf_ui::components::{
-    Button, ControlSize, EmptyState, IconButton, IconSize, ListRow, Pill, StatusDot, TabStatus,
-    Tone,
+    Button, ControlSize, EmptyState, IconButton, IconSize, ListRow, Pill, SectionHeader, StatusDot,
+    TabStatus, Tone,
 };
 use axf_ui::gpui::component::menu::ContextMenuExt as _;
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, anchored, deferred, div,
-    uniform_list,
+    AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Window, anchored, deferred, div, uniform_list,
 };
 use axf_ui::{icons, theme};
 
@@ -35,7 +34,7 @@ impl PortsView {
             .and_then(|id| self.model.read(cx).workspace.project(id))
             .map(|project| project.name.clone());
         let label = if self.showing_all() {
-            Some("todos".to_owned())
+            Some("todos los proyectos".to_owned())
         } else {
             project_name.map(|name| name.to_string())
         };
@@ -64,14 +63,7 @@ impl PortsView {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .pl(metrics.spacing_xs())
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(metrics.palette_meta_size())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(ui.subtle)
-                            .child("PUERTOS"),
-                    )
+                    .child(SectionHeader::new("Puertos"))
                     .when_some(label, |this, label| {
                         this.child(
                             div()
@@ -118,7 +110,7 @@ impl PortsView {
         let metrics = theme::metrics(cx);
         let ui = theme::tokens(cx);
         let question = format!(
-            "¿Cerrar «{label}» (pid {pid})? Se fuerza el cierre del proceso y de sus hijos; \
+            "¿Cerrar «{label}» (PID {pid})? Se fuerza el cierre del proceso y de sus hijos; \
              lo que no haya guardado se pierde."
         );
         let accept = cx.entity().downgrade();
@@ -134,7 +126,7 @@ impl PortsView {
                 .rounded(metrics.radius_md())
                 .border_1()
                 .border_color(Tone::Danger.color(ui).opacity(0.5))
-                .bg(Tone::Danger.color(ui).opacity(0.08))
+                .bg(ui.danger_soft)
                 .child(
                     div()
                         .text_size(metrics.palette_detail_size())
@@ -170,10 +162,18 @@ impl PortsView {
         if !self.enabled {
             return EmptyState::new(
                 icons::PLUG_CONNECTED,
-                "Puertos desactivados",
-                "Actívalos con enabled = true en [ports] de config.toml.",
+                "Puertos está desactivado",
+                "Actívalo para ver los servidores que escuchan en este proyecto.",
             )
             .compact()
+            .action(
+                Button::new("ports-enable", "Activar en Ajustes")
+                    .icon(icons::SETTINGS)
+                    .on_click(|_, window, cx| {
+                        window
+                            .dispatch_action(Box::new(crate::actions::settings_section::Ports), cx);
+                    }),
+            )
             .into_any_element();
         }
         match &self.load {
@@ -282,7 +282,7 @@ impl PortsView {
             .owner
             .is_some_and(|owner| Some(owner.project) == self.project);
         let detail = format!(
-            "{} · pid {} · {}",
+            "{} · PID {} · {}",
             row.name,
             row.entry.pid,
             row.entry.address_label()
@@ -358,7 +358,7 @@ impl PortsView {
             .when(row.killable(), |actions| {
                 actions.child(button(
                     "kill",
-                    icons::TRASH,
+                    icons::CIRCLE_X,
                     "Cerrar el proceso…",
                     RowAction::Kill,
                 ))

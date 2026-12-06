@@ -20,6 +20,7 @@ use crate::palette::{Palette, PaletteCommand, PaletteEvent};
 use crate::panes::PaneGroupView;
 use crate::rename_dialog::RenameDialog;
 use crate::right_dock::{self, RightDockEvent, RightDockView};
+use crate::settings::draft::SettingsSection;
 use crate::settings::{SettingsEvent, SettingsView};
 use crate::sidebar::rows::SidebarFilter;
 use crate::sidebar::{SidebarEvent, SidebarView};
@@ -184,6 +185,21 @@ impl WorkspaceView {
         cx.notify();
     }
 
+    /// Abre los ajustes (si no lo están) en `section`.
+    fn open_settings_at(
+        &mut self,
+        section: SettingsSection,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !matches!(self.overlay, Some(Overlay::Settings { .. })) {
+            self.open_settings(window, cx);
+        }
+        if let Some(Overlay::Settings { view, .. }) = &self.overlay {
+            view.update(cx, |view, cx| view.show_section(section, cx));
+        }
+    }
+
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if matches!(self.overlay, Some(Overlay::Settings { .. })) {
             self.close_overlay(window, cx);
@@ -225,11 +241,9 @@ impl WorkspaceView {
                     model.new_tab(None, Some(profile), None, window, cx);
                 });
             }
-            PaletteCommand::Theme(name) => self.model.update(cx, |model, cx| {
-                model.config.ui.theme = name;
-                model.apply_appearance(cx);
-                cx.notify();
-            }),
+            PaletteCommand::Theme(name) => self
+                .model
+                .update(cx, |model, cx| model.preview_theme(name, cx)),
         }
     }
 
@@ -515,15 +529,23 @@ impl Render for WorkspaceView {
                 this.with_model(window, cx, |model, window, cx| {
                     match model.next_attention() {
                         Some(tab) => model.activate_tab(tab, window, cx),
-                        None => {
-                            model.notify_info("Ningún agente necesita atención", None, None, cx)
-                        }
+                        None => model.notify_info("No hay agentes activos", None, None, cx),
                     }
                 });
             }))
             .on_action(cx.listener(|this, _: &actions::NextTheme, _, cx| {
                 this.model.update(cx, |model, cx| model.next_theme(cx));
             }))
+            .on_action(cx.listener(
+                |this, _: &actions::settings_section::Containers, window, cx| {
+                    this.open_settings_at(SettingsSection::Containers, window, cx);
+                },
+            ))
+            .on_action(
+                cx.listener(|this, _: &actions::settings_section::Ports, window, cx| {
+                    this.open_settings_at(SettingsSection::Ports, window, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &actions::OpenSettings, window, cx| {
                 this.open_settings(window, cx)
             }))

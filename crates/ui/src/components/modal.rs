@@ -111,7 +111,7 @@ impl RenderOnce for Modal {
             .flex()
             .flex_col()
             .gap(metrics.spacing_md())
-            .w(self.width.unwrap_or(metrics.font_size * 34.0))
+            .w(self.width.unwrap_or(metrics.dialog_width()))
             .max_w(crate::gpui::relative(0.92))
             .p(metrics.spacing_lg())
             .overlay_surface(ui, metrics)
@@ -131,13 +131,14 @@ impl RenderOnce for Modal {
                             .gap(metrics.spacing_xxs())
                             .child(
                                 div()
-                                    .text_size(metrics.font_size * 1.05)
+                                    .text_size(metrics.text_title())
+                                    .font_weight(metrics.title_weight())
                                     .child(self.title.clone()),
                             )
                             .when_some(self.description.clone(), |this, description| {
                                 this.child(
                                     div()
-                                        .text_size(metrics.font_size * 0.8125)
+                                        .text_size(metrics.text_sm())
                                         .text_color(ui.muted)
                                         .child(description),
                                 )

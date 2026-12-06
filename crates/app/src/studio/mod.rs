@@ -13,9 +13,9 @@ mod fixture;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use axf_ui::gpui::{AnyWindowHandle, App, AsyncApp, Context, Entity, Window};
+use axf_ui::gpui::{Action, AnyWindowHandle, App, AsyncApp, Context, Entity, Window};
 
-use crate::actions::OpenPalette;
+use crate::actions::{FocusContainers, FocusPorts, OpenPalette};
 use crate::model::Startup;
 use crate::settings::draft::SettingsSection;
 use crate::workspace_view::WorkspaceView;
@@ -45,6 +45,11 @@ enum Scene {
     Font(f32),
     /// Paleta abierta.
     Palette,
+    /// Paleta abierta con la selección en el último elemento: comprueba que
+    /// se listan todas las secciones y que la lista sigue a la selección.
+    PaletteEnd,
+    /// One Dark tras despachar una acción (secciones del panel derecho).
+    Action(fn() -> Box<dyn Action>),
     /// Panel de ajustes abierto en una sección.
     Settings(SettingsSection),
     /// Workspace vacío: pantalla de bienvenida.
@@ -61,6 +66,12 @@ const SCENES: &[(&str, Scene)] = &[
     ("font-12", Scene::Font(12.0)),
     ("font-17", Scene::Font(17.0)),
     ("palette", Scene::Palette),
+    ("palette-end", Scene::PaletteEnd),
+    (
+        "dock-containers",
+        Scene::Action(|| Box::new(FocusContainers)),
+    ),
+    ("dock-ports", Scene::Action(|| Box::new(FocusPorts))),
     ("settings", Scene::Settings(SettingsSection::Appearance)),
     (
         "settings-terminal",
@@ -163,6 +174,14 @@ pub(crate) async fn run(
                 Scene::Palette => {
                     view.studio_appearance("One Dark", 14.0, cx);
                     window.dispatch_action(Box::new(OpenPalette), cx);
+                }
+                Scene::PaletteEnd => {
+                    view.studio_appearance("One Dark", 14.0, cx);
+                    view.studio_palette_last(window, cx);
+                }
+                Scene::Action(build) => {
+                    view.studio_appearance("One Dark", 14.0, cx);
+                    window.dispatch_action(build(), cx);
                 }
                 Scene::Settings(section) => {
                     view.studio_appearance("One Dark", 14.0, cx);

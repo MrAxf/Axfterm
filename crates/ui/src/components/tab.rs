@@ -157,7 +157,7 @@ impl RenderOnce for TabView {
         let close = self.closable.then(|| {
             let mut button = IconButton::new(format!("{}-close", self.id), crate::icons::CLOSE)
                 .size(ControlSize::Xs)
-                .tooltip("Cerrar pestaña");
+                .tooltip("Cerrar terminal");
             if let Some(handler) = self.on_close.clone() {
                 button = button.on_click(move |event, window, cx| {
                     cx.stop_propagation();
@@ -237,9 +237,15 @@ impl RenderOnce for TabView {
                 this.tooltip(tooltip::text_tooltip(label))
             })
             .when(active, |this| this.bg(selected_bg))
+            // Una pestaña en segundo plano que pide atención se tiñe: el punto
+            // solo es fácil de pasar por alto.
+            .when(
+                !active && matches!(status, Some(TabStatus::Attention)),
+                |this| this.bg(ui.warning_soft),
+            )
             .when(!active, |this| {
-                this.hover(move |this| this.bg(ui.text.opacity(0.06)).text_color(ui.text))
-                    .active(move |this| this.bg(ui.text.opacity(0.1)))
+                this.hover(move |this| this.bg(ui.ghost_hover).text_color(ui.text))
+                    .active(move |this| this.bg(ui.ghost_active))
             })
             .when_some(on_click, |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))

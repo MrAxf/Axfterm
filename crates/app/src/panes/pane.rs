@@ -6,8 +6,9 @@
 use axf_ui::components::{Button, EmptyState, SurfaceExt as _};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, Context, DragMoveEvent, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Render, ScrollHandle, Styled as _, Window, div, relative,
+    AnyElement, Context, DragMoveEvent, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle, Styled as _, Window, div,
+    relative,
 };
 use axf_ui::{icons, theme};
 use axf_workspace::{PaneId, TabId};
@@ -34,6 +35,8 @@ pub(crate) struct PaneView {
     pub(super) auto_scrolling: bool,
     /// Pestaña activa que ya se desplazó a la vista.
     pub(super) revealed: Option<TabId>,
+    /// El teclado está en este panel (calculado en cada render).
+    pub(super) keyboard: bool,
 }
 
 impl std::fmt::Debug for PaneView {
@@ -57,7 +60,25 @@ impl PaneView {
             auto_scroll: None,
             auto_scrolling: false,
             revealed: None,
+            keyboard: false,
         }
+    }
+
+    /// `true` si el teclado está en este panel: es el enfocado del modelo y,
+    /// si muestra una terminal, esta tiene el foco real. Con la sidebar, el
+    /// panel derecho o un diálogo enfocados, el panel no se marca.
+    fn has_keyboard(&self, window: &Window, cx: &Context<'_, Self>) -> bool {
+        let model = self.model.read(cx);
+        if model.workspace.focused().pane != self.pane {
+            return false;
+        }
+        model
+            .workspace
+            .pane(self.pane)
+            .and_then(|pane| pane.active)
+            .and_then(|tab| model.workspace.tab(tab))
+            .and_then(|tab| model.terminal_view(tab.terminal_id))
+            .is_none_or(|view| view.focus_handle(cx).contains_focused(window, cx))
     }
 
     fn render_body(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> AnyElement {
@@ -124,7 +145,8 @@ impl Render for PaneView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let metrics = theme::metrics(cx);
         let ui = theme::tokens(cx);
-        let focused = self.model.read(cx).workspace.focused().pane == self.pane;
+        self.keyboard = self.has_keyboard(window, cx);
+        let focused = self.keyboard;
         let multi = self.model.read(cx).workspace.layout().leaves().len() > 1;
         let pane = self.pane;
         let edge = metrics.tab_drop_edge_ratio();
@@ -132,8 +154,9 @@ impl Render for PaneView {
         let body = self.render_body(window, cx);
         let overlay = self.render_drop_overlay(cx);
         let canvas = theme::terminal_palette(cx).background;
-        // Tarjeta de lienzo: con varios paneles, el enfocado lleva anillo y
-        // halo de acento; con uno solo no hace falta marcarlo.
+        // Tarjeta de lienzo: con varios paneles, el que tiene el teclado lleva
+        // anillo y halo de acento; con uno solo basta el subrayado de la
+        // pestaña activa.
         div()
             .flex()
             .flex_col()

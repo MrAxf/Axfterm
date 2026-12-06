@@ -35,7 +35,7 @@ impl Render for TooltipBubble {
             .border_color(ui.border)
             .bg(ui.surface_raised)
             .text_color(ui.text)
-            .text_size(metrics.font_size * 0.75)
+            .text_size(metrics.text_xs())
             .child(self.text.clone())
     }
 }

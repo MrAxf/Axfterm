@@ -133,6 +133,24 @@ mod tests {
                 entry.name,
                 accent_text.contrast(accent)
             );
+            let subtle = Rgb::from(theme.ui.subtle);
+            for (surface, name) in [
+                (background, "fondo"),
+                (Rgb::from(theme.ui.chrome), "chrome"),
+                (Rgb::from(theme.ui.surface_raised), "popover"),
+            ] {
+                assert!(
+                    subtle.contrast(surface) >= 4.5,
+                    "{}: subtle sobre {name} {:.2}",
+                    entry.name,
+                    subtle.contrast(surface)
+                );
+            }
+            assert_ne!(
+                theme.ui.warning, theme.ui.accent,
+                "{}: advertencia y acento deben distinguirse",
+                entry.name
+            );
             let focus = Rgb::from(theme.ui.focus);
             assert!(
                 focus.contrast(background) >= 3.0,

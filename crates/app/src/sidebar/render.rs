@@ -1,15 +1,16 @@
 //! Pintado de la sidebar: cabecera, filas y pie.
 
 use axf_ui::components::{
-    ControlSize, Icon, IconButton, IconSize, ListRow, SegmentedControl, StatusDot, with_hand,
+    ControlSize, Icon, IconButton, IconSize, ListRow, SectionHeader, SegmentedControl, StatusDot,
+    with_hand,
 };
 use axf_ui::gpui::component::button::{Button as KitButton, ButtonVariants as _};
 use axf_ui::gpui::component::menu::DropdownMenu as _;
 use axf_ui::gpui::component::{Icon as KitIcon, Sizable as _, Size as KitSize};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    Anchor, AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, ParentElement as _,
-    Styled as _, Window, div,
+    Anchor, AnyElement, App, ClickEvent, Context, IntoElement, ParentElement as _, Styled as _,
+    Window, div,
 };
 use axf_ui::metrics::UiMetrics;
 use axf_ui::{icons, theme};
@@ -25,7 +26,6 @@ use crate::tab_info;
 impl SidebarView {
     pub(super) fn render_header(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let metrics = theme::metrics(cx);
-        let ui = theme::tokens(cx);
         let selected = match self.filter {
             SidebarFilter::All => 0,
             SidebarFilter::Agents => 1,
@@ -42,16 +42,17 @@ impl SidebarView {
                 div()
                     .flex_1()
                     .pl(metrics.spacing_xs())
-                    .text_size(metrics.palette_meta_size())
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(ui.subtle)
-                    .child("PROYECTOS"),
+                    .child(SectionHeader::new("Proyectos")),
             )
             .child(
                 IconButton::new("sidebar-add-project", icons::FOLDER_PLUS)
                     .size(ControlSize::Sm)
                     .icon_size(IconSize::Md)
-                    .tooltip("Añadir carpeta local")
+                    .tooltip(crate::titlebar::tooltip(
+                        "Añadir proyecto…",
+                        "project.add",
+                        cx,
+                    ))
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(AddProject), cx)),
             )
             .child(add_project_menu(metrics));
@@ -152,13 +153,17 @@ impl SidebarView {
         let click = self.model.clone();
         let add = self.model.clone();
         let remove = self.model.clone();
+        // Un proyecto sin terminales no tiene nada que desplegar ni contar:
+        // sin chevron ni «0», y una pista en su lugar.
+        let empty = *count == 0;
         let trailing = match urgent.filter(|_| !*expanded) {
             Some(state) => StatusDot::new(tab_info::agent_status(state)).into_any_element(),
+            None if empty => div().into_any_element(),
             None => div()
                 .min_w(metrics.control_height_xs())
                 .px(metrics.spacing_xs())
                 .rounded(metrics.radius_full())
-                .bg(ui.text.opacity(0.07))
+                .bg(ui.ghost_hover)
                 .flex()
                 .justify_center()
                 .text_size(metrics.palette_meta_size())
@@ -167,7 +172,8 @@ impl SidebarView {
                 .into_any_element(),
         };
         ListRow::new(format!("project-{}", project.get()), name.clone())
-            .disclosure(Some(*expanded))
+            .disclosure((!empty).then_some(*expanded))
+            .disclosure_lane(true)
             .emphasis(true)
             .icon(if host.is_some() {
                 icons::BRAND_LINUX
@@ -175,6 +181,7 @@ impl SidebarView {
                 icons::FOLDER
             })
             .when_some(host.clone(), |row, host| row.detail(host))
+            .when(empty && host.is_none(), |row| row.detail("Sin terminales"))
             .focused(keyboard)
             .trailing(trailing)
             .actions(
@@ -196,7 +203,7 @@ impl SidebarView {
                         IconButton::new(format!("project-remove-{}", project.get()), icons::CLOSE)
                             .size(ControlSize::Xs)
                             .icon_size(IconSize::Xs)
-                            .tooltip("Quitar proyecto (cierra sus terminales)")
+                            .tooltip("Quitar proyecto y cerrar sus terminales")
                             .on_click(move |_, window, cx| {
                                 remove.update(cx, |model, cx| {
                                     model.request_close(CloseTarget::Project(project), window, cx);
@@ -222,7 +229,11 @@ impl SidebarView {
                 "Ningún agente activo",
                 "Ábrelo con los botones de abajo o desde la paleta de comandos.",
             ),
-            SidebarFilter::Shells => (icons::TERMINAL, "No hay shells abiertas", ""),
+            SidebarFilter::Shells => (
+                icons::TERMINAL,
+                "No hay shells abiertas",
+                "Abre una con el botón + de un proyecto o con Nueva terminal.",
+            ),
             SidebarFilter::All => (
                 icons::FOLDER_PLUS,
                 "Sin proyectos",
@@ -240,7 +251,7 @@ impl SidebarView {
             .child(Icon::new(icon).size(IconSize::Lg).color(ui.subtle))
             .child(
                 div()
-                    .text_size(metrics.font_size * 0.875)
+                    .text_size(metrics.text_md())
                     .text_color(ui.muted)
                     .child(title),
             )

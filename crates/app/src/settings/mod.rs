@@ -209,9 +209,9 @@ impl SettingsView {
             .update(cx, |state, cx| state.set_value(exclude, window, cx));
     }
 
-    /// Studio: muestra una sección.
-    #[cfg(feature = "studio")]
-    pub(crate) fn studio_section(&mut self, section: SettingsSection, cx: &mut Context<'_, Self>) {
+    /// Abre el panel directamente en `section` (p. ej. desde el aviso de una
+    /// sección desactivada del panel derecho).
+    pub(crate) fn show_section(&mut self, section: SettingsSection, cx: &mut Context<'_, Self>) {
         self.select_section(section, cx);
     }
 
@@ -326,7 +326,7 @@ impl SettingsView {
                     .px(metrics.spacing_sm())
                     .rounded(metrics.radius_md())
                     .cursor_pointer()
-                    .text_size(metrics.font_size * 0.875)
+                    .text_size(metrics.text_md())
                     .text_color(if selected { ui.text } else { ui.muted })
                     .when(selected, |this| this.bg(ui.accent_soft))
                     .when(!selected, |this| {

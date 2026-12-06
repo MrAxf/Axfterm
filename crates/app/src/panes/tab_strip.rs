@@ -34,7 +34,8 @@ impl PaneView {
         let Some(pane) = model.workspace.pane(pane_id) else {
             return div().into_any_element();
         };
-        let pane_focused = model.workspace.focused().pane == pane_id;
+        let pane_focused = self.keyboard;
+        let new_tab_tooltip = crate::titlebar::tooltip("Nueva terminal", "tab.new", cx);
         let entries: Vec<_> = pane
             .tabs
             .iter()
@@ -187,7 +188,7 @@ impl PaneView {
                 IconButton::new(format!("pane-new-{}", pane_id.get()), icons::PLUS)
                     .size_px(metrics.control_height_xs())
                     .icon_size(IconSize::Sm)
-                    .tooltip("Nueva terminal")
+                    .tooltip(new_tab_tooltip)
                     .on_click(move |_, window, cx| {
                         new_tab.update(cx, |model, cx| {
                             model.new_tab(None, None, Some(pane_id), window, cx);
@@ -199,7 +200,7 @@ impl PaneView {
                     .icon(KitIcon::default().path(icons::CHEVRON_DOWN))
                     .ghost()
                     .xsmall()
-                    .tooltip("Perfiles, agentes y panel")
+                    .tooltip("Perfiles, agentes y divisiones")
                     .dropdown_menu(move |mut menu, _, _| {
                         for (id, name) in profiles.clone() {
                             let model = menu_model.clone();
@@ -252,7 +253,7 @@ impl PaneView {
             .w_full()
             .pl(metrics.spacing_xs())
             .border_b_1()
-            .border_color(ui.text.opacity(0.06))
+            .border_color(ui.divider)
             .child(zone)
             .child(actions)
             .into_any_element()

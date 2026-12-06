@@ -287,7 +287,7 @@ impl RenderOnce for ListRow {
             } else {
                 transparent_black()
             })
-            .text_size(metrics.font_size * 0.875)
+            .text_size(metrics.text_md())
             .cursor_pointer()
             .role(Role::Button)
             .aria_label(self.label.clone())

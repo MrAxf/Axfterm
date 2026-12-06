@@ -107,7 +107,7 @@ impl RenderOnce for AgentCard {
                         .flex_shrink_0()
                         .px(metrics.spacing_xs())
                         .rounded(metrics.radius_full())
-                        .bg(ui.text.opacity(0.08))
+                        .bg(ui.ghost_hover)
                         .text_size(metrics.palette_meta_size())
                         .text_color(ui.muted)
                         .child(format!("×{}", agent.count)),

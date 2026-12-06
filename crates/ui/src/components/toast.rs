@@ -81,7 +81,7 @@ impl RenderOnce for Toast {
                     .when_some(self.detail, |this, detail| {
                         this.child(
                             div()
-                                .text_size(metrics.font_size * 0.75)
+                                .text_size(metrics.text_xs())
                                 .text_color(ui.muted)
                                 .child(detail),
                         )

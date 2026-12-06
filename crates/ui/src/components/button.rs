@@ -13,6 +13,24 @@ use super::icon::{Icon, IconSize};
 use super::kbd::Kbd;
 use super::{ClickHandler, ControlSize, Tone, tooltip};
 
+/// Fondos de hover y pulsado de un botón o botón de icono. Compartidos para
+/// que ambos reaccionen igual.
+pub(crate) fn interaction_colors(
+    variant: ButtonVariant,
+    tone: Tone,
+    ui: crate::theme::UiTokens,
+) -> (crate::gpui::Hsla, crate::gpui::Hsla) {
+    match variant {
+        ButtonVariant::Filled => (tone.hover(ui), tone.active(ui)),
+        ButtonVariant::Outline => match tone {
+            Tone::Neutral => (ui.surface_hover, ui.surface_active),
+            tone => (tone.color(ui).opacity(0.14), tone.color(ui).opacity(0.20)),
+        },
+        // Translúcido: el ghost vive sobre chrome, lienzo y overlays.
+        ButtonVariant::Ghost => (ui.ghost_hover, ui.ghost_active),
+    }
+}
+
 /// Variante visual de un botón.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -200,23 +218,7 @@ impl RenderOnce for Button {
             foreground = ui.muted;
             border = border.map(|border| border.opacity(0.55));
         }
-        let hover = match self.variant {
-            ButtonVariant::Filled => self.tone.hover(ui),
-            ButtonVariant::Outline => match self.tone {
-                Tone::Neutral => ui.surface_hover,
-                tone => tone.color(ui).opacity(0.14),
-            },
-            // Translúcido: el ghost vive sobre chrome, lienzo y overlays.
-            ButtonVariant::Ghost => ui.text.opacity(0.08),
-        };
-        let pressed = match self.variant {
-            ButtonVariant::Filled => self.tone.active(ui),
-            ButtonVariant::Outline => match self.tone {
-                Tone::Neutral => ui.surface_active,
-                tone => tone.color(ui).opacity(0.20),
-            },
-            ButtonVariant::Ghost => ui.text.opacity(0.13),
-        };
+        let (hover, pressed) = interaction_colors(self.variant, self.tone, ui);
         let on_click = self.on_click.clone();
         let icon_color = if self.disabled {
             ui.muted

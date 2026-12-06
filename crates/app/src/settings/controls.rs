@@ -30,13 +30,13 @@ pub(super) fn section_title(title: &str, description: &str, cx: &App) -> AnyElem
         .pb(metrics.spacing_md())
         .child(
             div()
-                .text_size(metrics.font_size * 1.0625)
+                .text_size(metrics.text_title())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title.to_owned()),
         )
         .child(
             div()
-                .text_size(metrics.font_size * 0.8125)
+                .text_size(metrics.text_sm())
                 .text_color(ui.muted)
                 .child(description.to_owned()),
         )
@@ -67,15 +67,11 @@ pub(super) fn row(
                 .flex_shrink_0()
                 .w(metrics.settings_label_width())
                 .gap(metrics.spacing_xxs())
-                .child(
-                    div()
-                        .text_size(metrics.font_size * 0.875)
-                        .child(label.to_owned()),
-                )
+                .child(div().text_size(metrics.text_md()).child(label.to_owned()))
                 .when_some(help, |this, help| {
                     this.child(
                         div()
-                            .text_size(metrics.font_size * 0.75)
+                            .text_size(metrics.text_xs())
                             .text_color(ui.subtle)
                             .child(help.to_owned()),
                     )
@@ -104,7 +100,7 @@ pub(super) fn slider(
             div()
                 .flex_shrink_0()
                 .w(metrics.font_size * 4.5)
-                .text_size(metrics.font_size * 0.8125)
+                .text_size(metrics.text_sm())
                 .text_color(ui.muted)
                 .text_right()
                 .child(value),
@@ -118,7 +114,7 @@ pub(super) fn hint(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     let ui = theme::tokens(cx);
     div()
         .pt(metrics.spacing_sm())
-        .text_size(metrics.font_size * 0.75)
+        .text_size(metrics.text_xs())
         .text_color(ui.subtle)
         .child(text.into())
         .into_any_element()
@@ -130,7 +126,7 @@ pub(super) fn error(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     let ui = theme::tokens(cx);
     div()
         .py(metrics.spacing_xs())
-        .text_size(metrics.font_size * 0.8125)
+        .text_size(metrics.text_sm())
         .text_color(ui.danger)
         .child(text.into())
         .into_any_element()

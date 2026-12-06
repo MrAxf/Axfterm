@@ -5,6 +5,7 @@
 
 use axf_ui::gpui;
 use axf_ui::gpui::{Action, actions};
+use axf_ui::icons;
 
 actions!(
     axfterm,
@@ -72,6 +73,15 @@ pub(crate) mod wsl {
     use axf_ui::gpui::actions;
 
     actions!(wsl, [Next, Previous, Descend, Ascend]);
+}
+
+/// Acciones internas: abrir los ajustes en una sección concreta. Las usan
+/// los avisos de secciones desactivadas; no se configuran desde `[keymap]`.
+pub(crate) mod settings_section {
+    use axf_ui::gpui;
+    use axf_ui::gpui::actions;
+
+    actions!(settings_section, [Containers, Ports]);
 }
 
 /// Acciones internas del panel de ajustes.
@@ -221,13 +231,13 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
     spec!("tab.close", "Cerrar terminal", ["ctrl-shift-w"], CloseTab),
     spec!(
         "tab.next",
-        "Siguiente pestaña",
+        "Siguiente terminal",
         ["ctrl-tab", "ctrl-pagedown"],
         NextTab
     ),
     spec!(
         "tab.previous",
-        "Pestaña anterior",
+        "Terminal anterior",
         ["ctrl-shift-tab", "ctrl-pageup"],
         PreviousTab
     ),
@@ -251,7 +261,7 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
     ),
     spec!(
         "tab.move_next_pane",
-        "Mover pestaña al siguiente panel",
+        "Mover la terminal al siguiente panel",
         ["ctrl-shift-m"],
         MoveTabNextPane
     ),
@@ -270,25 +280,25 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
     spec!("pane.close", "Cerrar panel", ["ctrl-shift-x"], ClosePane),
     spec!(
         "pane.focus_left",
-        "Enfocar panel izquierdo",
+        "Enfocar el panel de la izquierda",
         ["ctrl-alt-left"],
         FocusLeft
     ),
     spec!(
         "pane.focus_right",
-        "Enfocar panel derecho",
+        "Enfocar el panel de la derecha",
         ["ctrl-alt-right"],
         FocusRight
     ),
     spec!(
         "pane.focus_up",
-        "Enfocar panel superior",
+        "Enfocar el panel de arriba",
         ["ctrl-alt-up"],
         FocusUp
     ),
     spec!(
         "pane.focus_down",
-        "Enfocar panel inferior",
+        "Enfocar el panel de abajo",
         ["ctrl-alt-down"],
         FocusDown
     ),
@@ -390,13 +400,13 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
     ),
     spec!(
         "containers.compose_up",
-        "Compose up del proyecto",
+        "Levantar el Compose del proyecto",
         [],
         ComposeUp
     ),
     spec!(
         "containers.compose_down",
-        "Compose down del proyecto…",
+        "Bajar el Compose del proyecto…",
         [],
         ComposeDown
     ),
@@ -469,6 +479,59 @@ pub(crate) fn agent_launch_action(agent: &str) -> Option<&'static ActionSpec> {
         .and_then(|(_, action)| find(action))
 }
 
+/// Icono de cada acción en la paleta: id exacto o prefijo terminado en `.`.
+/// Gana la primera entrada que encaja, así que los ids exactos van antes que
+/// sus prefijos.
+const ACTION_ICONS: &[(&str, &str)] = &[
+    ("tab.new", icons::PLUS),
+    ("tab.close", icons::CLOSE),
+    ("tab.next", icons::CHEVRON_RIGHT),
+    ("tab.previous", icons::CHEVRON_LEFT),
+    ("tab.restart", icons::RESTART),
+    ("tab.rename", icons::RENAME),
+    ("tab.reset_title", icons::RENAME),
+    ("tab.move_next_pane", icons::COLUMNS),
+    ("pane.split_right", icons::SPLIT_HORIZONTAL),
+    ("pane.split_down", icons::SPLIT_VERTICAL),
+    ("pane.close", icons::CLOSE),
+    ("pane.", icons::COLUMNS),
+    ("agents.", icons::BELL),
+    ("sidebar.show_", icons::FILTER),
+    ("sidebar.", icons::SIDEBAR),
+    ("statusbar.", icons::MENU),
+    ("dock.", icons::DOCK_EXPAND),
+    ("explorer.", icons::FILE_TREE),
+    ("containers.compose_", icons::STACK),
+    ("containers.", icons::CONTAINER),
+    ("ports.", icons::PLUG_CONNECTED),
+    ("project.add_wsl", icons::BRAND_LINUX),
+    ("project.", icons::FOLDER_PLUS),
+    ("palette.", icons::SEARCH),
+    ("theme.", icons::PALETTE),
+    ("settings.", icons::SETTINGS),
+    ("config.", icons::FILE_COG),
+    ("app.quit", icons::CLOSE),
+];
+
+/// Entrada de [`ACTION_ICONS`] que encaja con `id`.
+fn icon_entry(id: &str) -> Option<&'static str> {
+    ACTION_ICONS
+        .iter()
+        .find(|(key, _)| {
+            if key.ends_with('.') || key.ends_with('_') {
+                id.starts_with(key)
+            } else {
+                id == *key
+            }
+        })
+        .map(|(_, icon)| *icon)
+}
+
+/// Icono de la acción `id` (genérico si no hay entrada).
+pub(crate) fn icon(id: &str) -> &'static str {
+    icon_entry(id).unwrap_or(icons::CHEVRON_RIGHT)
+}
+
 /// Busca una acción por id.
 pub(crate) fn find(id: &str) -> Option<&'static ActionSpec> {
     REGISTRY.iter().find(|spec| spec.id == id)
@@ -504,6 +567,17 @@ mod tests {
             Some("Nueva terminal")
         );
         assert!(find("nope").is_none());
+    }
+
+    #[test]
+    fn every_action_has_a_specific_icon() {
+        for spec in REGISTRY {
+            assert!(icon_entry(spec.id).is_some(), "{} sin icono", spec.id);
+        }
+        assert_eq!(icon("tab.next"), icons::CHEVRON_RIGHT);
+        assert_eq!(icon("pane.focus_left"), icons::COLUMNS);
+        assert_eq!(icon("pane.close"), icons::CLOSE);
+        assert_eq!(icon("containers.compose_up"), icons::STACK);
     }
 
     #[test]

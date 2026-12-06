@@ -308,7 +308,7 @@ impl PortsView {
                 let pid = entry.pid;
                 let name = model
                     .process_name(pid)
-                    .map_or_else(|| format!("pid {pid}"), str::to_owned);
+                    .map_or_else(|| format!("PID {pid}"), str::to_owned);
                 let owner = model.port_owner(pid, &roots);
                 let visible = if show_all {
                     show_system || owner.is_some() || !system::is_system(pid, &name)

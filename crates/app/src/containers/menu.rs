@@ -20,7 +20,7 @@ fn entries(target: &Target, project: Option<ProjectId>) -> Vec<Option<(String, R
             item("Reiniciar el stack", RowAction::StackRestart),
             item("Detener el stack", RowAction::StackStop),
             None,
-            item("Compose down…", RowAction::StackDown),
+            item("Bajar el stack…", RowAction::StackDown),
         ],
         Target::Container { container, owner } => {
             let running = container.state == ContainerState::Running;
@@ -56,7 +56,7 @@ fn entries(target: &Target, project: Option<ProjectId>) -> Vec<Option<(String, R
                 }
             }
             list.push(None);
-            list.push(item("Copiar id  (Ctrl+C)", RowAction::CopyId));
+            list.push(item("Copiar ID  (Ctrl+C)", RowAction::CopyId));
             list.push(item("Inspeccionar", RowAction::Inspect));
             if project.is_some() && *owner != project {
                 list.push(item("Asignar a este proyecto", RowAction::Assign));

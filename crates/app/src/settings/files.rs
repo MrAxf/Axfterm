@@ -362,7 +362,7 @@ impl SettingsView {
         };
         let label = |text: &'static str| {
             div()
-                .text_size(metrics.font_size * 0.75)
+                .text_size(metrics.text_xs())
                 .text_color(ui.muted)
                 .child(text)
         };
@@ -379,7 +379,7 @@ impl SettingsView {
                 .bg(ui.surface)
                 .child(
                     div()
-                        .text_size(metrics.font_size * 0.875)
+                        .text_size(metrics.text_md())
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(title),
                 )
@@ -399,7 +399,7 @@ impl SettingsView {
                 .child(Textarea::new(&editor.actions).aria_label("Acciones"))
                 .child(
                     div()
-                        .text_size(metrics.font_size * 0.75)
+                        .text_size(metrics.text_xs())
                         .text_color(ui.subtle)
                         .child(ACTIONS_HELP),
                 )
@@ -436,7 +436,7 @@ fn subheading(text: &'static str, cx: &Context<'_, SettingsView>) -> AnyElement 
     let metrics = theme::metrics(cx);
     div()
         .pt(metrics.spacing_lg())
-        .text_size(metrics.font_size * 0.9375)
+        .text_size(metrics.text_base())
         .font_weight(FontWeight::SEMIBOLD)
         .child(text)
         .into_any_element()
@@ -481,7 +481,7 @@ fn rule_card(
                         .gap(metrics.spacing_xs())
                         .child(
                             div()
-                                .text_size(metrics.font_size * 0.875)
+                                .text_size(metrics.text_md())
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(rule.name.clone()),
                         )
@@ -494,7 +494,7 @@ fn rule_card(
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .text_size(metrics.font_size * 0.75)
+                        .text_size(metrics.text_xs())
                         .text_color(ui.subtle)
                         .child(rule.patterns.join(", ")),
                 )
@@ -503,7 +503,7 @@ fn rule_card(
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .text_size(metrics.font_size * 0.75)
+                        .text_size(metrics.text_xs())
                         .text_color(ui.muted)
                         .child(actions),
                 ),

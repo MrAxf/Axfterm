@@ -117,8 +117,8 @@ impl RenderOnce for LaunchButton {
             .size(side)
             .rounded(metrics.radius_md())
             .cursor_pointer()
-            .hover(move |this| this.bg(ui.text.opacity(0.08)))
-            .active(move |this| this.bg(ui.text.opacity(0.13)))
+            .hover(move |this| this.bg(ui.ghost_hover))
+            .active(move |this| this.bg(ui.ghost_active))
             .child(
                 ProfileIcon::new(ProfileIconSource::Svg(self.icon))
                     .size(IconSize::Custom(self.size.icon(metrics)))

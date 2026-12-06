@@ -83,7 +83,7 @@ impl AppModel {
             .unwrap_or_default();
         let Some(line) = expand(&action.command, &location, rel, style) else {
             self.notify_warning(
-                format!("No se puede citar la ruta de «{rel}» para la shell."),
+                format!("La ruta «{rel}» tiene caracteres que esta shell no admite."),
                 cx,
             );
             return Some(tab);

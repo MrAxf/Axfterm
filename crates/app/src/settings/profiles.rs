@@ -239,7 +239,7 @@ impl SettingsView {
                             .gap(metrics.spacing_xs())
                             .child(
                                 div()
-                                    .text_size(metrics.font_size * 0.875)
+                                    .text_size(metrics.text_md())
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(profile.name.clone()),
                             )
@@ -252,7 +252,7 @@ impl SettingsView {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_size(metrics.font_size * 0.75)
+                            .text_size(metrics.text_xs())
                             .text_color(ui.subtle)
                             .child(profile.command.clone()),
                     ),
@@ -342,7 +342,7 @@ impl SettingsView {
                 .gap(metrics.spacing_xxs())
                 .child(
                     div()
-                        .text_size(metrics.font_size * 0.75)
+                        .text_size(metrics.text_xs())
                         .text_color(ui.muted)
                         .child(label),
                 )
@@ -361,7 +361,7 @@ impl SettingsView {
                 .bg(ui.surface)
                 .child(
                     div()
-                        .text_size(metrics.font_size * 0.875)
+                        .text_size(metrics.text_md())
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(title),
                 )

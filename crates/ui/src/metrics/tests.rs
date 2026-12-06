@@ -63,7 +63,7 @@ fn control_sizes_follow_the_gpui_kit_rem_scale() {
 fn tab_widths_compress_from_a_fixed_max_to_a_min() {
     let metrics = UiMetrics::scaled(12.0, 1.0, 1.0);
     assert_eq!(metrics.tab_width(), px(16.0 * 12.0));
-    assert_eq!(metrics.tab_min_width(), px(9.0 * 12.0));
+    assert_eq!(metrics.tab_min_width(), px(6.0 * 12.0));
     assert!(metrics.tab_width() > metrics.tab_min_width());
 
     let large = UiMetrics::scaled(18.0, 1.0, 1.0);
@@ -162,7 +162,6 @@ fn compact_component_sizes_scale_with_the_base() {
     let large = UiMetrics::scaled(18.0, 1.0, 1.0);
     assert!(large.status_dot() > small.status_dot());
     assert!(large.list_indent() > small.list_indent());
-    assert!(small.compact_tab_height() < small.tab_height());
     let (track_w, track_h) = small.switch_track();
     assert!(track_w > track_h);
     assert!(small.switch_inset() * 2.0 < track_h);
