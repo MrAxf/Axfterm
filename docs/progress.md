@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-06: release 0.7.2: tarjeta de agente con alto estable y el eco del
+  teclado ya no pone a Claude Code en «Trabajando».
+
 - 2026-12-06: estados de agente más estables. La tarjeta de agente de la
   sidebar reserva siempre su línea de contexto (antes desaparecía al
   trabajar si no había perfil ni cwd y la tarjeta cambiaba de alto). El eco
