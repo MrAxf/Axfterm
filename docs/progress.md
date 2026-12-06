@@ -2,6 +2,10 @@
 
 Lo más reciente arriba.
 
+- 2026-12-06: release 0.7.1: pulido de UI/UX (paleta, sidebar, pestañas,
+  estados de agente) y sistema de diseño (escala tipográfica, tokens con
+  contraste garantizado), sin funciones nuevas.
+
 - 2026-12-06: pulido de UI/UX tras revisar capturas de Studio (sin funciones
   nuevas). Paleta: sin consulta lista todas las secciones (antes cortaba a 40
   y nunca se veían Agentes, Perfiles ni Temas), la lista sigue a la

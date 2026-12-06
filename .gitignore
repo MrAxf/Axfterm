@@ -14,3 +14,6 @@
 .opencode/
 .agents/
 skills-lock.json
+
+# Salidas de build sueltas
+/axf-term/
