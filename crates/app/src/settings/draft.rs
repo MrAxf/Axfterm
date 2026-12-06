@@ -36,17 +36,23 @@ pub(crate) enum SettingsSection {
     Agents,
     /// Explorador de archivos y reglas de apertura.
     Files,
+    /// Contenedores del panel derecho.
+    Containers,
+    /// Puertos en escucha del panel derecho.
+    Ports,
 }
 
 impl SettingsSection {
     /// Todas, en el orden del raíl.
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Appearance,
         Self::Terminal,
         Self::Profiles,
         Self::Shortcuts,
         Self::Agents,
         Self::Files,
+        Self::Containers,
+        Self::Ports,
     ];
 
     /// Título visible.
@@ -58,6 +64,8 @@ impl SettingsSection {
             Self::Shortcuts => "Atajos",
             Self::Agents => "Agentes",
             Self::Files => "Archivos",
+            Self::Containers => "Contenedores",
+            Self::Ports => "Puertos",
         }
     }
 
@@ -218,6 +226,22 @@ impl SettingsDraft {
 
     pub(crate) fn set_agents_enabled(&mut self, enabled: bool) {
         self.edit(|config| config.agents.enabled = enabled);
+    }
+
+    pub(crate) fn set_containers_enabled(&mut self, enabled: bool) {
+        self.edit(|config| config.containers.enabled = enabled);
+    }
+
+    pub(crate) fn set_containers_show_stopped(&mut self, show: bool) {
+        self.edit(|config| config.containers.show_stopped = show);
+    }
+
+    pub(crate) fn set_ports_enabled(&mut self, enabled: bool) {
+        self.edit(|config| config.ports.enabled = enabled);
+    }
+
+    pub(crate) fn set_ports_show_system(&mut self, show: bool) {
+        self.edit(|config| config.ports.show_system = show);
     }
 
     pub(crate) fn set_show_quota(&mut self, show: bool) {

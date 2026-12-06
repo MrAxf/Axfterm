@@ -2,6 +2,60 @@
 
 Lo más reciente arriba.
 
+- 2026-12-05: sección «Puertos» en el dock derecho (M10). Crate nuevo
+  `axf_ports` (sin GPUI): `list` (Windows: `GetExtendedTcpTable` con
+  `TCP_TABLE_OWNER_PID_LISTENER` para IPv4 e IPv6; resto de plataformas,
+  `Unsupported` de momento), `group` (une IPv4/IPv6 por `(pid, puerto)`),
+  `PortEntry::url` (`0.0.0.0`, `::` y loopback → `localhost`), `ownership`
+  (sube por los padres hasta la shell de una pestaña), tablas `system`
+  (procesos del sistema ocultos en «todos» salvo `show_system`; relés
+  `wslrelay`, Docker y Podman, que no se cierran) y `kill_tree`
+  (`taskkill /PID n /T /F` sin ventana; rechaza los pids 0/1/4 y el propio).
+  En la app, `apply_scan` rellena un `ProcessDirectory` (nombre, padre y cwd
+  de cada proceso + shells de las pestañas); un puerto es del proyecto por
+  ascendencia o, si no, por cwd bajo su raíz (`ownership::owner_of_path` de
+  `axf_containers`). `PortsView` sondea solo con la sección a la vista
+  (`refresh_ms`, espera creciente si falla). Acciones: abrir en el navegador
+  (Enter / doble clic), abrir con https, copiar URL (Ctrl+C) o PID, ir a la
+  terminal (Ctrl+T) y cerrar el proceso (Supr, con confirmación en la
+  sección). `[ports]` (`enabled`, `refresh_ms`, `show_system`), sección en
+  Ajustes y `ports.focus` (`Ctrl+Alt+Shift+P`). Limitaciones: solo TCP en
+  escucha (UDP no); los servidores dentro de WSL aparecen como `wslrelay.exe`
+  sin proyecto y no se cierran desde aquí; el nombre del proceso llega con el
+  siguiente escaneo de procesos (hasta entonces, `pid N`).
+
+- 2026-12-04: sección «Contenedores» en el dock derecho (M9). Crate nuevo
+  `axf_containers` (sin GPUI): `Engine` (local o `wsl.exe -d <distro> --`),
+  `cli` (sin ventana, con timeout; `classify` distingue CLI ausente, daemon
+  parado, timeout y fallos), `inspect` (`ps -a -q` + un `inspect` en JSON,
+  Docker y Podman), `ownership` (rutas `C:\`, `/mnt/c`,
+  `/run/desktop/mnt/host/c` y `\\wsl$` comparables; precedencia asignación
+  guardada > `working_dir` de Compose > bind mount, gana la raíz más
+  profunda), `correlate` (el CLI que crea contenedores visto bajo la shell de
+  una pestaña: por `--name` o por la hora de creación) y `tree` (stacks de
+  Compose plegables → servicios; sueltos después). En la app,
+  `ContainersView` sondea solo con la sección a la vista (`refresh_ms`) y,
+  con Docker caído, muestra el motivo, Reintentar y espera de 3 a 60 s.
+  `apply_scan` alimenta `ContainerCliTracker`; las asignaciones y los stacks
+  plegados se guardan en `DockState`. Acciones: logs, shell (`bash` si
+  existe, si no `sh`), inspect y Compose up/down en pestañas; start/stop/
+  restart/pause/rm en segundo plano con aviso; abrir puertos; copiar id;
+  «Asignar a este proyecto». Eliminar y Compose down se confirman en la
+  propia sección. `[containers]` (`enabled`, `cli`, `refresh_ms`,
+  `show_stopped`, `logs_tail`) y sección en Ajustes; `containers.focus`
+  (`Ctrl+Alt+Shift+C`). Limitaciones: en WSL los procesos Linux no se ven
+  (solo Compose y montajes), y un `docker run -d` más breve que el escaneo
+  puede escaparse (queda «Asignar a este proyecto»).
+
+- 2026-12-04: el cierre solo pide confirmación si la shell ejecuta algo. Antes
+  bastaba con que la shell siguiera viva, así que cerrar una pwsh ociosa abría
+  el diálogo. Ahora cada escaneo de procesos (`apply_scan`, independiente de
+  que la detección de agentes esté activa) marca en `busy_tabs` las pestañas
+  cuya shell tiene hijos (`ProcessTree::has_children`, que ignora
+  `conhost`/`openconsole`), y `active_terminals` solo cuenta esas o las que
+  tienen un agente en marcha. Limitaciones: el dato es del último escaneo, y
+  en WSL los procesos Linux no se ven (solo avisa con agente detectado).
+
 - 2026-12-04: release 0.6.0: restaurar terminales y reanudar agentes al
   reabrir, y glifos encajados en la rejilla.
 

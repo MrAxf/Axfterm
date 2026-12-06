@@ -11,6 +11,10 @@ use crate::registry::{AgentRegistry, AgentSpec};
 /// otro proceso (`cmd /C claude`, `code.exe`) solo cuenta por su nombre.
 const SCRIPT_RUNTIMES: &[&str] = &["node", "bun", "deno", "python", "python3"];
 
+/// Ayudantes de consola que Windows cuelga de la shell sin que el usuario
+/// haya lanzado nada: no cuentan como proceso en ejecución.
+const CONSOLE_HELPERS: &[&str] = &["conhost", "openconsole"];
+
 /// Conjunto de procesos de un escaneo.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProcessSnapshot {
@@ -110,6 +114,33 @@ impl<'a> ProcessTree<'a> {
             }
         }
         agents
+    }
+
+    /// Descendientes de `root` (sin incluirlo), en anchura. Sirve para ver
+    /// qué lanzó la shell de una pestaña (p. ej. el CLI de contenedores).
+    pub fn descendants(&self, root: u32) -> Vec<&'a ProcessInfo> {
+        let mut result = Vec::new();
+        let mut queue = VecDeque::from([root]);
+        let mut seen = std::collections::HashSet::from([root]);
+        while let Some(pid) = queue.pop_front() {
+            for child in self.children.get(&pid).into_iter().flatten() {
+                // `seen` corta ciclos de PIDs reciclados.
+                if seen.insert(child.pid) {
+                    result.push(*child);
+                    queue.push_back(child.pid);
+                }
+            }
+        }
+        result
+    }
+
+    /// `true` si `root` tiene algún hijo que no sea un ayudante de consola:
+    /// la shell está ejecutando un programa en lugar de esperar en el prompt.
+    pub fn has_children(&self, root: u32) -> bool {
+        self.children.get(&root).is_some_and(|list| {
+            list.iter()
+                .any(|child| !CONSOLE_HELPERS.contains(&stem(&child.name).as_str()))
+        })
     }
 }
 

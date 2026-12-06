@@ -588,6 +588,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "axf_containers"
+version = "0.6.0"
+dependencies = [
+ "axf_files",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "axf_core"
 version = "0.6.0"
 dependencies = [
@@ -609,6 +619,14 @@ dependencies = [
  "notify",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "axf_ports"
+version = "0.6.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -654,8 +672,10 @@ dependencies = [
  "async-channel",
  "axf_agents",
  "axf_config",
+ "axf_containers",
  "axf_core",
  "axf_files",
+ "axf_ports",
  "axf_term_view",
  "axf_ui",
  "axf_workspace",

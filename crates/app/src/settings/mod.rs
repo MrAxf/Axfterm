@@ -8,10 +8,12 @@
 mod agents;
 mod appearance;
 mod capture;
+mod containers;
 mod controls;
 pub(crate) mod draft;
 mod files;
 mod footer;
+mod ports;
 mod profiles;
 pub(crate) mod rule_form;
 mod shortcuts;
@@ -380,6 +382,8 @@ impl SettingsView {
             SettingsSection::Shortcuts => self.render_shortcuts(cx),
             SettingsSection::Agents => self.render_agents(cx),
             SettingsSection::Files => self.render_files(cx),
+            SettingsSection::Containers => self.render_containers(cx),
+            SettingsSection::Ports => self.render_ports(cx),
         }
     }
 }
@@ -392,6 +396,8 @@ fn section_icon(section: SettingsSection) -> &'static str {
         SettingsSection::Shortcuts => icons::KEYBOARD,
         SettingsSection::Agents => icons::ROBOT,
         SettingsSection::Files => icons::FILE_TREE,
+        SettingsSection::Containers => icons::CONTAINER,
+        SettingsSection::Ports => icons::PLUG_CONNECTED,
     }
 }
 

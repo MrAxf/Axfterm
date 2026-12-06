@@ -87,6 +87,28 @@ builtin_rules = true
 # command = "docker compose -f {path} up -d"
 # default = true
 
+[containers]
+# Contenedores del panel derecho. El CLI se ejecuta en local o, en proyectos
+# WSL, dentro de la distro. Nunca se consulta la red.
+enabled = true
+# Ejecutable compatible con Docker: "docker", "podman" o una ruta.
+cli = "docker"
+# Relectura mientras la sección está a la vista (1000–60000 ms).
+refresh_ms = 3000
+show_stopped = true
+# Líneas previas que muestra «Ver logs».
+logs_tail = 500
+
+[ports]
+# Puertos TCP en escucha del panel derecho: se leen de la tabla de sockets
+# del sistema, sin red. Pertenecen a un proyecto si su proceso cuelga de una
+# de sus terminales o trabaja en su carpeta.
+enabled = true
+# Relectura mientras la sección está a la vista (1000–60000 ms).
+refresh_ms = 3000
+# Mostrar también los puertos de procesos del sistema en «todos».
+show_system = false
+
 [keymap]
 # Atajos por acción: `"accion" = "atajo"` o una lista de atajos.
 # "tab.new" = "ctrl-shift-t"

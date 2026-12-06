@@ -16,7 +16,7 @@ mod session;
 mod tab;
 mod workspace;
 
-pub use dock::{DockState, MAX_EXPANDED_DIRS};
+pub use dock::{DockState, MAX_CONTAINER_OWNERS, MAX_EXPANDED_DIRS};
 pub use error::WorkspaceError;
 pub use ids::{IdCounters, PaneId, ProjectId, TabId, TerminalId};
 pub use layout::{Branch, Direction, MIN_RATIO, PaneTree, Rect, SplitAxis};

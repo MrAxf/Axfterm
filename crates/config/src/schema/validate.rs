@@ -1,5 +1,6 @@
 //! Validación de rangos y coherencia de [`Config`]. No toca el disco.
 
+use super::containers::MAX_CONTAINER_CLI_CHARS;
 use super::files::{
     MAX_ACTION_COMMAND_CHARS, MAX_FILE_PATTERNS, MAX_FILE_RULES, MAX_PATTERN_CHARS,
     MAX_RULE_ACTIONS,
@@ -34,7 +35,39 @@ impl Config {
         self.validate_profiles()?;
         self.validate_agents()?;
         self.validate_keymap()?;
-        self.validate_files()
+        self.validate_files()?;
+        self.validate_containers()?;
+        self.validate_ports()
+    }
+
+    fn validate_ports(&self) -> Result<(), ConfigError> {
+        check_range(
+            "ports.refresh_ms",
+            self.ports.refresh_ms,
+            ranges::PORTS_REFRESH_MS,
+        )
+    }
+
+    fn validate_containers(&self) -> Result<(), ConfigError> {
+        let containers = &self.containers;
+        check_line("containers.cli", &containers.cli, MAX_CONTAINER_CLI_CHARS)?;
+        // Se escribe tal cual en la shell de la pestaña (logs, shell…).
+        if containers.cli.chars().any(char::is_whitespace) {
+            return Err(ConfigError::field(
+                "containers.cli",
+                "usa un nombre del PATH o una ruta sin espacios",
+            ));
+        }
+        check_range(
+            "containers.refresh_ms",
+            containers.refresh_ms,
+            ranges::CONTAINERS_REFRESH_MS,
+        )?;
+        check_range(
+            "containers.logs_tail",
+            containers.logs_tail,
+            ranges::CONTAINERS_LOGS_TAIL,
+        )
     }
 
     fn validate_ui(&self) -> Result<(), ConfigError> {

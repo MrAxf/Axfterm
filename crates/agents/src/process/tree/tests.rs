@@ -322,3 +322,44 @@ fn markers_respect_path_segments() {
     ));
     assert!(!contains_marker("/a", ""));
 }
+
+#[test]
+fn has_children_ignores_idle_shells_and_console_helpers() {
+    let snapshot = ProcessSnapshot::new(vec![
+        shell(100),
+        shell(200),
+        ProcessInfo::new(201, Some(200), "conhost.exe", ["conhost.exe"]),
+        shell(300),
+        ProcessInfo::new(301, Some(300), "conhost.exe", ["conhost.exe"]),
+        ProcessInfo::new(302, Some(300), "node.exe", ["node.exe", "server.js"]),
+    ]);
+    let tree = snapshot.tree();
+    assert!(!tree.has_children(100));
+    assert!(!tree.has_children(200));
+    assert!(tree.has_children(300));
+    assert!(!tree.has_children(999));
+}
+
+#[test]
+fn descendants_walks_the_whole_subtree() {
+    let snapshot = ProcessSnapshot::new(vec![
+        shell(100),
+        ProcessInfo::new(101, Some(100), "docker.exe", ["docker", "compose", "up"]),
+        ProcessInfo::new(
+            102,
+            Some(101),
+            "docker-compose.exe",
+            ["docker-compose", "compose", "up"],
+        ),
+        shell(200),
+    ]);
+    let tree = snapshot.tree();
+    let pids: Vec<u32> = tree
+        .descendants(100)
+        .iter()
+        .map(|process| process.pid)
+        .collect();
+    assert_eq!(pids, [101, 102]);
+    assert!(tree.descendants(200).is_empty());
+    assert!(tree.descendants(999).is_empty());
+}

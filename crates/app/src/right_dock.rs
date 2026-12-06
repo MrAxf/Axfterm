@@ -14,8 +14,10 @@ use axf_ui::metrics::UiMetrics;
 use axf_ui::{icons, theme};
 use axf_workspace::ProjectId;
 
+use crate::containers::{ContainersEvent, ContainersView};
 use crate::explorer::{ExplorerEvent, ExplorerView};
 use crate::model::AppModel;
+use crate::ports::{PortsEvent, PortsView};
 use crate::titlebar;
 
 /// Ancho del panel en la base de 14 px (se escala con la fuente).
@@ -34,16 +36,36 @@ pub(crate) fn dock_width(metrics: UiMetrics, window: &Window) -> Pixels {
 pub(crate) enum DockPanel {
     /// Explorador de archivos del proyecto actual.
     Explorer,
+    /// Contenedores del proyecto actual.
+    Containers,
+    /// Puertos en escucha del proyecto actual (o de todo el sistema).
+    Ports,
 }
 
 /// `(vista, id en sesión, icono, etiqueta, id de acción para el atajo)`.
-const PANELS: &[(DockPanel, &str, &str, &str, &str)] = &[(
-    DockPanel::Explorer,
-    "explorer",
-    icons::FILE_TREE,
-    "Explorador de archivos",
-    "explorer.focus",
-)];
+const PANELS: &[(DockPanel, &str, &str, &str, &str)] = &[
+    (
+        DockPanel::Explorer,
+        "explorer",
+        icons::FILE_TREE,
+        "Explorador de archivos",
+        "explorer.focus",
+    ),
+    (
+        DockPanel::Containers,
+        "containers",
+        icons::CONTAINER,
+        "Contenedores",
+        "containers.focus",
+    ),
+    (
+        DockPanel::Ports,
+        "ports",
+        icons::PLUG_CONNECTED,
+        "Puertos",
+        "ports.focus",
+    ),
+];
 
 impl DockPanel {
     fn entry(
@@ -86,6 +108,8 @@ pub(crate) enum RightDockEvent {
 pub(crate) struct RightDockView {
     model: Entity<AppModel>,
     explorer: Entity<ExplorerView>,
+    containers: Entity<ContainersView>,
+    ports: Entity<PortsView>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -100,17 +124,79 @@ impl EventEmitter<RightDockEvent> for RightDockView {}
 impl RightDockView {
     pub(crate) fn new(model: Entity<AppModel>, cx: &mut Context<'_, Self>) -> Self {
         let explorer = cx.new(|cx| ExplorerView::new(model.clone(), cx));
+        let containers = cx.new(|cx| ContainersView::new(model.clone(), cx));
+        let ports = cx.new(|cx| PortsView::new(model.clone(), cx));
         let subscriptions = vec![
             cx.observe(&model, |_, _, cx| cx.notify()),
             cx.subscribe(&explorer, |_, _, event, cx| match event {
                 ExplorerEvent::Dismiss => cx.emit(RightDockEvent::Dismiss),
             }),
+            cx.subscribe(&containers, |_, _, event, cx| match event {
+                ContainersEvent::Dismiss => cx.emit(RightDockEvent::Dismiss),
+            }),
+            cx.subscribe(&ports, |_, _, event, cx| match event {
+                PortsEvent::Dismiss => cx.emit(RightDockEvent::Dismiss),
+            }),
         ];
         Self {
             model,
             explorer,
+            containers,
+            ports,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Abre la sección de contenedores y le da el foco de teclado.
+    pub(crate) fn focus_containers(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.show(DockPanel::Containers, cx);
+        self.containers
+            .update(cx, |containers, cx| containers.focus_list(window, cx));
+    }
+
+    /// Relee la lista de contenedores.
+    pub(crate) fn refresh_containers(&mut self, cx: &mut Context<'_, Self>) {
+        self.containers
+            .update(cx, |containers, cx| containers.refresh(cx));
+    }
+
+    /// Alterna entre los contenedores del proyecto y todos.
+    pub(crate) fn toggle_all_containers(&mut self, cx: &mut Context<'_, Self>) {
+        self.show(DockPanel::Containers, cx);
+        self.containers
+            .update(cx, |containers, cx| containers.toggle_all(cx));
+    }
+
+    /// `compose up -d` del proyecto actual.
+    pub(crate) fn compose_up(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.containers
+            .update(cx, |containers, cx| containers.compose_up(window, cx));
+    }
+
+    /// Pide confirmación para `compose down` del proyecto actual (en la
+    /// sección de contenedores, que se abre).
+    pub(crate) fn compose_down(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.focus_containers(window, cx);
+        self.containers
+            .update(cx, |containers, cx| containers.request_compose_down(cx));
+    }
+
+    /// Abre la sección de puertos y le da el foco de teclado.
+    pub(crate) fn focus_ports(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.show(DockPanel::Ports, cx);
+        self.ports
+            .update(cx, |ports, cx| ports.focus_list(window, cx));
+    }
+
+    /// Relee la tabla de puertos.
+    pub(crate) fn refresh_ports(&mut self, cx: &mut Context<'_, Self>) {
+        self.ports.update(cx, |ports, cx| ports.refresh(cx));
+    }
+
+    /// Alterna entre los puertos del proyecto y todos.
+    pub(crate) fn toggle_all_ports(&mut self, cx: &mut Context<'_, Self>) {
+        self.show(DockPanel::Ports, cx);
+        self.ports.update(cx, |ports, cx| ports.toggle_all(cx));
     }
 
     /// Abre el panel (si estaba cerrado) en la sección `panel`.
@@ -213,6 +299,8 @@ impl Render for RightDockView {
         let active = model.dock_panel();
         let view = match active {
             DockPanel::Explorer => self.explorer.clone().into_any_element(),
+            DockPanel::Containers => self.containers.clone().into_any_element(),
+            DockPanel::Ports => self.ports.clone().into_any_element(),
         };
         div()
             .flex()

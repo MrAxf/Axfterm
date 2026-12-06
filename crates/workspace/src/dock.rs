@@ -1,5 +1,6 @@
 //! Estado persistente del panel derecho (dock): qué vista está abierta y qué
-//! carpetas del explorador están desplegadas en cada proyecto.
+//! carpetas del explorador están desplegadas en cada proyecto; a qué proyecto
+//! pertenece cada contenedor y qué stacks de Compose están plegados.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,6 +10,8 @@ use crate::ProjectId;
 
 /// Máximo de carpetas desplegadas que se recuerdan por proyecto.
 pub const MAX_EXPANDED_DIRS: usize = 512;
+/// Máximo de contenedores con proyecto asignado que se recuerdan.
+pub const MAX_CONTAINER_OWNERS: usize = 1024;
 
 /// Estado del dock derecho.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,6 +26,14 @@ pub struct DockState {
     /// `/`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub expanded: BTreeMap<ProjectId, BTreeSet<String>>,
+    /// Proyecto de cada contenedor (id completo) que no se deduce de sus
+    /// labels: el CLI se vio colgando de una pestaña del proyecto o el
+    /// usuario lo asignó a mano.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub container_owners: BTreeMap<String, ProjectId>,
+    /// Stacks de Compose plegados en la sección de contenedores.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub collapsed_stacks: BTreeSet<String>,
 }
 
 impl DockState {
@@ -50,9 +61,34 @@ impl DockState {
         true
     }
 
+    /// Asigna un contenedor a un proyecto. Devuelve `true` si cambió algo.
+    pub fn set_container_owner(&mut self, container: &str, project: ProjectId) -> bool {
+        if self.container_owners.get(container) == Some(&project) {
+            return false;
+        }
+        if self.container_owners.len() >= MAX_CONTAINER_OWNERS
+            && !self.container_owners.contains_key(container)
+        {
+            return false;
+        }
+        self.container_owners.insert(container.to_owned(), project);
+        true
+    }
+
+    /// Conserva las asignaciones para las que `keep` devuelve `true`.
+    /// Devuelve `true` si cambió algo.
+    pub fn retain_containers(&mut self, keep: impl Fn(&str, ProjectId) -> bool) -> bool {
+        let before = self.container_owners.len();
+        self.container_owners
+            .retain(|id, project| keep(id, *project));
+        before != self.container_owners.len()
+    }
+
     /// Olvida los proyectos que ya no existen.
     pub fn retain_projects(&mut self, projects: &[ProjectId]) {
         self.expanded.retain(|id, _| projects.contains(id));
+        self.container_owners
+            .retain(|_, project| projects.contains(project));
     }
 }
 
@@ -85,5 +121,22 @@ mod tests {
         assert_eq!(back, dock);
         dock.retain_projects(&[]);
         assert!(dock.expanded.is_empty());
+    }
+
+    #[test]
+    fn container_owners_are_pruned_with_containers_and_projects() {
+        let mut dock = DockState::default();
+        let (a, b) = (ProjectId::new(1), ProjectId::new(2));
+        assert!(dock.set_container_owner("c1", a));
+        assert!(!dock.set_container_owner("c1", a));
+        assert!(dock.set_container_owner("c2", b));
+        assert!(dock.retain_containers(|id, _| id != "c2"));
+        assert!(!dock.retain_containers(|_, _| true));
+        assert_eq!(dock.container_owners.len(), 1);
+        let text = serde_json::to_string(&dock).expect("serializa");
+        let back: DockState = serde_json::from_str(&text).expect("deserializa");
+        assert_eq!(back, dock);
+        dock.retain_projects(&[b]);
+        assert!(dock.container_owners.is_empty());
     }
 }

@@ -16,6 +16,9 @@ de gpui-kit.
   reflejo horizontal de sus equivalentes `left` (misma geometría que los de
   Tabler).
 
+- `plug-connected` (2026-12-05), desde
+  `https://cdn.jsdelivr.net/npm/@tabler/icons@3.55.0/icons/outline/`.
+
 El subset completo, con su id estable (`ui/<nombre>`), está en
 `crates/ui/src/icons.rs`. Al añadir o actualizar un icono, actualiza también
 este archivo y el registro.

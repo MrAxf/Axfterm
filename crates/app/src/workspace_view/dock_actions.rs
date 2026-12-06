@@ -1,5 +1,6 @@
-//! Acciones del panel derecho: mostrar/plegar, enfocar el explorador,
-//! refrescarlo y revelar en él la carpeta de la terminal enfocada.
+//! Acciones del panel derecho: mostrar/plegar, enfocar el explorador, los
+//! contenedores o los puertos, refrescarlos, Compose up/down y revelar en el
+//! explorador la carpeta de la terminal enfocada.
 
 use axf_ui::gpui::{Context, InteractiveElement};
 
@@ -25,6 +26,42 @@ impl WorkspaceView {
             .on_action(cx.listener(|this, _: &actions::RefreshExplorer, _, cx| {
                 this.right_dock
                     .update(cx, |dock, cx| dock.refresh_explorer(cx));
+            }))
+            .on_action(
+                cx.listener(|this, _: &actions::FocusContainers, window, cx| {
+                    this.right_dock
+                        .update(cx, |dock, cx| dock.focus_containers(window, cx));
+                }),
+            )
+            .on_action(cx.listener(|this, _: &actions::RefreshContainers, _, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.refresh_containers(cx));
+            }))
+            .on_action(
+                cx.listener(|this, _: &actions::ToggleAllContainers, _, cx| {
+                    this.right_dock
+                        .update(cx, |dock, cx| dock.toggle_all_containers(cx));
+                }),
+            )
+            .on_action(cx.listener(|this, _: &actions::FocusPorts, window, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.focus_ports(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::RefreshPorts, _, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.refresh_ports(cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::ToggleAllPorts, _, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.toggle_all_ports(cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::ComposeUp, window, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.compose_up(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::ComposeDown, window, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.compose_down(window, cx));
             }))
             .on_action(cx.listener(|this, _: &actions::RevealInExplorer, _, cx| {
                 let target = this.model.read(cx).focused_terminal_dir(cx);

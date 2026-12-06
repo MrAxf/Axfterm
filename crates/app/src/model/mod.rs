@@ -7,11 +7,13 @@
 mod agents;
 mod close;
 mod commands;
+mod containers;
 mod dock;
 mod launch_agent;
 mod notices;
 mod open_file;
 mod persist;
+mod ports;
 mod quit;
 mod quota;
 mod reload;
@@ -32,8 +34,12 @@ use crate::history::HistoryStore;
 
 pub(crate) use agents::AgentHost;
 pub(crate) use close::{CloseSummary, CloseTarget};
+use containers::ContainerCliTracker;
+pub(crate) use containers::LifecycleCommand;
 pub(crate) use notices::Notice;
 use persist::Persist;
+pub(crate) use ports::PortOwner;
+use ports::ProcessDirectory;
 use resume::ResumeTracker;
 pub(crate) use settings::{SaveOutcome, SaveRequest};
 pub(crate) use terminals::TerminalSlot;
@@ -101,6 +107,15 @@ pub(crate) struct AppModel {
     persist: Persist,
     /// Carpetas pendientes de abrir cuando exista la ventana.
     pending_folders: Vec<std::path::PathBuf>,
+    /// Pestañas cuya shell ejecutaba algún programa en el último escaneo de
+    /// procesos; decide si cerrarlas pide confirmación.
+    busy_tabs: HashSet<TabId>,
+    /// CLIs de contenedores vistos bajo las pestañas: atribuyen cada
+    /// contenedor nuevo al proyecto desde el que se ejecutó.
+    container_cli: ContainerCliTracker,
+    /// Procesos del último escaneo: atribuyen cada puerto en escucha a su
+    /// pestaña o proyecto.
+    processes: ProcessDirectory,
     /// Historial guardado de las terminales.
     history: HistoryStore,
     /// Terminales restauradas de la sesión que aún pueden tener historial.
@@ -159,6 +174,9 @@ impl AppModel {
             next_notice: 0,
             persist: Persist::new(startup.save_session),
             pending_folders: startup.open_folders,
+            busy_tabs: HashSet::new(),
+            container_cli: ContainerCliTracker::default(),
+            processes: ProcessDirectory::default(),
             history: startup.history,
             restorable,
             launched: HashMap::new(),

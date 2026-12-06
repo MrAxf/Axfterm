@@ -9,6 +9,7 @@
 mod actions;
 mod appearance;
 mod close_dialog;
+mod containers;
 mod explorer;
 mod fuzzy;
 mod history;
@@ -18,6 +19,7 @@ mod logging;
 mod model;
 mod palette;
 mod panes;
+mod ports;
 mod rename_dialog;
 mod right_dock;
 mod settings;
@@ -42,9 +44,10 @@ use axf_ui::gpui::{
 };
 
 use actions::{
-    CONFIRM_CLOSE_CONTEXT, EXPLORER_CONTEXT, PALETTE_CONTEXT, RENAME_CONTEXT, SETTINGS_CONTEXT,
-    SIDEBAR_CONTEXT, WSL_CONTEXT, explorer as explorer_nav, palette as palette_nav,
-    settings as settings_nav, sidebar as nav, wsl as wsl_nav,
+    CONFIRM_CLOSE_CONTEXT, CONTAINERS_CONTEXT, EXPLORER_CONTEXT, PALETTE_CONTEXT, PORTS_CONTEXT,
+    RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT, containers as containers_nav,
+    explorer as explorer_nav, palette as palette_nav, ports as ports_nav, settings as settings_nav,
+    sidebar as nav, wsl as wsl_nav,
 };
 use keymap::{ActiveKeymap, Keymap};
 use model::{AppModel, Startup};
@@ -115,6 +118,41 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
             Some(EXPLORER_CONTEXT),
         ),
         KeyBinding::new("escape", explorer_nav::Escape, Some(EXPLORER_CONTEXT)),
+        KeyBinding::new("down", containers_nav::Next, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("up", containers_nav::Previous, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("home", containers_nav::First, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("end", containers_nav::Last, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("enter", containers_nav::Activate, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("left", containers_nav::Collapse, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("right", containers_nav::Expand, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new(
+            "shift-f10",
+            containers_nav::OpenMenu,
+            Some(CONTAINERS_CONTEXT),
+        ),
+        KeyBinding::new("menu", containers_nav::OpenMenu, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new(
+            "ctrl-enter",
+            containers_nav::Shell,
+            Some(CONTAINERS_CONTEXT),
+        ),
+        KeyBinding::new("space", containers_nav::StartStop, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("ctrl-r", containers_nav::Restart, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("delete", containers_nav::Remove, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("ctrl-c", containers_nav::CopyId, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("ctrl-o", containers_nav::OpenPort, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("escape", containers_nav::Escape, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("down", ports_nav::Next, Some(PORTS_CONTEXT)),
+        KeyBinding::new("up", ports_nav::Previous, Some(PORTS_CONTEXT)),
+        KeyBinding::new("home", ports_nav::First, Some(PORTS_CONTEXT)),
+        KeyBinding::new("end", ports_nav::Last, Some(PORTS_CONTEXT)),
+        KeyBinding::new("enter", ports_nav::Activate, Some(PORTS_CONTEXT)),
+        KeyBinding::new("shift-f10", ports_nav::OpenMenu, Some(PORTS_CONTEXT)),
+        KeyBinding::new("menu", ports_nav::OpenMenu, Some(PORTS_CONTEXT)),
+        KeyBinding::new("delete", ports_nav::Kill, Some(PORTS_CONTEXT)),
+        KeyBinding::new("ctrl-c", ports_nav::CopyUrl, Some(PORTS_CONTEXT)),
+        KeyBinding::new("ctrl-t", ports_nav::GoToTerminal, Some(PORTS_CONTEXT)),
+        KeyBinding::new("escape", ports_nav::Escape, Some(PORTS_CONTEXT)),
     ]
 }
 

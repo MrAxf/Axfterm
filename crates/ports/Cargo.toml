@@ -1,0 +1,19 @@
+[package]
+name = "axf_ports"
+description = "Puertos TCP en escucha sin GPUI: lectura del sistema, URL, pertenencia por árbol de procesos y cierre del proceso dueño"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# `GetExtendedTcpTable` (iphlpapi) para leer los sockets en escucha.
+windows-sys.workspace = true
+
+[lints]
+workspace = true

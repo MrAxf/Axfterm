@@ -1,0 +1,20 @@
+[package]
+name = "axf_containers"
+description = "Contenedores sin GPUI: CLI Docker/Podman local o WSL, inspección, pertenencia a proyectos y árbol de Compose"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+# `wsl::run` (sin ventana, con timeout) y `ProjectLocation`.
+axf_files.workspace = true
+serde.workspace = true
+# Salida de `docker inspect`.
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

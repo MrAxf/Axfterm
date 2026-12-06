@@ -1,11 +1,13 @@
 # Axfterm (reescritura) — workspace.
 #
 # Grafo de dependencias permitido (ver AGENTS.md):
-#   app       -> {ui, term_view, core, workspace, agents, config, files}
+#   app       -> {ui, term_view, core, workspace, agents, config, files, containers, ports}
 #   term_view -> {core, ui}
 #   workspace -> {config, core}
 #   files     -> {config, core}
+#   containers -> {files}
 #   agents    : sin dependencias internas (la app traduce ProgramStatus)
+#   ports     : sin dependencias internas
 #   ui        : sin dependencias internas
 #   core, config: sin dependencias internas
 #
@@ -45,6 +47,8 @@ portable-pty = "=0.9.0"
 sysinfo = "=0.40.4"
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
     "Win32_System_Registry",
 ] }
 # Solo build-dependency de `axfterm`: icono y metadatos del `.exe` (rc.exe).
@@ -57,6 +61,8 @@ axf_workspace = { path = "crates/workspace" }
 axf_ui = { path = "crates/ui" }
 axf_term_view = { path = "crates/term_view" }
 axf_files = { path = "crates/files" }
+axf_containers = { path = "crates/containers" }
+axf_ports = { path = "crates/ports" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

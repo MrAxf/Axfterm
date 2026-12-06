@@ -186,6 +186,16 @@ icons! {
     CONTAINER = "ui/container" => "icons/lucide/container.svg";
     /// Manifiesto de paquete. Lucide.
     PACKAGE = "ui/package" => "icons/lucide/package.svg";
+    /// Stack de Docker Compose.
+    STACK = "ui/stack" => "icons/tabler/stack-2.svg";
+    /// Eliminar.
+    TRASH = "ui/trash" => "icons/tabler/trash.svg";
+    /// Levantar (Compose up).
+    ARROW_BAR_UP = "ui/arrow-bar-to-up" => "icons/tabler/arrow-bar-to-up.svg";
+    /// Bajar (Compose down).
+    ARROW_BAR_DOWN = "ui/arrow-bar-to-down" => "icons/tabler/arrow-bar-to-down.svg";
+    /// Puertos en escucha.
+    PLUG_CONNECTED = "ui/plug-connected" => "icons/tabler/plug-connected.svg";
 
     /// PowerShell (Tabler outline, tintado por token).
     BRAND_POWERSHELL = "brand/powershell" => "icons/tabler/brand-powershell.svg";

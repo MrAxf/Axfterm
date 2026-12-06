@@ -1,5 +1,6 @@
 //! Cierre con confirmación: antes de cerrar una pestaña, un panel o un
-//! proyecto con terminales vivas (o agentes en marcha) se pide confirmación.
+//! proyecto con procesos en ejecución (o agentes en marcha) se pide
+//! confirmación. Una shell ociosa en el prompt se cierra sin preguntar.
 //!
 //! Las vistas llaman a [`AppModel::request_close`]; si no hay nada vivo se
 //! cierra en el acto, y si lo hay se emite [`ModelEvent::ConfirmClose`] para
@@ -91,7 +92,8 @@ impl AppModel {
         Some(summary(target, project.as_deref(), items))
     }
 
-    /// Pestañas de `target` cuya terminal sigue viva.
+    /// Pestañas de `target` cuya shell ejecuta algún programa (según el último
+    /// escaneo de procesos) o tiene un agente en marcha.
     fn active_terminals(&self, target: CloseTarget, cx: &App) -> Vec<ActiveTerminal> {
         let tabs = match target {
             CloseTarget::Tab(tab) => vec![tab],
@@ -114,6 +116,10 @@ impl AppModel {
                     .badge(tab_id)
                     .filter(|badge| badge.state != axf_agents::AgentState::Stopped)
                     .map(|badge| format!("{} · {}", badge.label, badge.state.label()));
+                // Una shell esperando en el prompt se cierra sin preguntar.
+                if agent.is_none() && !self.busy_tabs.contains(&tab_id) {
+                    return None;
+                }
                 Some(ActiveTerminal {
                     title: tab.title.clone(),
                     agent,
@@ -129,10 +135,10 @@ fn summary(target: CloseTarget, project: Option<&str>, items: Vec<ActiveTerminal
     let count = items.len();
     let what = match (count, agents) {
         (1, 1) => "Hay un agente en marcha".to_owned(),
-        (1, _) => "La terminal sigue en ejecución".to_owned(),
-        (n, 0) => format!("Hay {n} terminales en ejecución"),
-        (n, 1) => format!("Hay {n} terminales en ejecución, una con un agente"),
-        (n, a) => format!("Hay {n} terminales en ejecución, {a} con agentes"),
+        (1, _) => "Hay un proceso en ejecución".to_owned(),
+        (n, 0) => format!("Hay {n} terminales con procesos en ejecución"),
+        (n, 1) => format!("Hay {n} terminales con procesos en ejecución, una con un agente"),
+        (n, a) => format!("Hay {n} terminales con procesos en ejecución, {a} con agentes"),
     };
     let (title, confirm) = match target {
         CloseTarget::Tab(_) if agents > 0 => ("¿Cerrar el agente?".to_owned(), "Cerrar"),
@@ -186,7 +192,7 @@ mod tests {
     fn una_shell_viva_habla_de_la_terminal() {
         let text = summary(CloseTarget::Tab(TabId::new(1)), None, vec![shell("pwsh")]);
         assert_eq!(text.title, "¿Cerrar la terminal?");
-        assert!(text.message.starts_with("La terminal sigue en ejecución"));
+        assert!(text.message.starts_with("Hay un proceso en ejecución"));
     }
 
     #[test]
@@ -200,7 +206,7 @@ mod tests {
         assert_eq!(text.confirm, "Quitar proyecto");
         assert!(
             text.message
-                .starts_with("Hay 3 terminales en ejecución, 2 con agentes")
+                .starts_with("Hay 3 terminales con procesos en ejecución, 2 con agentes")
         );
     }
 
@@ -212,6 +218,9 @@ mod tests {
             vec![shell("a"), shell("b")],
         );
         assert_eq!(text.title, "¿Cerrar el panel?");
-        assert!(text.message.starts_with("Hay 2 terminales en ejecución."));
+        assert!(
+            text.message
+                .starts_with("Hay 2 terminales con procesos en ejecución.")
+        );
     }
 }

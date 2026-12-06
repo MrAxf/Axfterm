@@ -17,6 +17,14 @@ actions!(
         FocusExplorer,
         RefreshExplorer,
         RevealInExplorer,
+        FocusContainers,
+        RefreshContainers,
+        ToggleAllContainers,
+        ComposeUp,
+        ComposeDown,
+        FocusPorts,
+        RefreshPorts,
+        ToggleAllPorts,
         OpenPalette,
         AddProject,
         AddWslProject,
@@ -109,6 +117,42 @@ pub(crate) mod explorer {
     );
 }
 
+/// Acciones internas de la sección de contenedores con foco.
+pub(crate) mod containers {
+    use axf_ui::gpui;
+    use axf_ui::gpui::actions;
+
+    actions!(
+        containers,
+        [
+            Next, Previous, First, Last, Activate, Collapse, Expand, OpenMenu, Shell, StartStop,
+            Restart, Remove, CopyId, OpenPort, Escape
+        ]
+    );
+}
+
+/// Acciones internas de la sección de puertos con foco.
+pub(crate) mod ports {
+    use axf_ui::gpui;
+    use axf_ui::gpui::actions;
+
+    actions!(
+        ports,
+        [
+            Next,
+            Previous,
+            First,
+            Last,
+            Activate,
+            OpenMenu,
+            Kill,
+            CopyUrl,
+            GoToTerminal,
+            Escape
+        ]
+    );
+}
+
 /// Contexto de teclado de la ventana: sus atajos valen también con una
 /// terminal enfocada (la terminal es descendiente).
 pub(crate) const WORKSPACE_CONTEXT: &str = "Workspace";
@@ -116,6 +160,10 @@ pub(crate) const WORKSPACE_CONTEXT: &str = "Workspace";
 pub(crate) const SIDEBAR_CONTEXT: &str = "Sidebar";
 /// Contexto del explorador de archivos con foco.
 pub(crate) const EXPLORER_CONTEXT: &str = "Explorer";
+/// Contexto de la sección de contenedores con foco.
+pub(crate) const CONTAINERS_CONTEXT: &str = "Containers";
+/// Contexto de la sección de puertos con foco.
+pub(crate) const PORTS_CONTEXT: &str = "Ports";
 /// Contexto de la paleta de comandos.
 pub(crate) const PALETTE_CONTEXT: &str = "Palette";
 /// Contexto del diálogo de proyecto WSL.
@@ -321,6 +369,44 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
         "Mostrar la carpeta de la terminal en el explorador",
         [],
         RevealInExplorer
+    ),
+    spec!(
+        "containers.focus",
+        "Contenedores",
+        ["ctrl-alt-shift-c"],
+        FocusContainers
+    ),
+    spec!(
+        "containers.refresh",
+        "Refrescar los contenedores",
+        [],
+        RefreshContainers
+    ),
+    spec!(
+        "containers.toggle_all",
+        "Contenedores: ver todos o solo los del proyecto",
+        [],
+        ToggleAllContainers
+    ),
+    spec!(
+        "containers.compose_up",
+        "Compose up del proyecto",
+        [],
+        ComposeUp
+    ),
+    spec!(
+        "containers.compose_down",
+        "Compose down del proyecto…",
+        [],
+        ComposeDown
+    ),
+    spec!("ports.focus", "Puertos", ["ctrl-alt-shift-p"], FocusPorts),
+    spec!("ports.refresh", "Refrescar los puertos", [], RefreshPorts),
+    spec!(
+        "ports.toggle_all",
+        "Puertos: ver todos o solo los del proyecto",
+        [],
+        ToggleAllPorts
     ),
     spec!(
         "sidebar.show_all",

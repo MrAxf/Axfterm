@@ -24,11 +24,12 @@ pub use profiles::{
 };
 pub use schema::ranges;
 pub use schema::{
-    ActionCwd, AgentsConfig, CONFIG_SCHEMA_VERSION, Config, CursorStyle, CustomAgent, FileAction,
-    FileRule, FilesConfig, KeyChords, KeymapConfig, LoadedConfig, MAX_ACTION_COMMAND_CHARS,
-    MAX_CONFIG_BYTES, MAX_CUSTOM_AGENTS, MAX_FILE_PATTERNS, MAX_FILE_RULES, MAX_KEYMAP_ENTRIES,
-    MAX_PATTERN_CHARS, MAX_RULE_ACTIONS, MAX_SCROLLBACK_LINES, TerminalConfig, UiConfig,
-    default_template, load, load_or_create, load_or_create_with, parse_str,
+    ActionCwd, AgentsConfig, CONFIG_SCHEMA_VERSION, Config, ContainersConfig, CursorStyle,
+    CustomAgent, FileAction, FileRule, FilesConfig, KeyChords, KeymapConfig, LoadedConfig,
+    MAX_ACTION_COMMAND_CHARS, MAX_CONFIG_BYTES, MAX_CONTAINER_CLI_CHARS, MAX_CUSTOM_AGENTS,
+    MAX_FILE_PATTERNS, MAX_FILE_RULES, MAX_KEYMAP_ENTRIES, MAX_PATTERN_CHARS, MAX_RULE_ACTIONS,
+    MAX_SCROLLBACK_LINES, PortsConfig, TerminalConfig, UiConfig, default_template, load,
+    load_or_create, load_or_create_with, parse_str,
 };
 pub use watch::{ConfigWatcher, DEBOUNCE, WatchError, WatchEvent, watch};
 pub use write::{append_profiles, read_config_text, write_config, write_config_checked};

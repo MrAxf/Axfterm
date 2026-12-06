@@ -214,13 +214,22 @@ impl AppModel {
     }
 
     fn apply_scan(&mut self, snapshot: &ProcessSnapshot, cx: &mut Context<'_, Self>) {
+        let tree = snapshot.tree();
+        let tabs = self.tab_pids(cx);
+        // Independiente de la detección de agentes: el cierre lo consulta.
+        self.busy_tabs = tabs
+            .iter()
+            .filter(|(_, pid, _)| pid.is_some_and(|pid| tree.has_children(pid)))
+            .map(|(tab, _, _)| *tab)
+            .collect();
+        self.observe_container_cli(&tree, &tabs);
+        self.observe_processes(snapshot, &tabs);
         if !self.agents.enabled || self.agents.frozen {
             return;
         }
-        let tree = snapshot.tree();
         let now = SystemTime::now();
         let mut changed = false;
-        for (tab, pid, recent_output) in self.tab_pids(cx) {
+        for (tab, pid, recent_output) in tabs {
             let detected = pid
                 .map(|pid| tree.agents_for(pid, &self.agents.registry))
                 .unwrap_or_default();

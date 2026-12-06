@@ -97,6 +97,8 @@ fn write_document(
     apply_terminal(root, base, draft);
     apply_agents(root, base, draft);
     apply_files(root, base, draft);
+    apply_containers(root, base, draft);
+    apply_ports(root, base, draft);
     apply_keymap(root, &keymap, &base.keymap, &draft.keymap);
     apply_profiles(root, base, draft);
 
@@ -237,6 +239,46 @@ fn apply_files(root: &mut Table, base: &Config, draft: &Config) {
         let tables = rebuild_by_id(existing, &files.rules, |rule| &rule.id, update_rule);
         table.insert("rules", Item::ArrayOfTables(tables));
     }
+}
+
+fn apply_containers(root: &mut Table, base: &Config, draft: &Config) {
+    if base.containers == draft.containers {
+        return;
+    }
+    let Some(table) = ensure_table(root, "containers") else {
+        return;
+    };
+    let containers = &draft.containers;
+    set_value(table, "enabled", Value::from(containers.enabled));
+    set_value(table, "cli", Value::from(containers.cli.as_str()));
+    set_value(
+        table,
+        "refresh_ms",
+        Value::from(i64::try_from(containers.refresh_ms).unwrap_or(i64::MAX)),
+    );
+    set_value(table, "show_stopped", Value::from(containers.show_stopped));
+    set_value(
+        table,
+        "logs_tail",
+        Value::from(i64::from(containers.logs_tail)),
+    );
+}
+
+fn apply_ports(root: &mut Table, base: &Config, draft: &Config) {
+    if base.ports == draft.ports {
+        return;
+    }
+    let Some(table) = ensure_table(root, "ports") else {
+        return;
+    };
+    let ports = &draft.ports;
+    set_value(table, "enabled", Value::from(ports.enabled));
+    set_value(
+        table,
+        "refresh_ms",
+        Value::from(i64::try_from(ports.refresh_ms).unwrap_or(i64::MAX)),
+    );
+    set_value(table, "show_system", Value::from(ports.show_system));
 }
 
 fn update_rule(table: &mut Table, rule: &FileRule) {

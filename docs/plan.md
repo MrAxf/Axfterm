@@ -134,6 +134,33 @@ Tabla de candidatos por plataforma, en segundo plano y escrita una sola vez:
    nueva con marcadores `{path}`, `{dir}`, `{tag}`…; sección «Archivos» en
    Ajustes. Estado (vista abierta, carpetas desplegadas) en la sesión.
 
+10. **M9 Contenedores en el dock**: segunda sección del panel derecho
+    (`containers/`) con los contenedores del proyecto actual, sobre el crate
+    `axf_containers` (sin GPUI): CLI compatible con Docker (`docker`,
+    `podman`) en local o dentro de la distro de un proyecto WSL, `ps` +
+    `inspect` en JSON. Pertenencia «desde dónde se ejecutó»: el CLI visto
+    colgando de la shell de una pestaña del proyecto (escaneo de procesos),
+    la carpeta de Compose (`working_dir`) o un bind mount bajo la raíz; los
+    stacks de Compose se muestran en árbol. Si Docker no responde, estado
+    vacío con el motivo, Reintentar y espera creciente. Logs, shell, inspect
+    y Compose up/down en pestañas nuevas; arrancar/detener/reiniciar/pausar/
+    eliminar en segundo plano; puertos publicados en el navegador. Solo se
+    consulta el CLI con la sección a la vista; `[containers]` en config y
+    sección «Contenedores» en Ajustes.
+
+11. **M10 Puertos en el dock**: tercera sección del panel derecho (`ports/`)
+    con los puertos TCP en escucha, sobre el crate `axf_ports` (sin GPUI):
+    tabla de sockets del sistema (`GetExtendedTcpTable` en Windows, IPv4 e
+    IPv6) agrupada por `(pid, puerto)`. Un puerto es del proyecto si su
+    proceso desciende de la shell de una de sus pestañas (directorio de
+    procesos del escaneo compartido con los agentes) o, si no, si su
+    directorio de trabajo está bajo la raíz; «todos» muestra el equipo entero
+    sin los procesos del sistema. Abrir en el navegador (http/https), copiar
+    URL o PID, ir a la terminal del proceso y cerrar el proceso y sus hijos
+    (`taskkill /T /F`) tras confirmar; los relés (WSL, Docker) no se cierran.
+    Solo se lee la tabla con la sección a la vista; `[ports]` en config y
+    sección «Puertos» en Ajustes.
+
 ## Rediseño visual («capas con profundidad»)
 
 Objetivo: que la UI deje de verse plana sin perder la regla de que todo color

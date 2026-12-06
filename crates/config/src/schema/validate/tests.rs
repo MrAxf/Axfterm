@@ -337,3 +337,37 @@ fn file_rules_are_validated_by_field() {
         "files.exclude"
     );
 }
+
+#[test]
+fn containers_are_validated_by_field() {
+    let mut config = Config::default();
+    config.containers.refresh_ms = 100;
+    assert_eq!(
+        field_of(config.validate().expect_err("rango")),
+        "containers.refresh_ms"
+    );
+
+    let mut config = Config::default();
+    config.containers.cli = r"C:\Program Files\Docker\docker.exe".into();
+    assert_eq!(
+        field_of(config.validate().expect_err("espacios")),
+        "containers.cli"
+    );
+
+    let mut config = Config::default();
+    config.containers.cli = "podman".into();
+    config.containers.logs_tail = 0;
+    config.validate().expect("válido");
+}
+
+#[test]
+fn ports_refresh_is_validated() {
+    let mut config = Config::default();
+    config.ports.refresh_ms = 100;
+    assert_eq!(
+        field_of(config.validate().expect_err("rango")),
+        "ports.refresh_ms"
+    );
+    config.ports.refresh_ms = 60_000;
+    config.validate().expect("válido");
+}

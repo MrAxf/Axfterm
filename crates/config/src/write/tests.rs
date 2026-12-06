@@ -275,3 +275,30 @@ fn file_rules_round_trip_with_nested_actions() {
     assert_eq!(parse_str(&text, "releído").expect("válido"), cleared);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn containers_section_round_trips() {
+    let (dir, path, base) = prepare("containers");
+    let mut draft = base.clone();
+    draft.containers.enabled = false;
+    draft.containers.cli = "podman".into();
+    draft.containers.refresh_ms = 5000;
+    let text = write_config(&path, &base, &draft).expect("escribe");
+    assert!(text.contains("[containers]"));
+    assert!(text.contains("cli = \"podman\""));
+    assert_eq!(parse_str(&text, "releído").expect("válido"), draft);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn ports_section_round_trips() {
+    let (dir, path, base) = prepare("ports");
+    let mut draft = base.clone();
+    draft.ports.show_system = true;
+    draft.ports.refresh_ms = 10_000;
+    let text = write_config(&path, &base, &draft).expect("escribe");
+    assert!(text.contains("[ports]"));
+    assert!(text.contains("show_system = true"));
+    assert_eq!(parse_str(&text, "releído").expect("válido"), draft);
+    let _ = std::fs::remove_dir_all(dir);
+}
