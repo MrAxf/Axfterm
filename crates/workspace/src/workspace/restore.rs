@@ -34,6 +34,7 @@ impl Workspace {
             focus: self.focus,
             collapsed: self.collapsed.clone(),
             dock: self.dock.clone(),
+            window: self.window.clone(),
             ids: self.ids.clone(),
         }
     }
@@ -48,6 +49,7 @@ impl Workspace {
             focus: session.focus,
             collapsed: session.collapsed,
             dock: session.dock,
+            window: session.window,
             ids: session.ids,
         };
         workspace.repair();

@@ -24,7 +24,7 @@ use crate::layout::PaneTree;
 use crate::pane::Pane;
 use crate::project::Project;
 use crate::tab::Tab;
-use crate::{DockState, PaneId, ProjectId, TabId, TerminalId};
+use crate::{DockState, PaneId, ProjectId, TabId, TerminalId, WindowState};
 
 pub use focus::Focus;
 pub use tabs::NewTab;
@@ -46,6 +46,8 @@ pub struct Workspace {
     collapsed: BTreeSet<ProjectId>,
     /// Panel derecho (vista abierta y carpetas desplegadas).
     dock: DockState,
+    /// Ventana al cerrarse la última vez.
+    window: Option<WindowState>,
     /// Contadores de IDs, persistidos para no reutilizarlos.
     ids: IdCounters,
 }
@@ -71,6 +73,7 @@ impl Workspace {
             focus: Focus { pane, tab: None },
             collapsed: BTreeSet::new(),
             dock: DockState::default(),
+            window: None,
             ids,
         }
     }
@@ -88,6 +91,16 @@ impl Workspace {
     /// Estado del panel derecho, editable.
     pub fn dock_mut(&mut self) -> &mut DockState {
         &mut self.dock
+    }
+
+    /// Ventana al cerrarse la última vez.
+    pub fn window(&self) -> Option<&WindowState> {
+        self.window.as_ref()
+    }
+
+    /// Recuerda el estado de la ventana para la próxima apertura.
+    pub fn set_window(&mut self, window: Option<WindowState>) {
+        self.window = window;
     }
 
     /// Proyectos en orden de sidebar.

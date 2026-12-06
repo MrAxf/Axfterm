@@ -25,8 +25,8 @@ pub enum Direction {
     Down,
 }
 
-/// Rectángulo en coordenadas normalizadas (`0..=1`), origen arriba a la
-/// izquierda.
+/// Rectángulo con origen arriba a la izquierda. El layout lo usa en
+/// coordenadas normalizadas (`0..=1`); la ventana, en píxeles lógicos.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     /// Borde izquierdo.

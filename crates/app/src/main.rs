@@ -30,6 +30,7 @@ mod statusbar;
 mod studio;
 mod tab_info;
 mod titlebar;
+mod window_state;
 mod workspace_view;
 mod wsl_dialog;
 
@@ -39,8 +40,7 @@ use axf_config::ConfigPaths;
 use axf_term_view::{SendBacktab, SendTab, TERMINAL_CONTEXT};
 use axf_ui::Assets;
 use axf_ui::gpui::{
-    App, AppContext as _, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, point,
-    px, size,
+    App, AppContext as _, KeyBinding, TitlebarOptions, WindowOptions, point, px, size,
 };
 
 use actions::{
@@ -244,24 +244,28 @@ fn main() {
             startup.warnings.extend(keymap.errors.iter().cloned());
             cx.set_global(ActiveKeymap(keymap));
 
+            // Studio abre siempre a tamaño fijo para capturas reproducibles.
             #[cfg(feature = "studio")]
-            let window_size = if studio.is_some() {
-                size(px(1440.0), px(900.0))
+            let (window_size, saved_window) = if studio.is_some() {
+                (size(px(1440.0), px(900.0)), None)
             } else {
-                size(px(1280.0), px(800.0))
+                (size(px(1280.0), px(800.0)), startup.workspace.window())
             };
             #[cfg(not(feature = "studio"))]
-            let window_size = size(px(1280.0), px(800.0));
-            let bounds = Bounds::centered(None, window_size, cx);
+            let (window_size, saved_window) =
+                (size(px(1280.0), px(800.0)), startup.workspace.window());
+            let (window_bounds, display_id) =
+                window_state::initial_bounds(saved_window, window_size, cx);
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(window_bounds),
+                display_id,
                 titlebar: Some(TitlebarOptions {
                     title: Some("Axfterm".into()),
                     appears_transparent: true,
                     traffic_light_position: Some(point(px(9.0), px(9.0))),
                 }),
                 app_owns_titlebar_drag: true,
-                window_min_size: Some(size(px(720.0), px(480.0))),
+                window_min_size: Some(window_state::min_size()),
                 ..Default::default()
             };
             let opened = axf_ui::gpui::open_window(options, cx, move |window, cx| {
@@ -269,8 +273,9 @@ fn main() {
                 let closing = model.clone();
                 // Guardar historial y sesión es asíncrono: la ventana no se
                 // cierra aquí, la app sale cuando termina `request_quit`.
-                window.on_window_should_close(cx, move |_, cx| {
-                    closing.update(cx, |model, cx| model.request_quit(cx));
+                window.on_window_should_close(cx, move |window, cx| {
+                    let state = window_state::capture(window, cx);
+                    closing.update(cx, |model, cx| model.request_quit(state, cx));
                     false
                 });
                 cx.new(|cx| WorkspaceView::new(model, window, cx))

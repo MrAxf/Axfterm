@@ -396,8 +396,10 @@ impl Render for WorkspaceView {
             .bg(ui.chrome)
             .text_color(ui.text)
             .font_family(theme::state(cx).fonts.ui.clone())
-            .on_action(cx.listener(|this, _: &actions::Quit, _, cx| {
-                this.model.update(cx, |model, cx| model.request_quit(cx));
+            .on_action(cx.listener(|this, _: &actions::Quit, window, cx| {
+                let state = crate::window_state::capture(window, cx);
+                this.model
+                    .update(cx, |model, cx| model.request_quit(state, cx));
             }))
             .on_action(cx.listener(|this, _: &actions::ToggleSidebar, window, cx| {
                 this.sidebar_visible = !this.sidebar_visible;

@@ -12,7 +12,7 @@ use std::time::Duration;
 use axf_agents::AgentSpec;
 use axf_core::SnapshotRequest;
 use axf_ui::gpui::Context;
-use axf_workspace::{AgentResume, TabId, TerminalId};
+use axf_workspace::{AgentResume, TabId, TerminalId, WindowState};
 
 use super::AppModel;
 use super::resume::ResolveJob;
@@ -45,13 +45,17 @@ struct Outcome {
 }
 
 impl AppModel {
-    /// Prepara la salida y cierra la app al terminar. Llamadas repetidas
-    /// mientras tanto no hacen nada.
-    pub(crate) fn request_quit(&mut self, cx: &mut Context<'_, Self>) {
+    /// Prepara la salida y cierra la app al terminar. `window` es el estado
+    /// de la ventana para la próxima apertura (`None` conserva el anterior).
+    /// Llamadas repetidas mientras tanto no hacen nada.
+    pub(crate) fn request_quit(&mut self, window: Option<WindowState>, cx: &mut Context<'_, Self>) {
         if self.quitting {
             return;
         }
         self.quitting = true;
+        if window.is_some() {
+            self.workspace.set_window(window);
+        }
         let history = self.history.clone();
         let resume_agents = self.config.agents.resume_on_restore;
         let captures: Vec<Capture> = self

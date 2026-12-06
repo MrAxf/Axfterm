@@ -2,6 +2,15 @@
 
 Lo más reciente arriba.
 
+- 2026-12-06: la ventana recuerda tamaño, posición y maximizado. Al cerrar
+  (botón, Alt+F4 o `app.quit`) se guarda en `session.json` (`window`, campo
+  opcional: las sesiones antiguas siguen cargando) el tamaño restaurado, si
+  estaba maximizada y el uuid del monitor. Al abrir se busca ese monitor (si
+  no está, el que contiene el centro; si no, el principal) y
+  `axf_workspace::fit_rect` encoge y desplaza la ventana lo justo para que
+  quede entera dentro del área visible (sin barra de tareas), barra superior
+  incluida. Maximizada reabre maximizada con su tamaño restaurado ajustado.
+  Studio sigue abriendo a 1440×900 fijo.
 - 2026-12-05: sección «Puertos» en el dock derecho (M10). Crate nuevo
   `axf_ports` (sin GPUI): `list` (Windows: `GetExtendedTcpTable` con
   `TCP_TABLE_OWNER_PID_LISTENER` para IPv4 e IPv6; resto de plataformas,

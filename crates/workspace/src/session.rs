@@ -20,7 +20,7 @@ use crate::pane::Pane;
 use crate::project::Project;
 use crate::tab::Tab;
 use crate::workspace::Focus;
-use crate::{DockState, PaneId, ProjectId, TabId, Workspace};
+use crate::{DockState, PaneId, ProjectId, TabId, WindowState, Workspace};
 
 #[cfg(test)]
 mod tests;
@@ -56,6 +56,9 @@ pub struct WorkspaceSession {
     /// Panel derecho y carpetas desplegadas del explorador.
     #[serde(default)]
     pub dock: DockState,
+    /// Tamaño, posición y maximizado de la ventana al cerrarse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowState>,
     /// Contadores de IDs, para no reutilizarlos tras restaurar.
     pub ids: IdCounters,
 }

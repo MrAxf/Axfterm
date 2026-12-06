@@ -292,3 +292,26 @@ fn stress_four_panes_twenty_tabs_three_projects_round_trip() {
     assert!(restored.project(empty).is_some());
     assert_eq!(restored.focused().tab, Some(first));
 }
+
+#[test]
+fn window_state_round_trips_and_old_sessions_load_without_it() {
+    let (mut workspace, root) = sample_workspace("window-state");
+    let path = root.join("session.json");
+    save_session(&path, &workspace.to_session()).expect("guarda");
+    assert!(read_json(&path).get("window").is_none());
+    assert_eq!(load_or_recover(&path).workspace.window(), None);
+
+    let state = crate::WindowState {
+        x: -1800.0,
+        y: 40.0,
+        width: 1280.0,
+        height: 800.0,
+        maximized: true,
+        display: Some("monitor".into()),
+    };
+    workspace.set_window(Some(state.clone()));
+    save_session(&path, &workspace.to_session()).expect("guarda");
+    let restored = load_or_recover(&path).workspace;
+    assert_eq!(restored.window(), Some(&state));
+    assert_eq!(restored, workspace);
+}
