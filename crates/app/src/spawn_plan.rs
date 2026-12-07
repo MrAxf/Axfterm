@@ -5,6 +5,9 @@
 //!   sigue existiendo, si no en la raíz del proyecto.
 //! - Proyecto WSL: el directorio es POSIX y nunca se pasa a `std::fs`; se
 //!   entrega a `wsl.exe` con `--cd`. El perfil debe apuntar a la misma distro.
+//! - Entorno: las variables de los agentes (Claude Code a pantalla completa)
+//!   van al shell de toda pestaña, así que también valen para un agente
+//!   escrito a mano. En WSL cruzan a la distro listadas en `WSLENV`.
 
 use std::path::PathBuf;
 
@@ -42,11 +45,13 @@ pub(crate) enum SpawnPlanError {
     },
 }
 
-/// Resuelve el arranque.
+/// Resuelve el arranque. `agent_env` son las variables que piden los agentes
+/// (`AgentRegistry::tab_env`); vacío si la opción está desactivada.
 pub(crate) fn plan(
     profile: &Profile,
     project: &Project,
     remembered_cwd: Option<&str>,
+    agent_env: &[(String, String)],
 ) -> Result<SpawnPlan, SpawnPlanError> {
     let line = profile
         .command_line()
@@ -55,6 +60,9 @@ pub(crate) fn plan(
             reason: error.to_string(),
         })?;
     let mut spec = SpawnSpec::new(line.program, line.args);
+    spec.env = tab_env(agent_env, profile.wsl_distro().is_some(), |name| {
+        std::env::var(name).ok()
+    });
     match &project.host {
         ProjectHost::Local => {
             let cwd = remembered_cwd
@@ -86,6 +94,42 @@ pub(crate) fn plan(
     }
 }
 
+/// Variables que se añaden al shell de la pestaña.
+///
+/// Una que ya esté en el entorno heredado (`inherited`) no se pisa: manda la
+/// elección del usuario (`CLAUDE_CODE_NO_FLICKER=0`, por ejemplo). En WSL los
+/// nombres añadidos se suman a `WSLENV` para que lleguen a la distro.
+fn tab_env(
+    agent_env: &[(String, String)],
+    wsl: bool,
+    inherited: impl Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = agent_env
+        .iter()
+        .filter(|(name, _)| inherited(name).is_none())
+        .cloned()
+        .collect();
+    if wsl && !env.is_empty() {
+        let current = inherited("WSLENV").unwrap_or_default();
+        let mut entries: Vec<String> = current
+            .split(':')
+            .filter(|entry| !entry.is_empty())
+            .map(str::to_owned)
+            .collect();
+        for (name, _) in &env {
+            // Una entrada puede llevar banderas (`NOMBRE/u`).
+            let listed = entries
+                .iter()
+                .any(|entry| entry.split('/').next() == Some(name.as_str()));
+            if !listed {
+                entries.push(name.clone());
+            }
+        }
+        env.push(("WSLENV".to_owned(), entries.join(":")));
+    }
+    env
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,7 +148,13 @@ mod tests {
     fn local_uses_root_when_cwd_is_gone() {
         let root = std::env::temp_dir();
         let project = project(ProjectHost::Local, &root.to_string_lossy());
-        let plan = plan(&profile("pwsh -NoLogo"), &project, Some("Z:\\no\\existe")).expect("plan");
+        let plan = plan(
+            &profile("pwsh -NoLogo"),
+            &project,
+            Some("Z:\\no\\existe"),
+            &[],
+        )
+        .expect("plan");
         assert_eq!(plan.spec.program, "pwsh");
         assert_eq!(plan.spec.args, vec!["-NoLogo"]);
         assert_eq!(plan.cwd, root);
@@ -114,13 +164,13 @@ mod tests {
     fn wsl_passes_cd_and_prefers_remembered_posix_cwd() {
         let project = project(ProjectHost::wsl("Ubuntu"), "/home/me/app");
         let wsl = profile("wsl.exe -d Ubuntu");
-        let first = plan(&wsl, &project, None).expect("plan");
+        let first = plan(&wsl, &project, None, &[]).expect("plan");
         assert_eq!(
             first.spec.args,
             vec!["-d", "Ubuntu", "--cd", "/home/me/app"]
         );
         assert_eq!(first.cwd, PathBuf::new());
-        let again = plan(&wsl, &project, Some("/home/me/app/src")).expect("plan");
+        let again = plan(&wsl, &project, Some("/home/me/app/src"), &[]).expect("plan");
         assert_eq!(
             again.spec.args.last().map(String::as_str),
             Some("/home/me/app/src")
@@ -131,8 +181,53 @@ mod tests {
     fn wsl_project_rejects_local_profile() {
         let project = project(ProjectHost::wsl("Ubuntu"), "/home/me");
         assert!(matches!(
-            plan(&profile("pwsh"), &project, None),
+            plan(&profile("pwsh"), &project, None, &[]),
             Err(SpawnPlanError::NotWsl { .. })
         ));
+    }
+
+    fn flicker() -> Vec<(String, String)> {
+        vec![("CLAUDE_CODE_NO_FLICKER".to_owned(), "1".to_owned())]
+    }
+
+    #[test]
+    fn agent_env_is_added_unless_the_user_set_it() {
+        assert_eq!(tab_env(&flicker(), false, |_| None), flicker());
+        let user = |name: &str| (name == "CLAUDE_CODE_NO_FLICKER").then(|| "0".to_owned());
+        assert!(tab_env(&flicker(), false, user).is_empty());
+        assert!(tab_env(&[], true, |_| None).is_empty());
+    }
+
+    #[test]
+    fn wsl_lists_agent_env_in_wslenv() {
+        let env = tab_env(&flicker(), true, |_| None);
+        assert_eq!(
+            env.last(),
+            Some(&("WSLENV".to_owned(), "CLAUDE_CODE_NO_FLICKER".to_owned()))
+        );
+        let existing =
+            |name: &str| (name == "WSLENV").then(|| "WT_SESSION:WT_PROFILE_ID".to_owned());
+        let env = tab_env(&flicker(), true, existing);
+        assert_eq!(
+            env.last().map(|(_, value)| value.as_str()),
+            Some("WT_SESSION:WT_PROFILE_ID:CLAUDE_CODE_NO_FLICKER")
+        );
+        let flagged =
+            |name: &str| (name == "WSLENV").then(|| "CLAUDE_CODE_NO_FLICKER/u".to_owned());
+        let env = tab_env(&flicker(), true, flagged);
+        assert_eq!(
+            env.last().map(|(_, value)| value.as_str()),
+            Some("CLAUDE_CODE_NO_FLICKER/u")
+        );
+    }
+
+    #[test]
+    fn plan_carries_agent_env() {
+        let root = std::env::temp_dir();
+        let project = project(ProjectHost::Local, &root.to_string_lossy());
+        let plan = plan(&profile("pwsh"), &project, None, &flicker()).expect("plan");
+        if std::env::var_os("CLAUDE_CODE_NO_FLICKER").is_none() {
+            assert_eq!(plan.spec.env, flicker());
+        }
     }
 }

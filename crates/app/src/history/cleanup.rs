@@ -7,7 +7,10 @@
 //!   texto pendiente y la fila se quita (el shell nuevo pinta su prompt).
 //! - Con agente: el texto pendiente sale de la fila de entrada de su TUI y el
 //!   historial se corta en la línea que lanzó el agente, porque al reanudarse
-//!   vuelve a pintar su conversación y sus restos solo estorban.
+//!   vuelve a pintar su conversación y sus restos solo estorban. Si esa línea
+//!   ya no está (la TUI borró el historial con `CSI 3 J` y reimprimió la
+//!   conversación, o el tope de bytes la descartó), todo lo que queda es de
+//!   la TUI y se descarta entero.
 
 use axf_agents::AgentSpec;
 use axf_core::TerminalSnapshot;
@@ -119,8 +122,10 @@ pub(crate) fn agent_input(screen: &[String], markers: &[String]) -> Option<Strin
     Some(lines.join("\n"))
 }
 
-/// Corta el historial en la línea que lanzó el agente o, si no aparece, al
-/// principio de la pantalla visible (la TUI).
+/// Corta el historial en la línea que lanzó el agente o, si no aparece, lo
+/// vacía: sin esa línea no hay forma de separar la salida previa del shell de
+/// los restos de la TUI (modo clásico de Claude Code, que redibuja en la
+/// pantalla principal).
 fn cut_agent(snapshot: &mut TerminalSnapshot, agent: &AgentContext<'_>) {
     let lines = snapshot.lines_text();
     if lines.is_empty() {
@@ -134,9 +139,7 @@ fn cut_agent(snapshot: &mut TerminalSnapshot, agent: &AgentContext<'_>) {
     let invocation = (0..=from).rev().find(|index| {
         split_prompt(&lines[*index]).is_some_and(|input| invokes(input, &names, &agent.commands))
     });
-    let cut =
-        invocation.unwrap_or_else(|| lines.len().saturating_sub(usize::from(snapshot.rows())));
-    snapshot.truncate_at_line(cut);
+    snapshot.truncate_at_line(invocation.unwrap_or(0));
 }
 
 /// Nombres de ejecutable que delatan el agente, en minúsculas.

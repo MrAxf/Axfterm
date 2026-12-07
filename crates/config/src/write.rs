@@ -195,6 +195,7 @@ fn apply_agents(root: &mut Table, base: &Config, draft: &Config) {
         Value::from(agents.notify_on_attention),
     );
     set_value(table, "show_quota", Value::from(agents.show_quota));
+    set_value(table, "fullscreen_tui", Value::from(agents.fullscreen_tui));
     if base.agents.custom != agents.custom || !table.contains_key("custom") {
         let existing = take_tables_by_id(table, "custom");
         if agents.custom.is_empty() {

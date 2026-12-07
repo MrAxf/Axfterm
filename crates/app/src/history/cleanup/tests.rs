@@ -146,7 +146,7 @@ fn profile_override_and_full_paths_are_recognised() {
 }
 
 #[test]
-fn without_invocation_the_visible_screen_is_dropped() {
+fn without_invocation_the_whole_history_is_dropped() {
     let claude = spec("claude-code");
     let agent = AgentContext {
         spec: &claude,
@@ -158,6 +158,30 @@ fn without_invocation_the_visible_screen_is_dropped() {
     }
     bytes.extend_from_slice(b"ultima");
     let cleaned = clean(snapshot(30, 4, &bytes), Some(&agent));
-    let lines = cleaned.snapshot.lines_text();
-    assert_eq!(lines.last().map(String::as_str), Some("linea 6"));
+    assert!(cleaned.snapshot.is_empty());
+}
+
+#[test]
+fn classic_tui_that_cleared_the_scrollback_leaves_nothing() {
+    let claude = spec("claude-code");
+    let agent = AgentContext {
+        spec: &claude,
+        commands: Vec::new(),
+    };
+    // El modo clásico redibuja borrando pantalla e historial y reimprime la
+    // conversación: la línea `claude` desaparece.
+    let mut bytes = "PS C:\\app> claude\r\n> primera\r\n● uno\r\n"
+        .as_bytes()
+        .to_vec();
+    bytes.extend_from_slice(b"\x1b[2J\x1b[3J\x1b[H");
+    for turn in 0..8 {
+        bytes.extend_from_slice(format!("> pregunta {turn}\r\n● respuesta\r\n").as_bytes());
+    }
+    bytes.extend_from_slice(b"> ");
+    let cleaned = clean(snapshot(30, 5, &bytes), Some(&agent));
+    assert!(
+        cleaned.snapshot.is_empty(),
+        "{:?}",
+        cleaned.snapshot.lines_text()
+    );
 }

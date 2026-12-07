@@ -24,6 +24,9 @@ struct Builtin {
     launchable: bool,
     /// Prefijos de la fila de entrada de su TUI.
     input_markers: &'static [&'static str],
+    /// Variables de entorno que Axfterm pone en el shell de cada pestaña
+    /// para que el agente arranque como se espera.
+    env: &'static [(&'static str, &'static str)],
 }
 
 const NO_QUIRKS: SettleQuirks = SettleQuirks {
@@ -54,6 +57,7 @@ const TABLE: &[Builtin] = &[
         },
         launchable: true,
         input_markers: &[],
+        env: &[],
     },
     Builtin {
         id: "copilot",
@@ -72,6 +76,7 @@ const TABLE: &[Builtin] = &[
         quirks: NO_QUIRKS,
         launchable: true,
         input_markers: &[">", "❯"],
+        env: &[],
     },
     Builtin {
         id: "claude-code",
@@ -92,6 +97,11 @@ const TABLE: &[Builtin] = &[
         },
         launchable: true,
         input_markers: &[">"],
+        // Pantalla completa (pantalla alternativa) siempre: si no, una sesión
+        // cerrada en sus primeros 10 s (pestaña cerrada, salir de la app)
+        // cuenta como arranque fallido y las siguientes caen al modo clásico,
+        // que crece en la pantalla principal y deja restos en el historial.
+        env: &[("CLAUDE_CODE_NO_FLICKER", "1")],
     },
     Builtin {
         id: "agy",
@@ -110,6 +120,7 @@ const TABLE: &[Builtin] = &[
         quirks: NO_QUIRKS,
         launchable: true,
         input_markers: &[">"],
+        env: &[],
     },
     Builtin {
         id: "gemini",
@@ -126,6 +137,7 @@ const TABLE: &[Builtin] = &[
         quirks: NO_QUIRKS,
         launchable: false,
         input_markers: &[">"],
+        env: &[],
     },
     Builtin {
         id: "codex",
@@ -151,6 +163,7 @@ const TABLE: &[Builtin] = &[
         quirks: NO_QUIRKS,
         launchable: true,
         input_markers: &["›"],
+        env: &[],
     },
 ];
 
@@ -200,5 +213,10 @@ fn to_spec(row: &Builtin) -> AgentSpec {
         quirks: row.quirks,
         launchable: row.launchable,
         input_markers: owned(row.input_markers),
+        env: row
+            .env
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect(),
     }
 }

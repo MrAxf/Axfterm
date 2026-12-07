@@ -220,9 +220,11 @@ fn agent_quota_and_custom_command_are_written() {
     let (dir, path, base) = prepare("agents-quota");
     let mut draft = base.clone();
     draft.agents.show_quota = false;
+    draft.agents.fullscreen_tui = false;
     draft.agents.custom[0].command = Some("aider --model sonnet".into());
     let text = write_config(&path, &base, &draft).expect("escribe");
     assert!(text.contains("show_quota = false"));
+    assert!(text.contains("fullscreen_tui = false"));
     assert!(text.contains("command = \"aider --model sonnet\""));
     assert_eq!(parse_str(&text, "releído").expect("válido"), draft);
     let _ = std::fs::remove_dir_all(dir);

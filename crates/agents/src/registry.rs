@@ -118,6 +118,10 @@ pub struct AgentSpec {
     /// (`>` en Claude, `›` en Codex), una vez quitados los bordes de caja.
     /// Sirven para recuperar el texto sin enviar al cerrar la app.
     pub input_markers: Vec<String>,
+    /// Variables de entorno `(nombre, valor)` que el shell de cada pestaña
+    /// debe tener para que el agente arranque como se espera (Claude Code a
+    /// pantalla completa). Vacío en los agentes del usuario.
+    pub env: Vec<(String, String)>,
 }
 
 impl AgentSpec {
@@ -264,6 +268,7 @@ impl CustomAgentSpec {
             quirks: self.quirks,
             launchable: true,
             input_markers: Vec::new(),
+            env: Vec::new(),
             id,
         })
     }
@@ -318,6 +323,18 @@ impl AgentRegistry {
             .iter()
             .find(|spec| spec.id == name.as_str())
             .or_else(|| self.specs.iter().find(|spec| spec.knows_name(&name)))
+    }
+
+    /// Variables de entorno de todos los agentes para el shell de una
+    /// pestaña, sin repetir nombre (gana el primer agente que la declara).
+    pub fn tab_env(&self) -> Vec<(String, String)> {
+        let mut env: Vec<(String, String)> = Vec::new();
+        for (name, value) in self.specs.iter().flat_map(|spec| &spec.env) {
+            if !env.iter().any(|(known, _)| known == name) {
+                env.push((name.clone(), value.clone()));
+            }
+        }
+        env
     }
 
     /// `true` si algún agente declara `name` como proceso ayudante.

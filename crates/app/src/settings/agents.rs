@@ -12,6 +12,7 @@ impl SettingsView {
         let enabled_view = cx.entity().downgrade();
         let notify_view = enabled_view.clone();
         let quota_view = enabled_view.clone();
+        let fullscreen_view = enabled_view.clone();
         let enabled = SwitchField::new("settings-agents-enabled")
             .checked(agents.enabled)
             .label("Detectar agentes")
@@ -46,6 +47,17 @@ impl SettingsView {
                     })
                     .ok();
             });
+        let fullscreen = SwitchField::new("settings-agents-fullscreen")
+            .checked(agents.fullscreen_tui)
+            .label("Agentes a pantalla completa")
+            .on_click(move |checked, _, cx| {
+                fullscreen_view
+                    .update(cx, |this, cx| {
+                        this.draft.set_fullscreen_tui(*checked);
+                        cx.notify();
+                    })
+                    .ok();
+            });
         let custom = match agents.custom.len() {
             0 => "No hay agentes personalizados.".to_owned(),
             1 => "Hay 1 agente personalizado.".to_owned(),
@@ -65,6 +77,12 @@ impl SettingsView {
                 "Cuota",
                 Some("Anillo en los botones de agente; solo con datos locales del CLI (hoy, Codex)."),
                 quota,
+                cx,
+            ))
+            .child(row(
+                "Pantalla completa",
+                Some("Claude Code ocupa todo el alto con su propio scroll. Vale para las pestañas nuevas."),
+                fullscreen,
                 cx,
             ))
             .child(row(

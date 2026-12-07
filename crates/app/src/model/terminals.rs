@@ -128,7 +128,12 @@ impl AppModel {
             .as_ref()
             .and_then(|agent| agent.cwd.as_deref())
             .or(tab.cwd.as_deref());
-        let plan = match spawn_plan::plan(&profile, &project, cwd) {
+        let agent_env = if self.config.agents.fullscreen_tui {
+            self.agents.registry().tab_env()
+        } else {
+            Vec::new()
+        };
+        let plan = match spawn_plan::plan(&profile, &project, cwd, &agent_env) {
             Ok(plan) => plan,
             Err(error) => {
                 self.terminals

@@ -2,6 +2,18 @@
 
 Lo más reciente arriba.
 
+- 2026-12-07: Claude Code siempre a pantalla completa y sin restos al
+  restaurar. Claude cae a su modo clásico (crece en la pantalla principal)
+  cuando una sesión a pantalla completa muere en sus primeros 10 s, y Axfterm
+  la mata con `taskkill` al cerrar la pestaña o salir. Ahora el registro de
+  agentes declara variables por agente (`AgentSpec::env`; Claude:
+  `CLAUDE_CODE_NO_FLICKER=1`, que ignora ese contador). Van al shell de cada
+  pestaña, también a WSL vía `WSLENV`, salvo que el usuario ya las tenga en su
+  entorno. La opción es `agents.fullscreen_tui` (Ajustes › Agentes). Al
+  guardar el historial con un agente abierto, si no aparece la línea que lo
+  lanzó (el modo clásico borra el historial con `CSI 3 J` y reimprime la
+  conversación), se descarta todo en vez de solo la última pantalla.
+
 - 2026-12-06: release 0.7.2: tarjeta de agente con alto estable y el eco del
   teclado ya no pone a Claude Code en «Trabajando».
 

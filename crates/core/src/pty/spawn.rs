@@ -16,6 +16,9 @@ pub struct SpawnSpec {
     pub program: String,
     /// Argumentos en orden, sin shell.
     pub args: Vec<String>,
+    /// Variables de entorno extra `(nombre, valor)`, aplicadas tal cual sobre
+    /// el entorno heredado.
+    pub env: Vec<(String, String)>,
 }
 
 impl SpawnSpec {
@@ -24,6 +27,7 @@ impl SpawnSpec {
         Self {
             program: program.into(),
             args,
+            env: Vec::new(),
         }
     }
 
@@ -123,6 +127,9 @@ impl TerminalSession {
         command.env("COLORTERM", "truecolor");
         command.env("TERM_PROGRAM", "axfterm");
         command.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
+        for (name, value) in &spec.env {
+            command.env(name, value);
+        }
         let child = pair
             .slave
             .spawn_command(command)

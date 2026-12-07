@@ -220,6 +220,9 @@ pub struct AgentsConfig {
     /// Reabrir al arrancar los agentes que estaban abiertos al cerrar, en su
     /// misma sesión cuando se puede averiguar.
     pub resume_on_restore: bool,
+    /// Pedir a las TUIs de agente su modo a pantalla completa (Claude Code:
+    /// `CLAUDE_CODE_NO_FLICKER=1` en el shell de cada pestaña).
+    pub fullscreen_tui: bool,
     /// Agentes definidos por el usuario (`[[agents.custom]]`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub custom: Vec<CustomAgent>,
@@ -233,6 +236,7 @@ impl Default for AgentsConfig {
             notify_on_attention: true,
             show_quota: true,
             resume_on_restore: true,
+            fullscreen_tui: true,
             custom: Vec::new(),
         }
     }

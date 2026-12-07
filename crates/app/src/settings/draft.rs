@@ -248,6 +248,10 @@ impl SettingsDraft {
         self.edit(|config| config.agents.show_quota = show);
     }
 
+    pub(crate) fn set_fullscreen_tui(&mut self, fullscreen: bool) {
+        self.edit(|config| config.agents.fullscreen_tui = fullscreen);
+    }
+
     pub(crate) fn set_notify_on_attention(&mut self, notify: bool) {
         self.edit(|config| config.agents.notify_on_attention = notify);
     }

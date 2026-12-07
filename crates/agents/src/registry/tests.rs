@@ -233,3 +233,17 @@ fn token_format_accepts_simple_ids_only() {
     assert!(!SessionIdFormat::Token.accepts("con espacio"));
     assert!(!SessionIdFormat::Token.accepts(""));
 }
+
+#[test]
+fn tab_env_forces_claude_fullscreen_and_custom_override_drops_it() {
+    let registry = AgentRegistry::default();
+    assert_eq!(
+        registry.tab_env(),
+        vec![("CLAUDE_CODE_NO_FLICKER".to_owned(), "1".to_owned())]
+    );
+    let custom = AgentRegistry::new(vec![CustomAgentSpec {
+        id: "claude-code".into(),
+        ..CustomAgentSpec::default()
+    }]);
+    assert!(custom.tab_env().is_empty());
+}

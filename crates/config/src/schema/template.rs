@@ -51,6 +51,9 @@ notify_on_attention = true
 show_quota = true
 # Reabrir al arrancar los agentes que estaban abiertos, en su misma sesión.
 resume_on_restore = true
+# TUIs de agente a pantalla completa, con su propio scroll (Claude Code). Una
+# variable que ya tengas en tu entorno manda sobre esta opción.
+fullscreen_tui = true
 
 # Agentes propios, además de los integrados:
 # [[agents.custom]]
