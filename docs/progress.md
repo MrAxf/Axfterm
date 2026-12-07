@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-07: release 0.7.3: Claude Code siempre a pantalla completa y sin
+  restos de su TUI al restaurar.
+
 - 2026-12-07: Claude Code siempre a pantalla completa y sin restos al
   restaurar. Claude cae a su modo clásico (crece en la pantalla principal)
   cuando una sesión a pantalla completa muere en sus primeros 10 s, y Axfterm
