@@ -1,6 +1,9 @@
 //! Superficies del lenguaje visual de capas.
 //!
-//! - **Chrome**: barra de título, sidebar y barra de estado (`ui.chrome`).
+//! - **Chrome**: barra de título, barra de estado y canal entre paneles
+//!   (`ui.chrome`).
+//! - **Laterales**: sidebar y panel derecho con sus raíles (`ui.sidebar`),
+//!   más claros que el chrome.
 //! - **Lienzo**: cada panel es una tarjeta con el fondo de la terminal, borde
 //!   fino y sombra corta; el enfocado suma anillo y halo de acento.
 //! - **Elevado**: paleta, menús, diálogos y avisos, con sombra profunda.

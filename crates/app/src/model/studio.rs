@@ -59,6 +59,25 @@ impl AppModel {
     /// Quita los avisos para que no tapen la captura.
     pub(crate) fn studio_clear_notices(&mut self, cx: &mut Context<'_, Self>) {
         self.notices.clear();
+        self.notice_log.clear();
         cx.notify();
+    }
+
+    /// Siembra el historial de notificaciones con avisos de ejemplo.
+    pub(crate) fn studio_seed_notices(&mut self, cx: &mut Context<'_, Self>) {
+        let tab = self.workspace.tabs().next().map(|(tab, _)| tab);
+        self.notify_warning("config.toml: color de tema inválido en [ui].accent", cx);
+        self.notify_info(
+            "Claude Code necesita permiso",
+            Some("Quiere ejecutar «cargo test -p axf_core»".to_owned()),
+            tab,
+            cx,
+        );
+        self.notify_info(
+            "Codex terminó",
+            Some("3 archivos modificados".to_owned()),
+            tab,
+            cx,
+        );
     }
 }

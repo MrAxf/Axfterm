@@ -187,7 +187,7 @@ impl RenderOnce for ListRow {
                 .flex_shrink_0()
                 .size(lane)
                 .rounded(metrics.radius_sm())
-                .hover(move |this| this.bg(ui.chrome_active))
+                .hover(move |this| this.bg(ui.sidebar_active))
                 .when_some(toggle, |this, handler| {
                     this.on_click(move |event, window, cx| {
                         cx.stop_propagation();
@@ -293,8 +293,8 @@ impl RenderOnce for ListRow {
             .aria_label(self.label.clone())
             .when(selected, |this| this.bg(ui.accent_soft))
             .when(!selected, |this| {
-                this.hover(move |this| this.bg(ui.chrome_hover))
-                    .active(move |this| this.bg(ui.chrome_active))
+                this.hover(move |this| this.bg(ui.sidebar_hover))
+                    .active(move |this| this.bg(ui.sidebar_active))
             })
             .when_some(on_click, |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))

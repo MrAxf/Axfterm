@@ -100,9 +100,9 @@ impl TabEntry {
         self.activity.is_ended()
     }
 
-    /// Perfil y cwd unidos, con un sufijo opcional (tiempo relativo).
-    pub(crate) fn context(&self, suffix: Option<&str>) -> Option<String> {
-        context_line([self.profile.as_deref(), self.cwd.as_deref(), suffix])
+    /// Perfil y cwd unidos (vacío si no hay ninguno).
+    pub(crate) fn context(&self) -> String {
+        context_line([self.profile.as_deref(), self.cwd.as_deref()]).unwrap_or_default()
     }
 }
 

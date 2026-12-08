@@ -71,6 +71,13 @@ pub struct UiTokens {
     pub chrome_active: Hsla,
     /// Separador discreto sobre el chrome.
     pub chrome_border: Hsla,
+    /// Superficie de los laterales (sidebar y panel derecho): un escalón
+    /// entre el chrome y el lienzo, para que se distingan del resto.
+    pub sidebar: Hsla,
+    /// Hover sobre los laterales.
+    pub sidebar_hover: Hsla,
+    /// Pulsado sobre los laterales.
+    pub sidebar_active: Hsla,
     /// Acento translúcido para filas y pestañas seleccionadas.
     pub accent_soft: Hsla,
     /// Acento a media alfa: anillos sin foco y barras de selección.
@@ -118,6 +125,7 @@ pub(crate) struct UiSource {
     pub(crate) selection: Option<Rgb>,
     pub(crate) focus: Option<Rgb>,
     pub(crate) chrome: Option<Rgb>,
+    pub(crate) sidebar: Option<Rgb>,
 }
 
 impl UiSource {
@@ -160,6 +168,7 @@ impl UiSource {
             selection: None,
             focus: None,
             chrome: None,
+            sidebar: None,
         }
     }
 }
@@ -187,6 +196,11 @@ const SUBTLE_MIN_CONTRAST: f64 = 4.5;
 /// Alfa de la sombra en temas oscuros y claros.
 const SHADOW_ALPHA_DARK: u8 = 120;
 const SHADOW_ALPHA_LIGHT: u8 = 30;
+/// Laterales en temas oscuros: el lienzo aclarado hacia el texto, para que
+/// se separen a la vez del chrome y de las tarjetas de terminal.
+const SIDEBAR_DARK_LIFT: f32 = 0.035;
+/// Laterales en temas claros: del chrome hacia el lienzo.
+const SIDEBAR_LIGHT_MIX: f32 = 0.6;
 /// Por debajo de esta luminancia el fondo se considera oscuro.
 const DARK_LUMINANCE: f64 = 0.35;
 
@@ -197,6 +211,15 @@ fn derive_chrome(background: Rgb, muted: Rgb) -> Rgb {
         background.darken(0.3)
     } else {
         background.mix(muted, 0.075)
+    }
+}
+
+/// Superficie de los laterales por defecto: siempre más clara que el chrome.
+fn derive_sidebar(background: Rgb, chrome: Rgb, text: Rgb) -> Rgb {
+    if background.luminance() < DARK_LUMINANCE {
+        background.mix(text, SIDEBAR_DARK_LIFT)
+    } else {
+        chrome.mix(background, SIDEBAR_LIGHT_MIX)
     }
 }
 
@@ -255,6 +278,9 @@ impl UiTokens {
             chrome_hover: color,
             chrome_active: color,
             chrome_border: color,
+            sidebar: color,
+            sidebar_hover: color,
+            sidebar_active: color,
             accent_soft: color,
             accent_muted: color,
             shadow: color,
@@ -279,13 +305,16 @@ impl UiTokens {
         let chrome = source
             .chrome
             .unwrap_or_else(|| derive_chrome(source.background, source.muted));
+        let sidebar = source
+            .sidebar
+            .unwrap_or_else(|| derive_sidebar(source.background, chrome, text));
         // El texto sutil se pinta sobre el fondo, el chrome y los popovers:
         // declarado o derivado, se aclara hasta ser legible en los tres.
         let subtle = readable_on(
             source
                 .subtle
                 .unwrap_or_else(|| source.muted.mix(source.background, 0.35)),
-            &[source.background, raised, chrome],
+            &[source.background, raised, chrome, sidebar],
             text,
             SUBTLE_MIN_CONTRAST,
         );
@@ -349,6 +378,9 @@ impl UiTokens {
             chrome_hover: chrome.mix(text, 0.07).to_hsla(),
             chrome_active: chrome.mix(text, 0.12).to_hsla(),
             chrome_border: chrome.mix(source.border, 0.6).to_hsla(),
+            sidebar: sidebar.to_hsla(),
+            sidebar_hover: sidebar.mix(text, 0.07).to_hsla(),
+            sidebar_active: sidebar.mix(text, 0.12).to_hsla(),
             accent_soft: with_alpha(accent, ACCENT_SOFT_ALPHA).to_hsla(),
             accent_muted: with_alpha(accent, ACCENT_MUTED_ALPHA).to_hsla(),
             shadow: Rgb::rgba(0, 0, 0, shadow_alpha).to_hsla(),
@@ -423,6 +455,28 @@ mod tests {
         let light = UiTokens::derive(&light);
         assert!(Rgb::from(light.chrome).luminance() < Rgb::from(light.background).luminance());
         assert!(light.shadow.a < dark.shadow.a);
+    }
+
+    #[test]
+    fn sidebar_is_lighter_than_chrome_and_distinct_from_canvas() {
+        let check = |tokens: UiTokens| {
+            let chrome = Rgb::from(tokens.chrome).luminance();
+            let sidebar = Rgb::from(tokens.sidebar).luminance();
+            assert!(chrome < sidebar);
+            assert_ne!(tokens.sidebar, tokens.background);
+            assert!(Rgb::from(tokens.text).contrast(Rgb::from(tokens.sidebar)) >= 4.5);
+        };
+        let dark = UiTokens::derive(&source());
+        check(dark);
+        assert!(
+            Rgb::from(dark.sidebar).luminance() > Rgb::from(dark.background).luminance(),
+            "en oscuro, los laterales quedan por encima del lienzo"
+        );
+        let mut light = source();
+        light.background = Rgb::from_u32(0xfafafa);
+        light.text = Rgb::from_u32(0x383a42);
+        light.muted = Rgb::from_u32(0x696c77);
+        check(UiTokens::derive(&light));
     }
 
     #[test]

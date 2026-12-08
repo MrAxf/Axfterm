@@ -17,6 +17,7 @@ mod icon_ids;
 mod keymap;
 mod logging;
 mod model;
+mod notifications;
 mod palette;
 mod panes;
 mod ports;
@@ -44,10 +45,10 @@ use axf_ui::gpui::{
 };
 
 use actions::{
-    CONFIRM_CLOSE_CONTEXT, CONTAINERS_CONTEXT, EXPLORER_CONTEXT, PALETTE_CONTEXT, PORTS_CONTEXT,
-    RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT, containers as containers_nav,
-    explorer as explorer_nav, palette as palette_nav, ports as ports_nav, settings as settings_nav,
-    sidebar as nav, wsl as wsl_nav,
+    CONFIRM_CLOSE_CONTEXT, CONTAINERS_CONTEXT, EXPLORER_CONTEXT, NOTIFICATIONS_CONTEXT,
+    PALETTE_CONTEXT, PORTS_CONTEXT, RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT,
+    containers as containers_nav, explorer as explorer_nav, palette as palette_nav,
+    ports as ports_nav, settings as settings_nav, sidebar as nav, wsl as wsl_nav,
 };
 use keymap::{ActiveKeymap, Keymap};
 use model::{AppModel, Startup};
@@ -69,6 +70,7 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("escape", palette_nav::Cancel, Some(WSL_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(RENAME_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(CONFIRM_CLOSE_CONTEXT)),
+        KeyBinding::new("escape", palette_nav::Cancel, Some(NOTIFICATIONS_CONTEXT)),
         KeyBinding::new("enter", palette_nav::Accept, Some(CONFIRM_CLOSE_CONTEXT)),
         KeyBinding::new("down", wsl_nav::Next, Some(WSL_CONTEXT)),
         KeyBinding::new("up", wsl_nav::Previous, Some(WSL_CONTEXT)),

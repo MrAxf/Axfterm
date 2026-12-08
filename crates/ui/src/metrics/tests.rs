@@ -179,5 +179,16 @@ fn elevation_and_layers_scale_with_the_font() {
     assert!(small.selection_bar() >= small.hairline());
     assert!(small.scrollbar_width(true) > small.scrollbar_width(false));
     assert!(small.motion_fast() < small.motion_base());
-    assert!(small.agent_row_height() > small.row_height());
+    assert!(small.sidebar_card_height() > small.row_height() * 2.0);
+}
+
+#[test]
+fn rails_and_cards_scale_with_the_font() {
+    let small = UiMetrics::scaled(12.0, 1.0, 1.0);
+    let large = UiMetrics::scaled(18.0, 1.0, 1.0);
+    assert!(large.rail_width() > small.rail_width());
+    assert!(small.rail_width() > small.rail_button());
+    assert!(large.sidebar_card_height() > small.sidebar_card_height());
+    assert!(small.notifications_max_height(px(2000.0)) <= px(12.0 * 30.0));
+    assert!(small.notifications_max_height(px(10.0)) >= small.control_height_md() * 3.0);
 }

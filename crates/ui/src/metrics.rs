@@ -584,9 +584,47 @@ impl UiMetrics {
         self.phys((self.unit() * 0.15).max(2.0))
     }
 
-    /// Altura de una fila de agente en la sidebar (dos líneas).
-    pub fn agent_row_height(self) -> Pixels {
-        px(self.unit() * 2.875)
+    /// Alto de la primera línea de una tarjeta de la sidebar (icono, título,
+    /// estado): cabe el botón de cierre extrapequeño.
+    pub fn sidebar_card_title_line(self) -> Pixels {
+        self.control_height_xs()
+    }
+
+    /// Alto de las líneas secundarias de una tarjeta de la sidebar.
+    pub fn sidebar_card_line(self) -> Pixels {
+        px(self.unit() * 1.0625)
+    }
+
+    /// Alto fijo de una tarjeta de terminal o de agente: siempre tres líneas,
+    /// para que la lista no salte al cambiar de estado.
+    pub fn sidebar_card_height(self) -> Pixels {
+        self.spacing_xs() * 2.0
+            + self.sidebar_card_title_line()
+            + self.sidebar_card_line() * 2.0
+            + self.spacing_xxs() * 2.0
+            + self.hairline() * 2.0
+    }
+
+    /// Lado de un botón de los raíles laterales.
+    pub fn rail_button(self) -> Pixels {
+        self.control_height_sm()
+    }
+
+    /// Ancho de los raíles de iconos (sidebar plegada y panel derecho).
+    pub fn rail_width(self) -> Pixels {
+        self.rail_button() + self.spacing_xs() * 2.0
+    }
+
+    /// Ancho del popover de notificaciones.
+    pub fn notifications_width(self) -> Pixels {
+        self.toast_width()
+    }
+
+    /// Alto máximo del popover de notificaciones para un viewport dado.
+    pub fn notifications_max_height(self, viewport: Pixels) -> Pixels {
+        (viewport - self.titlebar_height() - self.statusbar_height() - self.spacing_xxl())
+            .min(px(self.unit() * 30.0))
+            .max(self.control_height_md() * 3.0)
     }
 
     /// Ancho de la scrollbar overlay en reposo y en hover.

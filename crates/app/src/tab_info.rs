@@ -17,12 +17,11 @@ use crate::sidebar::rows::TabEntry;
 pub(crate) fn entry(model: &AppModel, tab_id: TabId, tab: &Tab, cx: &App) -> TabEntry {
     let profile = model.config.profile(&tab.profile_id);
     let profile_icon = profile.and_then(|profile| profile.icon.clone());
-    // El perfil solo se nombra cuando aporta: no si es el título inicial ni
-    // si es el perfil por defecto (sería la misma etiqueta en cada fila).
-    let is_default = tab.profile_id == model.config.terminal.default_profile;
+    // La tarjeta tiene una línea fija para el contexto: el perfil se nombra
+    // siempre (qué shell hay debajo), salvo si repite el título.
     let profile_name = profile
         .map(|profile| profile.name.clone())
-        .filter(|name| !is_default && name.trim() != tab.title.trim());
+        .filter(|name| name.trim() != tab.title.trim());
     let view = model.terminal_view(tab.terminal_id);
     let activity = if model.terminal_error(tab.terminal_id).is_some() {
         TabActivity::Failed

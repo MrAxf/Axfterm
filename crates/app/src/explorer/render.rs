@@ -243,7 +243,7 @@ impl Render for ExplorerView {
             .flex()
             .flex_col()
             .size_full()
-            .bg(ui.chrome)
+            .bg(ui.sidebar)
             .on_action(cx.listener(|this, _: &nav::Next, _, cx| this.move_cursor(1, cx)))
             .on_action(cx.listener(|this, _: &nav::Previous, _, cx| this.move_cursor(-1, cx)))
             .on_action(cx.listener(|this, _: &nav::First, _, cx| this.move_cursor(isize::MIN, cx)))

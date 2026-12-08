@@ -2,6 +2,10 @@
 //! por tipo (Todo/Agentes/Shells) y navegación por teclado. La búsqueda de
 //! terminales vive en la paleta de comandos.
 //!
+//! Plegada queda un raíl estrecho con su toggle y la lupa de la paleta.
+//!
+//! - `search_bar`: primera línea (toggle y buscador que abre la paleta).
+//! - `rail`: raíl de la sidebar plegada.
 //! - `rows`: modelo puro de filas.
 //! - `detail`: textos de detalle de las tarjetas (contexto, actividad).
 //! - `card`: marco común de las tarjetas de terminal.
@@ -13,8 +17,10 @@ mod agent_bar;
 mod agent_card;
 mod card;
 pub(crate) mod detail;
+mod rail;
 mod render;
 pub(crate) mod rows;
+mod search_bar;
 mod shell_card;
 
 use std::time::Duration;
@@ -49,6 +55,8 @@ pub(crate) enum SidebarEvent {
 pub(crate) struct SidebarView {
     model: Entity<AppModel>,
     filter: SidebarFilter,
+    /// Plegada: solo se pinta el raíl.
+    collapsed: bool,
     focus: FocusHandle,
     /// Fila seleccionada con el teclado.
     cursor: Option<RowKey>,
@@ -95,6 +103,7 @@ impl SidebarView {
         Self {
             model,
             filter: SidebarFilter::All,
+            collapsed: false,
             focus: cx.focus_handle(),
             cursor: None,
             scroll: ScrollHandle::new(),
@@ -105,6 +114,14 @@ impl SidebarView {
     pub(crate) fn set_filter(&mut self, filter: SidebarFilter, cx: &mut Context<'_, Self>) {
         self.filter = filter;
         cx.notify();
+    }
+
+    /// Pliega o despliega la sidebar (la ventana es dueña del estado).
+    pub(crate) fn set_collapsed(&mut self, collapsed: bool, cx: &mut Context<'_, Self>) {
+        if self.collapsed != collapsed {
+            self.collapsed = collapsed;
+            cx.notify();
+        }
     }
 
     /// Enfoca la lista para navegar con flechas.
@@ -192,6 +209,13 @@ impl Render for SidebarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let metrics = theme::metrics(cx);
         let ui = theme::tokens(cx);
+        if self.collapsed {
+            return div()
+                .id("sidebar")
+                .size_full()
+                .bg(ui.sidebar)
+                .child(rail::render(cx));
+        }
         let rows = self.rows(cx);
         let list_focused = self.focus.is_focused(window);
         let empty = rows.is_empty();
@@ -207,7 +231,7 @@ impl Render for SidebarView {
             .flex()
             .flex_col()
             .size_full()
-            .bg(ui.chrome)
+            .bg(ui.sidebar)
             .on_action(cx.listener(|this, _: &nav::Next, _, cx| this.move_cursor(1, cx)))
             .on_action(cx.listener(|this, _: &nav::Previous, _, cx| this.move_cursor(-1, cx)))
             .on_action(
@@ -220,6 +244,7 @@ impl Render for SidebarView {
                 cx.listener(|this, _: &nav::Expand, _, cx| this.set_cursor_expanded(true, cx)),
             )
             .on_action(cx.listener(|_, _: &nav::Escape, _, cx| cx.emit(SidebarEvent::Dismiss)))
+            .child(search_bar::render(cx))
             .child(self.render_header(cx))
             .child(
                 div()

@@ -137,6 +137,7 @@ mod tests {
             for (surface, name) in [
                 (background, "fondo"),
                 (Rgb::from(theme.ui.chrome), "chrome"),
+                (Rgb::from(theme.ui.sidebar), "laterales"),
                 (Rgb::from(theme.ui.surface_raised), "popover"),
             ] {
                 assert!(
@@ -224,6 +225,9 @@ mod tests {
             for (label, surface) in [
                 ("chrome_hover", ui.chrome_hover),
                 ("chrome_active", ui.chrome_active),
+                ("sidebar", ui.sidebar),
+                ("sidebar_hover", ui.sidebar_hover),
+                ("sidebar_active", ui.sidebar_active),
                 (
                     "accent_soft",
                     Rgb::from(ui.accent_soft).over(chrome).to_hsla(),

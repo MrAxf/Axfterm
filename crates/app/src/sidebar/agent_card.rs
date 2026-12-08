@@ -1,12 +1,12 @@
-//! Tarjeta rica de una terminal con agente: marca, título, tiempo en curso,
-//! motivo de la atención, mensaje, progreso y una línea de contexto con
-//! perfil, directorio actual y última actividad.
+//! Tarjeta de una terminal con agente, en las tres líneas fijas de
+//! [`super::card`]: marca, título y estado; motivo de la atención, mensaje y
+//! porcentaje; perfil · cwd con el tiempo en curso o la última actividad.
 
 use std::rc::Rc;
 use std::time::SystemTime;
 
 use axf_agents::AgentState;
-use axf_ui::components::{ProgressBar, Tone};
+use axf_ui::components::Tone;
 use axf_ui::gpui;
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
@@ -15,7 +15,9 @@ use axf_ui::gpui::{
 };
 use axf_ui::theme;
 
-use super::card::{CardChrome, detail_indent, ellipsis, icon_lane};
+use super::card::{
+    CardChrome, context_line, detail_line, ellipsis, icon_lane, progress_strip, title_line,
+};
 use super::rows::{AgentBadge, TabEntry};
 use crate::tab_info;
 
@@ -86,16 +88,10 @@ impl RenderOnce for AgentCard {
         let agent = self.agent;
         let status = tab_info::agent_status(agent.state);
         let now = SystemTime::now();
-        let elapsed = agent.elapsed(now);
         let selected = self.chrome.selected;
         let tone_color = status.color(ui);
-        let indent = detail_indent(metrics);
 
-        let title_line = div()
-            .flex()
-            .items_center()
-            .gap(metrics.spacing_xs())
-            .min_w_0()
+        let title = title_line(metrics)
             .child(icon_lane(self.icon, ui.muted, metrics))
             .child(
                 ellipsis(ui.text, self.entry.title.clone())
@@ -113,17 +109,10 @@ impl RenderOnce for AgentCard {
                         .child(format!("×{}", agent.count)),
                 )
             })
-            .when_some(elapsed, |this, elapsed| {
-                this.child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(metrics.palette_meta_size())
-                        .text_color(ui.subtle)
-                        .child(elapsed),
-                )
-            })
             .child(self.chrome.trailing(Some(status), metrics));
 
+        // Qué pasa: motivo de la atención, mensaje del agente (o su estado) y
+        // el porcentaje si lo reporta.
         let attention = agent
             .attention
             .filter(|_| agent.state == AgentState::NeedsAttention)
@@ -141,16 +130,10 @@ impl RenderOnce for AgentCard {
             });
         let detail_color = match agent.state {
             AgentState::Error => tone_color,
+            AgentState::Working | AgentState::NeedsAttention => ui.text.opacity(0.85),
             _ => ui.muted,
         };
-        let detail_line = div()
-            .flex()
-            .items_center()
-            .gap(metrics.spacing_xs())
-            .min_w_0()
-            .pl(indent)
-            .pr(metrics.control_height_xs())
-            .text_size(metrics.palette_detail_size())
+        let detail = detail_line(metrics, metrics.palette_detail_size())
             .children(attention)
             .child(ellipsis(detail_color, detail_text(&agent)))
             .when_some(agent.progress, |this, progress| {
@@ -162,36 +145,21 @@ impl RenderOnce for AgentCard {
                         .child(format!("{progress} %")),
                 )
             });
-        let progress = agent.progress.map(|value| {
-            div()
-                .pl(indent)
-                .pr(metrics.control_height_xs())
-                .pt(metrics.spacing_xxs())
-                .child(ProgressBar::new(value).tone(status.tone()))
-        });
 
-        // Contexto: perfil · cwd · última actividad (omitida mientras trabaja).
-        // La línea se reserva siempre, aunque quede vacía, para que la tarjeta
-        // no cambie de alto al pasar de inactivo a trabajando.
-        let ago = agent.ago(now);
-        let context_text = self
-            .entry
-            .context(ago.as_deref())
-            .unwrap_or_else(|| "\u{a0}".to_owned());
-        let context = div()
-            .flex()
-            .min_w_0()
-            .pl(indent)
-            .pr(metrics.control_height_xs())
-            .text_size(metrics.palette_meta_size())
-            .child(ellipsis(ui.subtle, context_text));
+        // Dónde y cuándo: tiempo en curso mientras trabaja o espera; si no,
+        // la última actividad.
+        let time = agent.elapsed(now).or_else(|| agent.ago(now));
+        let context = context_line(metrics, ui, self.entry.context(), time);
+        let progress = agent
+            .progress
+            .map(|value| progress_strip(value, status.tone(), metrics));
 
         self.chrome
             .frame(metrics, ui)
-            .child(title_line)
-            .child(detail_line)
-            .children(progress)
+            .child(title)
+            .child(detail)
             .child(context)
+            .children(progress)
     }
 }
 

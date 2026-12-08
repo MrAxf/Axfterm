@@ -7,7 +7,7 @@ use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
     Animation, AnimationExt as _, AnyElement, AppContext as _, Context, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathPromptOptions,
-    Pixels, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
     ease_out_quint,
 };
 use axf_ui::theme;
@@ -16,10 +16,11 @@ use axf_workspace::{Direction, SplitAxis};
 use crate::actions::{self, WORKSPACE_CONTEXT};
 use crate::close_dialog::CloseDialog;
 use crate::model::{AppModel, CloseTarget, ModelEvent};
+use crate::notifications::{NotificationsEvent, NotificationsView};
 use crate::palette::{Palette, PaletteCommand, PaletteEvent};
 use crate::panes::PaneGroupView;
 use crate::rename_dialog::RenameDialog;
-use crate::right_dock::{self, RightDockEvent, RightDockView};
+use crate::right_dock::{RightDockEvent, RightDockView};
 use crate::settings::draft::SettingsSection;
 use crate::settings::{SettingsEvent, SettingsView};
 use crate::sidebar::rows::SidebarFilter;
@@ -70,6 +71,8 @@ pub(crate) struct WorkspaceView {
     statusbar: Entity<StatusBarView>,
     right_dock: Entity<RightDockView>,
     overlay: Option<Overlay>,
+    /// Popover de notificaciones abierto (no es modal: no oscurece).
+    notifications: Option<(Entity<NotificationsView>, Subscription)>,
     sidebar_visible: bool,
     statusbar_visible: bool,
     focus: FocusHandle,
@@ -131,6 +134,7 @@ impl WorkspaceView {
             statusbar,
             right_dock,
             overlay: None,
+            notifications: None,
             sidebar_visible: true,
             statusbar_visible: true,
             focus: cx.focus_handle(),
@@ -162,7 +166,72 @@ impl WorkspaceView {
         cx.notify();
     }
 
+    /// Abre o cierra el popover de notificaciones.
+    fn toggle_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.notifications.take().is_some() {
+            self.focus_terminal(window, cx);
+            cx.notify();
+            return;
+        }
+        let model = self.model.clone();
+        let view = cx.new(|cx| NotificationsView::new(model, window, cx));
+        let subscription =
+            cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+                NotificationsEvent::Dismiss => this.close_notifications(window, cx),
+            });
+        self.notifications = Some((view, subscription));
+        cx.notify();
+    }
+
+    fn close_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.notifications.take().is_some() {
+            self.focus_terminal(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// Popover anclado sobre la campana de la barra de estado, con un fondo
+    /// transparente que lo cierra al pulsar fuera.
+    fn render_notifications(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let (view, _) = self.notifications.as_ref()?;
+        let metrics = theme::metrics(cx);
+        let bottom = if self.statusbar_visible {
+            metrics.statusbar_height() + metrics.spacing_xs()
+        } else {
+            metrics.spacing_lg()
+        };
+        Some(
+            div()
+                .id("notifications-backdrop")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.close_notifications(window, cx)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .bottom(bottom)
+                        .right(metrics.spacing_sm())
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(view.clone())
+                        .with_animation(
+                            "notifications-in",
+                            Animation::new(metrics.motion_fast()).with_easing(ease_out_quint()),
+                            move |this, delta| {
+                                this.opacity(delta)
+                                    .mb(-metrics.spacing_xs() * (1.0 - delta))
+                            },
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.notifications = None;
         if matches!(self.overlay, Some(Overlay::Palette { .. })) {
             self.close_overlay(window, cx);
             return;
@@ -201,6 +270,7 @@ impl WorkspaceView {
     }
 
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.notifications = None;
         if matches!(self.overlay, Some(Overlay::Settings { .. })) {
             self.close_overlay(window, cx);
             return;
@@ -312,34 +382,37 @@ impl WorkspaceView {
     }
 
     fn set_filter(&mut self, filter: SidebarFilter, cx: &mut Context<'_, Self>) {
-        self.sidebar_visible = true;
+        self.set_sidebar_visible(true, cx);
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.set_filter(filter, cx));
+    }
+
+    /// Muestra u oculta la sidebar; oculta queda su raíl.
+    fn set_sidebar_visible(&mut self, visible: bool, cx: &mut Context<'_, Self>) {
+        self.sidebar_visible = visible;
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.set_collapsed(!visible, cx));
         cx.notify();
     }
 
-    fn titlebar_state(
-        &self,
-        sidebar_width: Pixels,
-        dock_width: Pixels,
-        cx: &Context<'_, Self>,
-    ) -> TitlebarState {
+    fn titlebar_state(&self, cx: &Context<'_, Self>) -> TitlebarState {
         let model = self.model.read(cx);
         let context = model.workspace.focused().tab.and_then(|tab| {
             let tab = model.workspace.tab(tab)?;
             let project = model.workspace.project(tab.project_id)?;
             Some((project.name.clone(), tab.title.clone()))
         });
-        TitlebarState {
-            sidebar_width: self.sidebar_visible.then_some(sidebar_width),
-            context,
-            dock_width: model.dock_visible().then_some(dock_width),
-        }
+        TitlebarState { context }
     }
 
     fn render_notices(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let metrics = theme::metrics(cx);
-        let notices = self.model.read(cx).notices.clone();
+        // Con el popover abierto los avisos ya se ven en él.
+        let notices = if self.notifications.is_some() {
+            Vec::new()
+        } else {
+            self.model.read(cx).notices.clone()
+        };
         div()
             .absolute()
             .bottom(metrics.spacing_lg())
@@ -383,12 +456,7 @@ impl Render for WorkspaceView {
         let sidebar_width = metrics
             .sidebar_width(SIDEBAR_BASE_WIDTH)
             .min(window.viewport_size().width * 0.4);
-        let dock_width = right_dock::dock_width(metrics, window);
-        let titlebar = titlebar::render(
-            self.titlebar_state(sidebar_width, dock_width, cx),
-            window,
-            cx,
-        );
+        let titlebar = titlebar::render(self.titlebar_state(cx), window, cx);
         let overlay = self.overlay.as_ref().map(|overlay| match overlay {
             Overlay::Palette { view, .. } => view.clone().into_any_element(),
             Overlay::Wsl { view, .. } => view.clone().into_any_element(),
@@ -397,6 +465,7 @@ impl Render for WorkspaceView {
             Overlay::Close { view, .. } => view.clone().into_any_element(),
         });
         let notices = self.render_notices(cx);
+        let notifications = self.render_notifications(cx);
 
         let root = Self::with_agent_actions(div().id("workspace"), cx);
         let root = Self::with_rename_actions(root, cx);
@@ -416,21 +485,19 @@ impl Render for WorkspaceView {
                     .update(cx, |model, cx| model.request_quit(state, cx));
             }))
             .on_action(cx.listener(|this, _: &actions::ToggleSidebar, window, cx| {
-                this.sidebar_visible = !this.sidebar_visible;
+                this.set_sidebar_visible(!this.sidebar_visible, cx);
                 if !this.sidebar_visible {
                     this.focus_terminal(window, cx);
                 }
-                cx.notify();
             }))
             .on_action(cx.listener(|this, _: &actions::ToggleStatusBar, _, cx| {
                 this.statusbar_visible = !this.statusbar_visible;
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &actions::FocusSidebar, window, cx| {
-                this.sidebar_visible = true;
+                this.set_sidebar_visible(true, cx);
                 this.sidebar
                     .update(cx, |sidebar, cx| sidebar.focus_list(window, cx));
-                cx.notify();
             }))
             .on_action(cx.listener(|this, _: &actions::ShowAll, _, cx| {
                 this.set_filter(SidebarFilter::All, cx)
@@ -441,6 +508,11 @@ impl Render for WorkspaceView {
             .on_action(cx.listener(|this, _: &actions::ShowShells, _, cx| {
                 this.set_filter(SidebarFilter::Shells, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &actions::ToggleNotifications, window, cx| {
+                    this.toggle_notifications(window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &actions::OpenPalette, window, cx| {
                 this.open_palette(window, cx)
             }))
@@ -559,15 +631,17 @@ impl Render for WorkspaceView {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .when(self.sidebar_visible, |this| {
-                        this.child(
-                            div()
-                                .flex_shrink_0()
-                                .h_full()
-                                .w(sidebar_width)
-                                .child(self.sidebar.clone()),
-                        )
-                    })
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .h_full()
+                            .w(if self.sidebar_visible {
+                                sidebar_width
+                            } else {
+                                metrics.rail_width()
+                            })
+                            .child(self.sidebar.clone()),
+                    )
                     // El área central deja un canal de chrome alrededor de las
                     // tarjetas de los paneles.
                     .child(
@@ -622,5 +696,6 @@ impl Render for WorkspaceView {
                 )
             })
             .child(notices)
+            .children(notifications)
     }
 }

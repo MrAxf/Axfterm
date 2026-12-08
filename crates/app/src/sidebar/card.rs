@@ -1,11 +1,17 @@
 //! Marco común de las tarjetas de terminal de la sidebar (shell y agente):
 //! fondo, barra de selección, borde de foco, carril de icono y carril final
 //! con el estado, que cede el sitio al botón de cierre en hover.
+//!
+//! Ambas tarjetas tienen la misma altura fija y la misma estructura de tres
+//! líneas: identidad (icono, título, estado), qué está pasando, y dónde y
+//! cuándo (perfil · cwd a la izquierda, tiempo a la derecha). El progreso,
+//! si lo hay, es una barra fina sobre el borde inferior: no ocupa línea.
 
 use std::rc::Rc;
 
 use axf_ui::components::{
-    ControlSize, IconButton, IconSize, ProfileIcon, ProfileIconSource, StatusDot, TabStatus,
+    ControlSize, IconButton, IconSize, ProfileIcon, ProfileIconSource, ProgressBar, StatusDot,
+    TabStatus, Tone,
 };
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
@@ -63,9 +69,10 @@ impl CardChrome {
             .relative()
             .flex()
             .flex_col()
-            .justify_center()
+            .flex_shrink_0()
             .gap(metrics.spacing_xxs())
-            .min_h(metrics.agent_row_height())
+            .h(metrics.sidebar_card_height())
+            .overflow_hidden()
             .py(metrics.spacing_xs())
             .pl(metrics.spacing_xs() + metrics.list_indent())
             .pr(metrics.spacing_xs())
@@ -80,8 +87,8 @@ impl CardChrome {
             .cursor_pointer()
             .when(self.selected, |this| this.bg(ui.accent_soft))
             .when(!self.selected, |this| {
-                this.hover(move |this| this.bg(ui.chrome_hover))
-                    .active(move |this| this.bg(ui.chrome_active))
+                this.hover(move |this| this.bg(ui.ghost_hover))
+                    .active(move |this| this.bg(ui.ghost_active))
             })
             .when_some(on_click, |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))
@@ -146,6 +153,54 @@ pub(super) fn icon_lane(icon: &'static str, fallback: Hsla, metrics: UiMetrics) 
 /// Sangría de las líneas secundarias: alineadas con el título.
 pub(super) fn detail_indent(metrics: UiMetrics) -> Pixels {
     metrics.icon_lg() + metrics.spacing_xs()
+}
+
+/// Primera línea: icono, título y lo que se añada, con alto fijo.
+pub(super) fn title_line(metrics: UiMetrics) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .flex_shrink_0()
+        .gap(metrics.spacing_xs())
+        .min_w_0()
+        .h(metrics.sidebar_card_title_line())
+}
+
+/// Línea secundaria con alto fijo, alineada con el título.
+pub(super) fn detail_line(metrics: UiMetrics, size: Pixels) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .flex_shrink_0()
+        .gap(metrics.spacing_xs())
+        .min_w_0()
+        .h(metrics.sidebar_card_line())
+        .pl(detail_indent(metrics))
+        .pr(metrics.spacing_xxs())
+        .text_size(size)
+}
+
+/// Tercera línea: contexto (perfil · cwd) recortable y, a la derecha, un
+/// tiempo que nunca se recorta.
+pub(super) fn context_line(
+    metrics: UiMetrics,
+    ui: UiTokens,
+    context: String,
+    time: Option<String>,
+) -> Div {
+    detail_line(metrics, metrics.palette_meta_size())
+        .child(ellipsis(ui.subtle, context))
+        .children(time.map(|time| div().flex_shrink_0().text_color(ui.subtle).child(time)))
+}
+
+/// Barra de progreso fina sobre el borde inferior de la tarjeta.
+pub(super) fn progress_strip(value: u8, tone: Tone, metrics: UiMetrics) -> Div {
+    div()
+        .absolute()
+        .bottom(metrics.hairline())
+        .left(detail_indent(metrics) + metrics.spacing_xs() + metrics.list_indent())
+        .right(metrics.spacing_sm())
+        .child(ProgressBar::new(value).tone(tone))
 }
 
 /// Texto de una línea que se recorta con elipsis.

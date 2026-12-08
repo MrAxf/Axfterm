@@ -2,6 +2,21 @@
 
 Lo más reciente arriba.
 
+- 2026-12-08: rediseño del chrome. Los laterales (sidebar y panel derecho)
+  tienen su propio tono (`ui.sidebar`, declarable en temas; por defecto, en
+  oscuro un escalón sobre el lienzo y en claro entre chrome y lienzo). La
+  barra de título ya no tiene botones de la app. La sidebar abre con su
+  toggle y un «buscador» que abre la paleta; plegada queda un raíl con toggle
+  y lupa. El panel derecho tiene un raíl de iconos siempre visible: toggle,
+  secciones (pulsar la activa cierra el panel) y ajustes al pie (salen de la
+  barra de estado). Nueva campana de notificaciones en la barra de estado con
+  contador de no leídas y popover con el historial de avisos
+  (`notifications.toggle`, sin atajo por defecto). Las tarjetas de shell y de
+  agente comparten un alto fijo de tres líneas: identidad y estado; qué pasa
+  (mensaje del agente, o «Con actividad»/«En espera»/código de salida);
+  perfil · cwd con el tiempo a la derecha. El progreso es una barra fina al
+  pie de la tarjeta.
+
 - 2026-12-07: release 0.7.3: Claude Code siempre a pantalla completa y sin
   restos de su TUI al restaurar.
 

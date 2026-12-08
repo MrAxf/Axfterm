@@ -1,14 +1,15 @@
-//! Panel derecho: una fila de secciones arriba y la vista activa debajo.
-//! Solo tiene dos estados, abierto o cerrado, que conmuta el botón de la
-//! barra de título (alineado con su borde izquierdo) o `dock.toggle`. Cada
-//! sección es una entrada de [`DockPanel`]; pulsar su icono solo cambia de
-//! sección. La sección y la visibilidad se guardan en la sesión.
+//! Panel derecho: la vista de la sección activa y, pegado al borde de la
+//! ventana, un raíl de iconos siempre visible (`rail`) con el toggle del
+//! panel, una entrada por sección de [`DockPanel`] y los ajustes al pie.
+//! Cerrado, solo queda el raíl. Pulsar la sección activa cierra el panel;
+//! otra, la muestra. La sección y la visibilidad se guardan en la sesión.
 
-use axf_ui::components::{ControlSize, IconButton, IconSize, Tone};
+mod rail;
+
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
-    Pixels, Render, Styled as _, Subscription, Window, div,
+    AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Pixels,
+    Render, Styled as _, Subscription, Window, div,
 };
 use axf_ui::metrics::UiMetrics;
 use axf_ui::{icons, theme};
@@ -18,14 +19,12 @@ use crate::containers::{ContainersEvent, ContainersView};
 use crate::explorer::{ExplorerEvent, ExplorerView};
 use crate::model::AppModel;
 use crate::ports::{PortsEvent, PortsView};
-use crate::titlebar;
 
 /// Ancho del panel en la base de 14 px (se escala con la fuente).
 const PANEL_BASE_WIDTH: f32 = 280.0;
 
-/// Ancho del panel: lo comparten el dock y la barra de título, para que el
-/// toggle caiga justo en su borde izquierdo.
-pub(crate) fn dock_width(metrics: UiMetrics, window: &Window) -> Pixels {
+/// Ancho del contenido del panel (sin el raíl).
+fn dock_width(metrics: UiMetrics, window: &Window) -> Pixels {
     metrics
         .sidebar_width(PANEL_BASE_WIDTH)
         .min(window.viewport_size().width * 0.35)
@@ -238,53 +237,15 @@ impl RightDockView {
             .update(cx, |explorer, cx| explorer.reveal(project, rel, cx));
     }
 
-    /// Fila de secciones en la parte superior del panel.
-    fn render_sections(&self, active: DockPanel, cx: &mut Context<'_, Self>) -> AnyElement {
-        let metrics = theme::metrics(cx);
-        let ui = theme::tokens(cx);
-        let buttons = PANELS.iter().map(|(panel, id, icon, label, command)| {
-            let panel = *panel;
-            let is_active = active == panel;
-            let this = cx.entity().downgrade();
-            div()
-                .relative()
-                .flex()
-                .items_center()
-                .h_full()
-                .child(
-                    IconButton::new(format!("dock-{id}"), icon)
-                        .size(ControlSize::Md)
-                        .icon_size(IconSize::Lg)
-                        .when(is_active, |button| button.tone(Tone::Accent))
-                        .tooltip(titlebar::tooltip(label, command, cx))
-                        .aria_label(*label)
-                        .on_click(move |_, _, cx| {
-                            this.update(cx, |this, cx| this.show(panel, cx)).ok();
-                        }),
-                )
-                .when(is_active, |this| {
-                    // Subrayado de acento, como la pestaña activa.
-                    this.child(
-                        div()
-                            .absolute()
-                            .bottom_0()
-                            .left(metrics.spacing_xs())
-                            .right(metrics.spacing_xs())
-                            .h(metrics.selection_bar())
-                            .rounded(metrics.radius_full())
-                            .bg(ui.accent),
-                    )
-                })
-        });
-        div()
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .gap(metrics.spacing_xxs())
-            .h(metrics.control_height_md() + metrics.spacing_sm())
-            .px(metrics.spacing_sm())
-            .children(buttons)
-            .into_any_element()
+    /// Clic en una sección del raíl: la activa con el panel abierto la
+    /// cierra; cualquier otra la muestra (abriendo el panel si hace falta).
+    fn rail_select(&mut self, panel: DockPanel, cx: &mut Context<'_, Self>) {
+        let model = self.model.read(cx);
+        if model.dock_visible() && model.dock_panel() == panel {
+            self.toggle(cx);
+        } else {
+            self.show(panel, cx);
+        }
     }
 }
 
@@ -293,24 +254,28 @@ impl Render for RightDockView {
         let metrics = theme::metrics(cx);
         let ui = theme::tokens(cx);
         let model = self.model.read(cx);
-        if !model.dock_visible() {
-            return div().into_any_element();
-        }
-        let active = model.dock_panel();
-        let view = match active {
+        let active = model.dock_visible().then(|| model.dock_panel());
+        let view = active.map(|panel| match panel {
             DockPanel::Explorer => self.explorer.clone().into_any_element(),
             DockPanel::Containers => self.containers.clone().into_any_element(),
             DockPanel::Ports => self.ports.clone().into_any_element(),
-        };
+        });
         div()
             .flex()
-            .flex_col()
             .flex_shrink_0()
             .h_full()
-            .w(dock_width(metrics, window))
-            .bg(ui.chrome)
-            .child(self.render_sections(active, cx))
-            .child(div().flex_1().min_h_0().child(view))
-            .into_any_element()
+            .bg(ui.sidebar)
+            .when_some(view, |this, view| {
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .h_full()
+                        .w(dock_width(metrics, window))
+                        .border_r_1()
+                        .border_color(ui.divider)
+                        .child(view),
+                )
+            })
+            .child(self.render_rail(active, cx))
     }
 }

@@ -15,6 +15,7 @@ actions!(
         ToggleStatusBar,
         FocusSidebar,
         ToggleDock,
+        ToggleNotifications,
         FocusExplorer,
         RefreshExplorer,
         RevealInExplorer,
@@ -184,6 +185,8 @@ pub(crate) const SETTINGS_CONTEXT: &str = "Settings";
 pub(crate) const RENAME_CONTEXT: &str = "RenameTab";
 /// Contexto del diálogo que confirma un cierre.
 pub(crate) const CONFIRM_CLOSE_CONTEXT: &str = "ConfirmClose";
+/// Contexto del popover de notificaciones.
+pub(crate) const NOTIFICATIONS_CONTEXT: &str = "Notifications";
 
 /// Una acción configurable.
 #[derive(Debug)]
@@ -363,6 +366,12 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
         ToggleDock
     ),
     spec!(
+        "notifications.toggle",
+        "Notificaciones",
+        [],
+        ToggleNotifications
+    ),
+    spec!(
         "explorer.focus",
         "Explorador de archivos",
         ["ctrl-alt-shift-e"],
@@ -500,6 +509,7 @@ const ACTION_ICONS: &[(&str, &str)] = &[
     ("sidebar.", icons::SIDEBAR),
     ("statusbar.", icons::MENU),
     ("dock.", icons::DOCK_EXPAND),
+    ("notifications.", icons::BELL),
     ("explorer.", icons::FILE_TREE),
     ("containers.compose_", icons::STACK),
     ("containers.", icons::CONTAINER),

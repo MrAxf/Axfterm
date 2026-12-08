@@ -1,5 +1,5 @@
-//! Textos de detalle de las tarjetas de la sidebar: contexto (perfil, cwd,
-//! última actividad) y estado de salida de la terminal. Funciones puras; la
+//! Textos de detalle de las tarjetas de la sidebar: contexto (perfil, cwd),
+//! estado de la terminal y su última actividad. Funciones puras; la
 //! vista solo elige el color según [`DetailTone`].
 
 use std::time::Duration;
@@ -38,6 +38,8 @@ impl TabActivity {
 pub(crate) enum DetailTone {
     /// Información secundaria.
     Subtle,
+    /// Proceso con salida reciente.
+    Active,
     /// Terminada sin error.
     Muted,
     /// Salida con error o fallo de arranque.
@@ -70,24 +72,35 @@ pub(crate) fn context_line<'a>(parts: impl IntoIterator<Item = Option<&'a str>>)
     (!parts.is_empty()).then(|| parts.join(SEPARATOR))
 }
 
-/// Texto y tono de la actividad de una terminal sin agente.
-pub(crate) fn activity_text(activity: &TabActivity) -> Option<(String, DetailTone)> {
+/// Sin salida durante menos de esto, la terminal se considera activa.
+const ACTIVE_WINDOW: Duration = Duration::from_secs(10);
+
+/// Texto y tono del estado de una terminal sin agente (segunda línea de su
+/// tarjeta): siempre hay uno, para que la tarjeta diga algo útil.
+pub(crate) fn activity_text(activity: &TabActivity) -> (String, DetailTone) {
     match activity {
-        TabActivity::Running { idle_for } => {
-            idle_for.map(|idle| (format_ago(idle), DetailTone::Subtle))
-        }
-        TabActivity::Exited { success: true, .. } => {
-            Some(("Terminado".to_owned(), DetailTone::Muted))
-        }
+        TabActivity::Running {
+            idle_for: Some(idle),
+        } if *idle < ACTIVE_WINDOW => ("Con actividad".to_owned(), DetailTone::Active),
+        TabActivity::Running { .. } => ("En espera".to_owned(), DetailTone::Subtle),
+        TabActivity::Exited { success: true, .. } => ("Terminado".to_owned(), DetailTone::Muted),
         TabActivity::Exited {
             code: Some(code),
             success: false,
-        } => Some((format!("Salió con código {code}"), DetailTone::Error)),
+        } => (format!("Salió con código {code}"), DetailTone::Error),
         TabActivity::Exited {
             code: None,
             success: false,
-        } => Some(("Salió con error".to_owned(), DetailTone::Error)),
-        TabActivity::Failed => Some(("No arrancó".to_owned(), DetailTone::Error)),
+        } => ("Salió con error".to_owned(), DetailTone::Error),
+        TabActivity::Failed => ("No arrancó".to_owned(), DetailTone::Error),
+    }
+}
+
+/// Tiempo desde la última salida de una terminal viva, para la tercera línea.
+pub(crate) fn activity_ago(activity: &TabActivity) -> Option<String> {
+    match activity {
+        TabActivity::Running { idle_for } => idle_for.map(format_ago),
+        TabActivity::Exited { .. } | TabActivity::Failed => None,
     }
 }
 
@@ -116,33 +129,40 @@ mod tests {
 
     #[test]
     fn activity_reflects_exit_and_failure() {
+        let running = |secs| TabActivity::Running {
+            idle_for: Some(Duration::from_secs(secs)),
+        };
         assert_eq!(
             activity_text(&TabActivity::Running { idle_for: None }),
-            None
+            ("En espera".to_owned(), DetailTone::Subtle)
         );
         assert_eq!(
-            activity_text(&TabActivity::Running {
-                idle_for: Some(Duration::from_secs(180))
-            }),
-            Some(("hace 3 min".to_owned(), DetailTone::Subtle))
+            activity_text(&running(2)),
+            ("Con actividad".to_owned(), DetailTone::Active)
         );
+        assert_eq!(
+            activity_text(&running(180)),
+            ("En espera".to_owned(), DetailTone::Subtle)
+        );
+        assert_eq!(activity_ago(&running(180)).as_deref(), Some("hace 3 min"));
+        assert_eq!(activity_ago(&TabActivity::Failed), None);
         assert_eq!(
             activity_text(&TabActivity::Exited {
                 code: Some(0),
                 success: true
             }),
-            Some(("Terminado".to_owned(), DetailTone::Muted))
+            ("Terminado".to_owned(), DetailTone::Muted)
         );
         assert_eq!(
             activity_text(&TabActivity::Exited {
                 code: Some(1),
                 success: false
             }),
-            Some(("Salió con código 1".to_owned(), DetailTone::Error))
+            ("Salió con código 1".to_owned(), DetailTone::Error)
         );
         assert_eq!(
             activity_text(&TabActivity::Failed),
-            Some(("No arrancó".to_owned(), DetailTone::Error))
+            ("No arrancó".to_owned(), DetailTone::Error)
         );
         assert!(TabActivity::Failed.is_ended());
         assert!(!TabActivity::Running { idle_for: None }.is_ended());

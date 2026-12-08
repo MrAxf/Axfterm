@@ -36,7 +36,7 @@ pub(crate) use agents::AgentHost;
 pub(crate) use close::{CloseSummary, CloseTarget};
 use containers::ContainerCliTracker;
 pub(crate) use containers::LifecycleCommand;
-pub(crate) use notices::Notice;
+pub(crate) use notices::{LoggedNotice, Notice, NoticeLog};
 use persist::Persist;
 pub(crate) use ports::PortOwner;
 use ports::ProcessDirectory;
@@ -101,6 +101,8 @@ pub(crate) struct AppModel {
     quotas: HashMap<axf_agents::AgentKind, axf_agents::Quota>,
     /// Avisos visibles.
     pub(crate) notices: Vec<Notice>,
+    /// Historial de avisos para el popover de notificaciones.
+    pub(crate) notice_log: NoticeLog,
     /// Último error de recarga de `config.toml` (se conserva la config válida).
     pub(crate) config_error: Option<String>,
     next_notice: u64,
@@ -170,6 +172,7 @@ impl AppModel {
             agents,
             quotas: HashMap::new(),
             notices: Vec::new(),
+            notice_log: NoticeLog::default(),
             config_error: None,
             next_notice: 0,
             persist: Persist::new(startup.save_session),

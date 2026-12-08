@@ -91,9 +91,9 @@ pub fn apply_gpui(cx: &mut App, state: &ThemeState) {
 
     colors.popover = color(ui.surface_raised);
     colors.popover_foreground = color(ui.text);
-    colors.sidebar = color(ui.chrome);
+    colors.sidebar = color(ui.sidebar);
     colors.sidebar_foreground = color(ui.text);
-    colors.sidebar_accent = color(ui.chrome_hover);
+    colors.sidebar_accent = color(ui.sidebar_hover);
     colors.sidebar_accent_foreground = color(ui.text);
     colors.sidebar_border = color(ui.chrome_border);
     colors.sidebar_primary = color(ui.accent);

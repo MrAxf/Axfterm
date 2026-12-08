@@ -104,6 +104,9 @@ pub struct ThemeUiDocument {
     /// Capa de chrome (barra de título, sidebar, barra de estado).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chrome: Option<String>,
+    /// Superficie de los laterales (sidebar y panel derecho).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar: Option<String>,
 }
 
 /// Sección `[terminal]`.
@@ -160,6 +163,7 @@ impl ThemeDocument {
                 selection: Some(hex(ui.selection)),
                 focus: Some(hex(ui.focus)),
                 chrome: Some(hex(ui.chrome)),
+                sidebar: Some(hex(ui.sidebar)),
             },
             terminal: ThemeTerminalDocument {
                 foreground: hex(terminal.foreground),
@@ -305,6 +309,7 @@ fn resolve(document: ThemeDocument, source: &str, label: &str) -> Result<Theme, 
     let selection = fields.optional(ui.selection.as_deref(), "selection");
     let focus = fields.optional(ui.focus.as_deref(), "focus");
     let chrome = fields.optional(ui.chrome.as_deref(), "chrome");
+    let sidebar = fields.optional(ui.sidebar.as_deref(), "sidebar");
 
     let terminal = &document.terminal;
     if terminal.ansi.len() != 16 {
@@ -378,6 +383,7 @@ fn resolve(document: ThemeDocument, source: &str, label: &str) -> Result<Theme, 
     ui_source.selection = selection;
     ui_source.focus = focus;
     ui_source.chrome = chrome;
+    ui_source.sidebar = sidebar;
 
     let terminal = TerminalPalette::new(
         term_foreground.to_hsla(),

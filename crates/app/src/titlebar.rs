@@ -1,43 +1,34 @@
 //! Barra de título en tres zonas:
 //!
-//! - Izquierda, alineada con la sidebar: controles de ventana del lado
-//!   izquierdo (semáforos de macOS, Linux configurado así), logo, nombre de la
-//!   app, botón de la paleta y, pegado al borde de la sidebar, su toggle.
+//! - Izquierda: controles de ventana del lado izquierdo (semáforos de macOS,
+//!   Linux configurado así), logo y nombre de la app.
 //! - Centro: «proyecto / terminal» de la pestaña enfocada; arrastra la ventana.
-//! - Derecha, alineada con el panel derecho si está abierto: su toggle pegado
-//!   a su borde izquierdo y los controles de ventana.
+//! - Derecha: los controles de ventana.
 //!
-//! Sin pestañas aquí: cada panel tiene su propia tira. Los ajustes y el
-//! estado de los agentes viven en la barra de estado.
+//! Sin botones de la app: la paleta y el toggle de la sidebar viven en su
+//! primera línea (o en su raíl si está plegada); el panel derecho, sus
+//! secciones y los ajustes, en el raíl derecho.
 
 mod window_controls;
 
-use axf_ui::components::{IconButton, IconSize};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
     AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
+    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
     WindowControlArea, div, svg,
 };
 use axf_ui::icons;
 use axf_ui::metrics::UiMetrics;
 use axf_ui::theme::{self, UiTokens};
 
-use crate::actions::{OpenPalette, ToggleDock, ToggleSidebar};
 use crate::keymap::ActiveKeymap;
 use window_controls::Side;
 
 /// Datos que pinta la barra.
 #[derive(Debug)]
 pub(crate) struct TitlebarState {
-    /// Ancho de la sidebar si está visible: el bloque izquierdo lo ocupa
-    /// entero para que el toggle caiga en su borde.
-    pub(crate) sidebar_width: Option<Pixels>,
     /// Proyecto y terminal enfocados.
     pub(crate) context: Option<(String, String)>,
-    /// Ancho del panel derecho si está abierto: el bloque derecho lo ocupa
-    /// entero para que el toggle caiga en su borde izquierdo.
-    pub(crate) dock_width: Option<Pixels>,
 }
 
 /// Pinta la barra.
@@ -51,59 +42,34 @@ pub(crate) fn render(data: TitlebarState, window: &Window, cx: &App) -> AnyEleme
         .w_full()
         .h(metrics.titlebar_height())
         .bg(ui.chrome)
-        .child(left(data.sidebar_width, metrics, ui, window, cx))
+        .child(left(metrics, ui, window, cx))
         .child(center(data.context, metrics, ui))
-        .child(right(data.dock_width, metrics, ui, window, cx))
+        .child(right(metrics, ui, window, cx))
         .into_any_element()
+}
+
+/// Primer atajo del comando, si lo tiene.
+pub(crate) fn shortcut(command: &str, cx: &App) -> Option<String> {
+    cx.try_global::<ActiveKeymap>()
+        .and_then(|keymap| keymap.0.display_for(command))
+        .and_then(|keys| keys.split(" · ").next().map(str::to_owned))
 }
 
 /// Tooltip con el primer atajo del comando, si lo tiene.
 pub(crate) fn tooltip(label: &str, command: &str, cx: &App) -> String {
-    match cx
-        .try_global::<ActiveKeymap>()
-        .and_then(|keymap| keymap.0.display_for(command))
-        .and_then(|keys| keys.split(" · ").next().map(str::to_owned))
-    {
+    match shortcut(command, cx) {
         Some(keys) => format!("{label} ({keys})"),
         None => label.to_owned(),
     }
 }
 
-fn left(
-    sidebar_width: Option<Pixels>,
-    metrics: UiMetrics,
-    ui: UiTokens,
-    window: &Window,
-    cx: &App,
-) -> AnyElement {
-    let search = IconButton::new("title-search", icons::SEARCH)
-        .size_px(metrics.titlebar_button())
-        .icon_size(IconSize::Custom(metrics.titlebar_button_icon()))
-        .tooltip(tooltip("Paleta de comandos", "palette.open", cx))
-        .aria_label("Paleta de comandos")
-        .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenPalette), cx));
-    let toggle = IconButton::new(
-        "title-sidebar",
-        if sidebar_width.is_some() {
-            icons::SIDEBAR_COLLAPSE
-        } else {
-            icons::SIDEBAR_EXPAND
-        },
-    )
-    .size_px(metrics.titlebar_button())
-    .icon_size(IconSize::Custom(metrics.titlebar_button_icon()))
-    .tooltip(tooltip("Barra lateral", "sidebar.toggle", cx))
-    .aria_label("Barra lateral")
-    .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSidebar), cx));
-
+fn left(metrics: UiMetrics, ui: UiTokens, window: &Window, cx: &App) -> AnyElement {
     let controls = window_controls::render(Side::Left, metrics, ui, window, cx);
     div()
         .flex()
         .items_center()
         .flex_shrink_0()
         .h_full()
-        .overflow_hidden()
-        .when_some(sidebar_width, |this, width| this.w(width))
         .when(controls.is_none(), |this| {
             this.pl(metrics.titlebar_padding())
         })
@@ -124,21 +90,6 @@ fn left(
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ui.text)
                 .child("Axfterm"),
-        )
-        .child(
-            drag_area("title-drag-left")
-                .flex_1()
-                .min_w(metrics.titlebar_gap()),
-        )
-        // Paleta y toggle juntos, pegados al borde de la sidebar.
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .flex_shrink_0()
-                .gap(metrics.spacing_xxs())
-                .child(search)
-                .child(toggle),
         )
         .into_any_element()
 }
@@ -176,46 +127,16 @@ fn center(context: Option<(String, String)>, metrics: UiMetrics, ui: UiTokens) -
         .into_any_element()
 }
 
-fn right(
-    dock_width: Option<Pixels>,
-    metrics: UiMetrics,
-    ui: UiTokens,
-    window: &Window,
-    cx: &App,
-) -> AnyElement {
-    // Espejo del toggle de la sidebar: abre o cierra el panel derecho entero.
-    let toggle = IconButton::new(
-        "title-dock",
-        if dock_width.is_some() {
-            icons::DOCK_COLLAPSE
-        } else {
-            icons::DOCK_EXPAND
-        },
-    )
-    .size_px(metrics.titlebar_button())
-    .icon_size(IconSize::Custom(metrics.titlebar_button_icon()))
-    .tooltip(tooltip("Panel derecho", "dock.toggle", cx))
-    .aria_label("Panel derecho")
-    .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleDock), cx));
+fn right(metrics: UiMetrics, ui: UiTokens, window: &Window, cx: &App) -> AnyElement {
     let controls = window_controls::render(Side::Right, metrics, ui, window, cx);
     div()
         .flex()
         .items_center()
         .flex_shrink_0()
         .h_full()
-        .overflow_hidden()
-        .when_some(dock_width, |this, width| this.w(width))
-        .pl(metrics.titlebar_padding())
-        .gap(metrics.titlebar_gap())
         .when(controls.is_none(), |this| {
             this.pr(metrics.titlebar_padding())
         })
-        .child(toggle)
-        .child(
-            drag_area("title-drag-right")
-                .flex_1()
-                .min_w(metrics.titlebar_gap()),
-        )
         .children(controls)
         .into_any_element()
 }

@@ -24,11 +24,35 @@ impl WorkspaceView {
     /// Estado neutro entre escenas: sin overlays ni avisos.
     pub(crate) fn studio_reset(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) {
         self.overlay = None;
+        self.notifications = None;
+        self.set_sidebar_visible(true, cx);
         self.model.update(cx, |model, cx| {
             model.studio_clear_notices(cx);
             model.set_preview(None, cx);
         });
         cx.notify();
+    }
+
+    /// Sidebar plegada en su raíl.
+    pub(crate) fn studio_collapse_sidebar(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.set_sidebar_visible(false, cx);
+    }
+
+    /// Panel derecho cerrado: solo su raíl.
+    pub(crate) fn studio_close_dock(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.model
+            .update(cx, |model, cx| model.set_dock_visible(false, cx));
+    }
+
+    /// Popover de notificaciones abierto con avisos de ejemplo.
+    pub(crate) fn studio_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.model
+            .update(cx, |model, cx| model.studio_seed_notices(cx));
+        self.toggle_notifications(window, cx);
     }
 
     /// Abre el panel de ajustes (si no lo está) en una sección.

@@ -1,5 +1,6 @@
-//! Barra de estado: acceso a ajustes y contexto de la terminal enfocada a la
-//! izquierda; estado global (agentes, config, tema) a la derecha.
+//! Barra de estado: contexto de la terminal enfocada a la izquierda; estado
+//! global (agentes, config, tema) y la campana de notificaciones a la
+//! derecha. Los ajustes viven al pie del raíl derecho.
 //!
 //! Solo lee el modelo compartido; cada elemento con acción despacha una acción
 //! del registro, así que todo lo que hace también tiene atajo.
@@ -15,7 +16,7 @@ use axf_ui::gpui::{
 };
 use axf_ui::{brand, icons, theme};
 
-use crate::actions::{NextAttention, NextTheme, OpenConfig, OpenSettings};
+use crate::actions::{NextAttention, NextTheme, OpenConfig, ToggleNotifications};
 use crate::model::AppModel;
 use crate::tab_info;
 
@@ -169,6 +170,55 @@ fn item(
         })
 }
 
+/// Campana de notificaciones con el número de avisos sin leer.
+fn notifications_item(unread: usize, errors: bool, cx: &App) -> AnyElement {
+    let metrics = theme::metrics(cx);
+    let ui = theme::tokens(cx);
+    let tooltip = match unread {
+        0 => "Notificaciones".to_owned(),
+        1 => "Notificaciones · 1 sin leer".to_owned(),
+        count => format!("Notificaciones · {count} sin leer"),
+    };
+    let tooltip = crate::titlebar::tooltip(&tooltip, "notifications.toggle", cx);
+    let (fill, text) = if errors {
+        (ui.danger, ui.danger_text)
+    } else {
+        (ui.accent, ui.accent_text)
+    };
+    item(
+        "status-notifications",
+        Some(Box::new(ToggleNotifications)),
+        None,
+        cx,
+    )
+    .tooltip(text_tooltip(tooltip))
+    .child(
+        ProfileIcon::new(ProfileIconSource::Svg(icons::BELL))
+            .size(IconSize::Sm)
+            .color(if unread > 0 { ui.text } else { ui.subtle }),
+    )
+    .when(unread > 0, |this| {
+        this.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .min_w(metrics.control_height_xs() * 0.8)
+                .px(metrics.spacing_xxs())
+                .rounded(metrics.radius_full())
+                .bg(fill)
+                .text_color(text)
+                .text_size(metrics.text_xs())
+                .child(if unread > 99 {
+                    "99+".to_owned()
+                } else {
+                    unread.to_string()
+                }),
+        )
+    })
+    .into_any_element()
+}
+
 impl Render for StatusBarView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let metrics = theme::metrics(cx);
@@ -177,6 +227,10 @@ impl Render for StatusBarView {
         let agents = self.agents(cx);
         let theme_name = theme::state(cx).theme.meta.name.clone();
         let config_error = self.model.read(cx).config_error.clone();
+        let (unread, unread_errors) = {
+            let log = &self.model.read(cx).notice_log;
+            (log.unread(), log.has_unread_errors())
+        };
         let separator = || {
             div()
                 .w(metrics.hairline())
@@ -184,20 +238,7 @@ impl Render for StatusBarView {
                 .bg(ui.chrome_border)
         };
 
-        let mut left: Vec<AnyElement> = vec![
-            item(
-                "status-settings",
-                Some(Box::new(OpenSettings)),
-                Some("Ajustes"),
-                cx,
-            )
-            .child(
-                ProfileIcon::new(ProfileIconSource::Svg(icons::SETTINGS))
-                    .size(IconSize::Sm)
-                    .color(ui.subtle),
-            )
-            .into_any_element(),
-        ];
+        let mut left: Vec<AnyElement> = Vec::new();
         if let Some((name, icon)) = focused.profile {
             let color = brand::icon_color(icon, ui.muted);
             // El tamaño de la rejilla solo interesa a ratos: va al tooltip.
@@ -307,6 +348,8 @@ impl Render for StatusBarView {
             .child(theme_name)
             .into_any_element(),
         );
+
+        right.push(notifications_item(unread, unread_errors, cx));
 
         let joined = |items: Vec<AnyElement>| {
             let mut out: Vec<AnyElement> = Vec::with_capacity(items.len() * 2);

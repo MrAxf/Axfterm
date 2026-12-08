@@ -54,6 +54,8 @@ enum Scene {
     Settings(SettingsSection),
     /// Workspace vacío: pantalla de bienvenida.
     Welcome,
+    /// One Dark tras un gancho de la vista raíz.
+    Hook(fn(&mut WorkspaceView, &mut Window, &mut Context<'_, WorkspaceView>)),
 }
 
 const SCENES: &[(&str, Scene)] = &[
@@ -87,6 +89,15 @@ const SCENES: &[(&str, Scene)] = &[
     ),
     ("settings-agents", Scene::Settings(SettingsSection::Agents)),
     ("welcome", Scene::Welcome),
+    (
+        "sidebar-collapsed",
+        Scene::Hook(WorkspaceView::studio_collapse_sidebar),
+    ),
+    ("dock-closed", Scene::Hook(WorkspaceView::studio_close_dock)),
+    (
+        "notifications",
+        Scene::Hook(WorkspaceView::studio_notifications),
+    ),
 ];
 
 /// Interpreta `--studio-shots <dir>` y `--studio-only a,b`; los quita de
@@ -190,6 +201,10 @@ pub(crate) async fn run(
                 Scene::Welcome => {
                     view.studio_appearance("One Dark", 14.0, cx);
                     view.studio_close_all(window, cx);
+                }
+                Scene::Hook(hook) => {
+                    view.studio_appearance("One Dark", 14.0, cx);
+                    hook(view, window, cx);
                 }
             }
         });
