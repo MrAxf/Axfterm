@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-08: release 0.8.0: rediseño del chrome (laterales con tono propio
+  y raíles de iconos), notificaciones y tarjetas de alto fijo.
+
 - 2026-12-08: rediseño del chrome. Los laterales (sidebar y panel derecho)
   tienen su propio tono (`ui.sidebar`, declarable en temas; por defecto, en
   oscuro un escalón sobre el lienzo y en claro entre chrome y lienzo). La
