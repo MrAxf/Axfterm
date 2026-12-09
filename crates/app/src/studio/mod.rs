@@ -52,8 +52,9 @@ enum Scene {
     Action(fn() -> Box<dyn Action>),
     /// Panel de ajustes abierto en una sección.
     Settings(SettingsSection),
-    /// Workspace vacío: pantalla de bienvenida.
-    Welcome,
+    /// Workspace vacío: pantalla de bienvenida con un tamaño base de fuente
+    /// (uno grande comprueba que el contenido hace scroll y no se corta).
+    Welcome(f32),
     /// One Dark tras un gancho de la vista raíz.
     Hook(fn(&mut WorkspaceView, &mut Window, &mut Context<'_, WorkspaceView>)),
 }
@@ -88,7 +89,9 @@ const SCENES: &[(&str, Scene)] = &[
         Scene::Settings(SettingsSection::Shortcuts),
     ),
     ("settings-agents", Scene::Settings(SettingsSection::Agents)),
-    ("welcome", Scene::Welcome),
+    ("welcome", Scene::Welcome(14.0)),
+    ("welcome-font-17", Scene::Welcome(17.0)),
+    ("welcome-font-20", Scene::Welcome(20.0)),
     (
         "sidebar-collapsed",
         Scene::Hook(WorkspaceView::studio_collapse_sidebar),
@@ -198,8 +201,8 @@ pub(crate) async fn run(
                     view.studio_appearance("One Dark", 14.0, cx);
                     view.studio_settings_section(*section, window, cx);
                 }
-                Scene::Welcome => {
-                    view.studio_appearance("One Dark", 14.0, cx);
+                Scene::Welcome(size) => {
+                    view.studio_appearance("One Dark", *size, cx);
                     view.studio_close_all(window, cx);
                 }
                 Scene::Hook(hook) => {

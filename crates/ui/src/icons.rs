@@ -42,6 +42,10 @@ macro_rules! icons {
 icons! {
     /// Marca de Axfterm (monocroma, tintada por el tema).
     AXFTERM = "app/axfterm" => "brand/axfterm-mark.svg";
+    /// Logotipo «AXFTERM» sin el cursor final (monocromo).
+    AXFTERM_WORDMARK = "app/axfterm-wordmark" => "brand/axfterm-wordmark.svg";
+    /// Cursor `_` del logotipo, con el mismo viewBox para apilarlo encima.
+    AXFTERM_CURSOR = "app/axfterm-cursor" => "brand/axfterm-cursor.svg";
 
     /// Terminal (pestañas y sidebar).
     TERMINAL = "ui/terminal-2" => "icons/tabler/terminal-2.svg";

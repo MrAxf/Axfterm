@@ -555,6 +555,11 @@ impl UiMetrics {
         Duration::from_millis(180)
     }
 
+    /// Entrada escalonada de pantallas completas (bienvenida).
+    pub fn motion_entrance(self) -> Duration {
+        Duration::from_millis(560)
+    }
+
     /// Medio periodo del parpadeo del cursor.
     pub fn cursor_blink(self) -> Duration {
         Duration::from_millis(530)

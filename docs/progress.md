@@ -2,6 +2,18 @@
 
 Lo más reciente arriba.
 
+- 2026-12-09: rediseño de la bienvenida (`panes/welcome/`: `hero`,
+  `cards`). Ya no se corta: el contenido va en una columna dentro del
+  contenedor con scroll (antes una fila estiraba el hijo al alto del panel y
+  el scroll nunca veía el desborde); se centra si cabe. Cabecera con el
+  logotipo SVG (`app/axfterm-wordmark` + `app/axfterm-cursor` con el mismo
+  viewBox, cursor en acento), halo de acento por sombras difuminadas, banda
+  de fondo en degradado y pastilla de versión. Nueva sección «Agentes»
+  (también en la versión compacta) con una tarjeta por agente lanzable que
+  lo abre en ese panel; atajo en el tooltip. Hover con color de marca y halo
+  en agentes y perfiles; entrada escalonada (`motion_entrance`). Proyectos y
+  atajos comparten fila. Studio: escena `welcome-font-20`.
+
 - 2026-12-09: release 0.8.1: sidebar y panel derecho como tarjetas con el
   radio de los paneles; margen en los estados vacíos.
 
