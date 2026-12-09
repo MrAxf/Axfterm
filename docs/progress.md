@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-09: release 0.8.2: bienvenida rediseñada con logotipo SVG,
+  acceso rápido a agentes y scroll sin cortes.
+
 - 2026-12-09: rediseño de la bienvenida (`panes/welcome/`: `hero`,
   `cards`). Ya no se corta: el contenido va en una columna dentro del
   contenedor con scroll (antes una fila estiraba el hijo al alto del panel y
