@@ -95,6 +95,26 @@ impl Workspace {
         Ok(())
     }
 
+    /// Coloca un proyecto justo antes (o después, con `after`) de `anchor`.
+    /// Soltarlo sobre sí mismo no hace nada.
+    pub fn move_project_relative(
+        &mut self,
+        project: ProjectId,
+        anchor: ProjectId,
+        after: bool,
+    ) -> Result<(), WorkspaceError> {
+        let position = |id: ProjectId| self.projects.iter().position(|entry| entry.id == id);
+        let from = position(project).ok_or(WorkspaceError::UnknownProject(project))?;
+        let target = position(anchor).ok_or(WorkspaceError::UnknownProject(anchor))?;
+        if project == anchor {
+            return Ok(());
+        }
+        let target = if after { target + 1 } else { target };
+        // Al quitar el proyecto, lo que estaba detrás sube una posición.
+        let index = if from < target { target - 1 } else { target };
+        self.move_project(project, index)
+    }
+
     /// Fija el perfil de las terminales nuevas del proyecto. Devuelve `true`
     /// si cambió.
     pub fn set_project_default_profile(

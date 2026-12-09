@@ -53,6 +53,9 @@ pub struct WorkspaceSession {
     /// Proyectos plegados en la sidebar.
     #[serde(default)]
     pub collapsed: BTreeSet<ProjectId>,
+    /// Orden de las terminales en la sidebar.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_order: Vec<TabId>,
     /// Panel derecho y carpetas desplegadas del explorador.
     #[serde(default)]
     pub dock: DockState,

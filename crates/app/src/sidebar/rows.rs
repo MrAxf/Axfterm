@@ -156,8 +156,8 @@ pub(crate) enum RowKey {
 
 /// Construye las filas visibles.
 ///
-/// - El orden de proyectos es el del workspace; dentro de cada proyecto, el de
-///   apertura de las pestañas, salvo en el filtro Agentes, donde manda la
+/// - El orden de proyectos es el del workspace; dentro de cada proyecto, el
+///   de la sidebar (reordenable), salvo en el filtro Agentes, donde manda la
 ///   urgencia.
 /// - Un proyecto sin pestañas visibles solo aparece en el filtro Todo (para
 ///   poder abrir terminales en él).
@@ -170,7 +170,7 @@ pub(crate) fn build_rows(
     let mut rows = Vec::new();
     for project in workspace.projects() {
         let mut entries: Vec<TabEntry> = workspace
-            .tabs_of_project(project.id)
+            .sidebar_tabs_of_project(project.id)
             .into_iter()
             .filter_map(|tab_id| workspace.tab(tab_id).map(|tab| entry(tab_id, tab)))
             .filter(|entry| match filter {

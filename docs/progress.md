@@ -2,6 +2,15 @@
 
 Lo más reciente arriba.
 
+- 2026-12-09: reordenar la sidebar. Los proyectos se arrastran entre sí y
+  las tarjetas de shell/agente dentro de su proyecto (`sidebar/reorder.rs`:
+  `resolve` decide el movimiento y el indicador de inserción; `step` hace lo
+  mismo con Alt+↑/↓ en la sidebar). Las terminales tienen un orden de sidebar
+  propio (`Workspace::sidebar_order`, `sidebar_tabs_of_project`,
+  `move_sidebar_tab`), independiente de los paneles y guardado en la sesión
+  (`sidebar_order`, opcional y saneado al restaurar). En el filtro Agentes
+  las tarjetas no se arrastran: ahí manda la urgencia.
+
 - 2026-12-09: release 0.8.2: bienvenida rediseñada con logotipo SVG,
   acceso rápido a agentes y scroll sin cortes.
 

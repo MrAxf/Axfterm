@@ -33,6 +33,7 @@ impl Workspace {
                 .collect(),
             focus: self.focus,
             collapsed: self.collapsed.clone(),
+            sidebar_order: self.sidebar_order.clone(),
             dock: self.dock.clone(),
             window: self.window.clone(),
             ids: self.ids.clone(),
@@ -48,6 +49,7 @@ impl Workspace {
             panes: session.panes.into_iter().collect(),
             focus: session.focus,
             collapsed: session.collapsed,
+            sidebar_order: session.sidebar_order,
             dock: session.dock,
             window: session.window,
             ids: session.ids,
@@ -71,6 +73,7 @@ impl Workspace {
         self.ids
             .reconcile(projects.iter().copied(), panes, tabs, terminals);
         self.collapsed.retain(|id| projects.contains(id));
+        self.repair_sidebar_order();
         self.dock.retain_projects(&projects);
     }
 
@@ -101,6 +104,15 @@ impl Workspace {
                 tab.project_id = *owner;
             }
         }
+    }
+
+    /// Quita del orden de la sidebar las pestañas inexistentes y duplicadas.
+    /// Las que falten se añaden al pintar (ver `sidebar_tabs_of_project`).
+    fn repair_sidebar_order(&mut self) {
+        let mut seen = HashSet::new();
+        let tabs = &self.tabs;
+        self.sidebar_order
+            .retain(|id| tabs.contains_key(id) && seen.insert(*id));
     }
 
     fn repair_layout(&mut self) {

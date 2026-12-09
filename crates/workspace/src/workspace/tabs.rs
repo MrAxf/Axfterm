@@ -42,6 +42,7 @@ impl Workspace {
         self.tabs
             .insert(tab, Tab::new(project, terminal, profile, title));
         self.place_tab(tab, pane, usize::MAX)?;
+        self.sidebar_order.push(tab);
         self.collapsed.remove(&project);
         Ok(NewTab {
             tab,
@@ -72,6 +73,12 @@ impl Workspace {
             .and_then(|state| state.tabs.iter().position(|id| *id == tab))
             .map_or(usize::MAX, |index| index + 1);
         self.place_tab(new_tab, pane, index)?;
+        let after = self
+            .sidebar_order
+            .iter()
+            .position(|id| *id == tab)
+            .map_or(self.sidebar_order.len(), |index| index + 1);
+        self.sidebar_order.insert(after, new_tab);
         Ok(NewTab {
             tab: new_tab,
             terminal,
@@ -88,6 +95,7 @@ impl Workspace {
             state.remove_tab(tab);
         }
         self.tabs.remove(&tab);
+        self.sidebar_order.retain(|id| *id != tab);
         if !self.collapse_if_empty(pane) && self.focus.pane == pane {
             self.focus_on_pane(pane);
         }
@@ -125,6 +133,51 @@ impl Workspace {
             .pane_of_tab(tab)
             .ok_or(WorkspaceError::UnknownTab(tab))?;
         self.move_tab(tab, pane, index)
+    }
+
+    /// Recoloca una terminal en la sidebar justo antes (o después, con
+    /// `after`) de `anchor`, que debe ser del mismo proyecto. No toca los
+    /// paneles. Soltarla sobre sí misma no hace nada.
+    pub fn move_sidebar_tab(
+        &mut self,
+        tab: TabId,
+        anchor: TabId,
+        after: bool,
+    ) -> Result<(), WorkspaceError> {
+        let project = self
+            .tab(tab)
+            .ok_or(WorkspaceError::UnknownTab(tab))?
+            .project_id;
+        let anchor_project = self
+            .tab(anchor)
+            .ok_or(WorkspaceError::UnknownTab(anchor))?
+            .project_id;
+        if project != anchor_project {
+            return Err(WorkspaceError::CrossProjectMove {
+                tab,
+                project: anchor_project,
+            });
+        }
+        if tab == anchor {
+            return Ok(());
+        }
+        // Se fija el orden completo del proyecto antes de mover, para que las
+        // pestañas sin orden explícito no salten de sitio.
+        let mut order = self.sidebar_tabs_of_project(project);
+        order.retain(|id| *id != tab);
+        let Some(index) = order.iter().position(|id| *id == anchor) else {
+            return Err(WorkspaceError::UnknownTab(anchor));
+        };
+        order.insert(if after { index + 1 } else { index }, tab);
+        let first = self
+            .sidebar_order
+            .iter()
+            .position(|id| order.contains(id))
+            .unwrap_or(self.sidebar_order.len());
+        self.sidebar_order.retain(|id| !order.contains(id));
+        let at = first.min(self.sidebar_order.len());
+        self.sidebar_order.splice(at..at, order);
+        Ok(())
     }
 
     /// Título propuesto por el shell (OSC 0/2), salvo que el usuario haya

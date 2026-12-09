@@ -61,6 +61,7 @@ impl Workspace {
         for tab in &closed {
             self.tabs.remove(tab);
         }
+        self.sidebar_order.retain(|id| !closed.contains(id));
         if !self.collapse_if_empty(pane) {
             self.focus_on_pane(pane);
         }

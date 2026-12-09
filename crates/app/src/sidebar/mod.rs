@@ -12,6 +12,7 @@
 //! - `shell_card` / `agent_card`: tarjeta de shell y de agente.
 //! - `render`: cabecera, filas y pie.
 //! - `agent_bar`: botones para abrir agentes, con su cuota.
+//! - `reorder`: arrastrar proyectos y tarjetas (y Alt+↑/↓) para reordenar.
 
 mod agent_bar;
 mod agent_card;
@@ -19,6 +20,7 @@ mod card;
 pub(crate) mod detail;
 mod rail;
 mod render;
+mod reorder;
 pub(crate) mod rows;
 mod search_bar;
 mod shell_card;
@@ -28,15 +30,16 @@ use std::time::Duration;
 use axf_agents::AgentState;
 use axf_ui::components::SurfaceExt as _;
 use axf_ui::gpui::{
-    AnyElement, Context, Entity, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window,
-    div,
+    AnyElement, Context, DragMoveEvent, Entity, FocusHandle, Focusable, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, Window, div,
 };
 use axf_ui::theme;
 
 use crate::actions::{SIDEBAR_CONTEXT, sidebar as nav};
 use crate::model::AppModel;
 use crate::tab_info;
+use reorder::{CardDrag, Dragged, DropTarget, ProjectDrag};
 use rows::{RowKey, SidebarFilter, SidebarRow, build_rows};
 
 /// Cada cuánto se repinta el tiempo en curso de los agentes.
@@ -62,6 +65,8 @@ pub(crate) struct SidebarView {
     /// Fila seleccionada con el teclado.
     cursor: Option<RowKey>,
     scroll: ScrollHandle,
+    /// Destino de soltado bajo el puntero mientras se arrastra una fila.
+    drop_target: Option<DropTarget>,
 }
 
 impl std::fmt::Debug for SidebarView {
@@ -108,6 +113,7 @@ impl SidebarView {
             focus: cx.focus_handle(),
             cursor: None,
             scroll: ScrollHandle::new(),
+            drop_target: None,
         }
     }
 
@@ -219,7 +225,10 @@ impl Render for SidebarView {
         let empty = rows.is_empty();
         let list: Vec<AnyElement> = rows
             .iter()
-            .map(|row| self.render_row(row, list_focused, cx))
+            .map(|row| {
+                let element = self.render_row(row, list_focused, cx);
+                self.reorderable_row(row, element, cx)
+            })
             .collect();
         let empty_state = empty.then(|| self.render_empty(cx));
         div()
@@ -243,6 +252,8 @@ impl Render for SidebarView {
                 cx.listener(|this, _: &nav::Expand, _, cx| this.set_cursor_expanded(true, cx)),
             )
             .on_action(cx.listener(|_, _: &nav::Escape, _, cx| cx.emit(SidebarEvent::Dismiss)))
+            .on_action(cx.listener(|this, _: &nav::MoveUp, _, cx| this.move_cursor_row(false, cx)))
+            .on_action(cx.listener(|this, _: &nav::MoveDown, _, cx| this.move_cursor_row(true, cx)))
             .child(search_bar::render(cx))
             .child(self.render_header(cx))
             .child(
@@ -257,6 +268,24 @@ impl Render for SidebarView {
                     .pb(metrics.spacing_sm())
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
+                    .on_drag_move(
+                        cx.listener(|this, event: &DragMoveEvent<ProjectDrag>, _, cx| {
+                            this.leave_list(event, cx);
+                        }),
+                    )
+                    .on_drag_move(cx.listener(|this, event: &DragMoveEvent<CardDrag>, _, cx| {
+                        this.leave_list(event, cx);
+                    }))
+                    .on_drop(cx.listener(|this, drag: &ProjectDrag, _, cx| {
+                        this.drop_dragged(Dragged::Project(drag.project), cx);
+                    }))
+                    .on_drop(cx.listener(|this, drag: &CardDrag, _, cx| {
+                        let dragged = Dragged::Tab {
+                            tab: drag.tab,
+                            project: drag.project,
+                        };
+                        this.drop_dragged(dragged, cx);
+                    }))
                     .children(list)
                     .children(empty_state),
             )

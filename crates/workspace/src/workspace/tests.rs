@@ -488,3 +488,111 @@ fn repair_normalizes_verbatim_roots() {
     assert_eq!(workspace.project(project).expect("proyecto").root, friendly);
     assert!(workspace.project(duplicate).is_none());
 }
+
+#[test]
+fn projects_move_relative_to_an_anchor() {
+    let mut workspace = Workspace::new();
+    let a = add_local(&mut workspace, "rel-a");
+    let b = add_local(&mut workspace, "rel-b");
+    let c = add_local(&mut workspace, "rel-c");
+    let order = |workspace: &Workspace| -> Vec<ProjectId> {
+        workspace
+            .projects()
+            .iter()
+            .map(|project| project.id)
+            .collect()
+    };
+
+    workspace.move_project_relative(a, c, true).expect("baja");
+    assert_eq!(order(&workspace), vec![b, c, a]);
+    workspace.move_project_relative(a, b, false).expect("sube");
+    assert_eq!(order(&workspace), vec![a, b, c]);
+    workspace.move_project_relative(a, b, true).expect("tras b");
+    assert_eq!(order(&workspace), vec![b, a, c]);
+    workspace
+        .move_project_relative(a, a, false)
+        .expect("sobre sí");
+    assert_eq!(order(&workspace), vec![b, a, c]);
+}
+
+#[test]
+fn sidebar_order_is_independent_of_panes() {
+    let mut workspace = Workspace::new();
+    let project = add_local(&mut workspace, "sidebar-order");
+    let other = add_local(&mut workspace, "sidebar-other");
+    let first = open(&mut workspace, project, None).tab;
+    let second = open(&mut workspace, project, None).tab;
+    let third = open(&mut workspace, project, None).tab;
+    let foreign = open(&mut workspace, other, None).tab;
+    assert_eq!(
+        workspace.sidebar_tabs_of_project(project),
+        vec![first, second, third]
+    );
+
+    workspace
+        .move_sidebar_tab(third, first, false)
+        .expect("al principio");
+    assert_eq!(
+        workspace.sidebar_tabs_of_project(project),
+        vec![third, first, second]
+    );
+    // Los paneles no cambian.
+    assert_eq!(
+        workspace.tabs_of_project(project),
+        vec![first, second, third]
+    );
+
+    workspace
+        .move_sidebar_tab(third, second, true)
+        .expect("al final");
+    assert_eq!(
+        workspace.sidebar_tabs_of_project(project),
+        vec![first, second, third]
+    );
+    assert_eq!(
+        workspace.move_sidebar_tab(first, foreign, false),
+        Err(WorkspaceError::CrossProjectMove {
+            tab: first,
+            project: other
+        })
+    );
+
+    let copy = workspace.duplicate_tab(first).expect("duplica").tab;
+    assert_eq!(
+        workspace.sidebar_tabs_of_project(project),
+        vec![first, copy, second, third]
+    );
+    workspace.close_tab(second).expect("cierra");
+    assert_eq!(
+        workspace.sidebar_tabs_of_project(project),
+        vec![first, copy, third]
+    );
+    assert_eq!(workspace.sidebar_tabs_of_project(other), vec![foreign]);
+}
+
+#[test]
+fn sidebar_order_survives_the_session_and_is_repaired() {
+    let mut workspace = Workspace::new();
+    let project = add_local(&mut workspace, "sidebar-session");
+    let first = open(&mut workspace, project, None).tab;
+    let second = open(&mut workspace, project, None).tab;
+    workspace
+        .move_sidebar_tab(second, first, false)
+        .expect("reordena");
+
+    let restored = Workspace::from_session(workspace.to_session());
+    assert_eq!(
+        restored.sidebar_tabs_of_project(project),
+        vec![second, first]
+    );
+
+    // Ids desconocidos y duplicados se descartan; las que faltan van al final.
+    let mut session = workspace.to_session();
+    session.sidebar_order = vec![TabId::new(999), second, second];
+    let repaired = Workspace::from_session(session);
+    assert_eq!(repaired.to_session().sidebar_order, vec![second]);
+    assert_eq!(
+        repaired.sidebar_tabs_of_project(project),
+        vec![second, first]
+    );
+}

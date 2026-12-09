@@ -100,7 +100,9 @@ pub(crate) mod sidebar {
 
     actions!(
         sidebar,
-        [Next, Previous, Activate, Collapse, Expand, Escape]
+        [
+            Next, Previous, Activate, Collapse, Expand, Escape, MoveUp, MoveDown
+        ]
     );
 }
 

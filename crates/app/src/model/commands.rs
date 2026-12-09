@@ -403,6 +403,35 @@ impl AppModel {
         }
     }
 
+    /// Coloca un proyecto antes (o después) de otro en la sidebar.
+    pub(crate) fn move_project(
+        &mut self,
+        project: ProjectId,
+        anchor: ProjectId,
+        after: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match self.workspace.move_project_relative(project, anchor, after) {
+            Ok(()) => self.changed(cx),
+            Err(error) => self.notify_warning(error.to_string(), cx),
+        }
+    }
+
+    /// Coloca una terminal antes (o después) de otra del mismo proyecto en
+    /// la sidebar. No toca los paneles.
+    pub(crate) fn move_sidebar_tab(
+        &mut self,
+        tab: TabId,
+        anchor: TabId,
+        after: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match self.workspace.move_sidebar_tab(tab, anchor, after) {
+            Ok(()) => self.changed(cx),
+            Err(error) => self.notify_warning(error.to_string(), cx),
+        }
+    }
+
     fn open_if_empty(
         &mut self,
         project: ProjectId,

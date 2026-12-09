@@ -44,6 +44,9 @@ pub struct Workspace {
     focus: Focus,
     /// Proyectos plegados en la sidebar (por defecto, todos desplegados).
     collapsed: BTreeSet<ProjectId>,
+    /// Orden de las terminales en la sidebar, propio e independiente del de
+    /// los paneles. Las que falten se añaden al final en orden de layout.
+    sidebar_order: Vec<TabId>,
     /// Panel derecho (vista abierta y carpetas desplegadas).
     dock: DockState,
     /// Ventana al cerrarse la última vez.
@@ -72,6 +75,7 @@ impl Workspace {
             panes: HashMap::from([(pane, Pane::empty())]),
             focus: Focus { pane, tab: None },
             collapsed: BTreeSet::new(),
+            sidebar_order: Vec::new(),
             dock: DockState::default(),
             window: None,
             ids,
@@ -180,6 +184,27 @@ impl Workspace {
                     .is_some_and(|tab| tab.project_id == project)
             })
             .collect()
+    }
+
+    /// Pestañas de un proyecto en orden de sidebar: primero las ordenadas
+    /// explícitamente y después, en orden de layout, las que falten.
+    pub fn sidebar_tabs_of_project(&self, project: ProjectId) -> Vec<TabId> {
+        let mut ordered: Vec<TabId> = self
+            .sidebar_order
+            .iter()
+            .copied()
+            .filter(|tab| {
+                self.tabs
+                    .get(tab)
+                    .is_some_and(|tab| tab.project_id == project)
+            })
+            .collect();
+        for tab in self.tabs_of_project(project) {
+            if !ordered.contains(&tab) {
+                ordered.push(tab);
+            }
+        }
+        ordered
     }
 
     /// `true` si el proyecto tiene alguna pestaña en el layout.

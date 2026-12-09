@@ -98,6 +98,8 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("left", nav::Collapse, Some(SIDEBAR_CONTEXT)),
         KeyBinding::new("right", nav::Expand, Some(SIDEBAR_CONTEXT)),
         KeyBinding::new("escape", nav::Escape, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("alt-up", nav::MoveUp, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("alt-down", nav::MoveDown, Some(SIDEBAR_CONTEXT)),
         KeyBinding::new("down", explorer_nav::Next, Some(EXPLORER_CONTEXT)),
         KeyBinding::new("up", explorer_nav::Previous, Some(EXPLORER_CONTEXT)),
         KeyBinding::new("home", explorer_nav::First, Some(EXPLORER_CONTEXT)),
