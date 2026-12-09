@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-09: release 0.8.3: reordenar proyectos y tarjetas de la sidebar
+  arrastrando (y con Alt+↑/↓).
+
 - 2026-12-09: reordenar la sidebar. Los proyectos se arrastran entre sí y
   las tarjetas de shell/agente dentro de su proyecto (`sidebar/reorder.rs`:
   `resolve` decide el movimiento y el indicador de inserción; `step` hace lo
