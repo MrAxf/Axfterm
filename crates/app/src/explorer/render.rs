@@ -222,7 +222,6 @@ impl ExplorerView {
 
 impl Render for ExplorerView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let ui = theme::tokens(cx);
         self.rows = self.tree.rows();
         if let Some(index) = self.take_reveal_index() {
             self.scroll_to(index);
@@ -243,7 +242,6 @@ impl Render for ExplorerView {
             .flex()
             .flex_col()
             .size_full()
-            .bg(ui.sidebar)
             .on_action(cx.listener(|this, _: &nav::Next, _, cx| this.move_cursor(1, cx)))
             .on_action(cx.listener(|this, _: &nav::Previous, _, cx| this.move_cursor(-1, cx)))
             .on_action(cx.listener(|this, _: &nav::First, _, cx| this.move_cursor(isize::MIN, cx)))

@@ -6,6 +6,7 @@
 
 mod rail;
 
+use axf_ui::components::SurfaceExt as _;
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
     AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Pixels,
@@ -260,19 +261,20 @@ impl Render for RightDockView {
             DockPanel::Containers => self.containers.clone().into_any_element(),
             DockPanel::Ports => self.ports.clone().into_any_element(),
         });
+        // La vista activa es una tarjeta como los paneles; el raíl queda
+        // sobre el chrome, pegado al borde de la ventana.
         div()
             .flex()
             .flex_shrink_0()
             .h_full()
-            .bg(ui.sidebar)
             .when_some(view, |this, view| {
                 this.child(
                     div()
                         .flex_shrink_0()
                         .h_full()
                         .w(dock_width(metrics, window))
-                        .border_r_1()
-                        .border_color(ui.divider)
+                        .overflow_hidden()
+                        .side_surface(ui, metrics)
                         .child(view),
                 )
             })

@@ -66,7 +66,11 @@ impl RenderOnce for EmptyState {
             } else {
                 metrics.spacing_md()
             })
-            .text_color(ui.muted);
+            .text_color(ui.muted)
+            // Margen lateral: en regiones estrechas (paneles laterales) el
+            // texto no debe tocar los bordes.
+            .px(metrics.spacing_lg())
+            .when(self.compact, |this| this.py(metrics.spacing_md()));
         if !self.compact {
             root = root.size_full().bg(ui.background);
         }

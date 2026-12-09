@@ -2,8 +2,9 @@
 //!
 //! - **Chrome**: barra de título, barra de estado y canal entre paneles
 //!   (`ui.chrome`).
-//! - **Laterales**: sidebar y panel derecho con sus raíles (`ui.sidebar`),
-//!   más claros que el chrome.
+//! - **Laterales**: sidebar y panel derecho son tarjetas (`ui.sidebar`, más
+//!   claras que el chrome) con el mismo radio, borde y hueco que los paneles;
+//!   sus raíles de iconos van sobre el chrome.
 //! - **Lienzo**: cada panel es una tarjeta con el fondo de la terminal, borde
 //!   fino y sombra corta; el enfocado suma anillo y halo de acento.
 //! - **Elevado**: paleta, menús, diálogos y avisos, con sombra profunda.
@@ -32,6 +33,15 @@ pub trait SurfaceExt: Styled + Sized {
                 ui.chrome_border
             })
             .shadow(shadows)
+    }
+
+    /// Tarjeta lateral (sidebar y panel derecho): plana, con el radio y el
+    /// borde de los paneles.
+    fn side_surface(self, ui: UiTokens, metrics: UiMetrics) -> Self {
+        self.bg(ui.sidebar)
+            .rounded(metrics.radius_lg())
+            .border_1()
+            .border_color(ui.chrome_border)
     }
 
     /// Tarjeta elevada (overlays).

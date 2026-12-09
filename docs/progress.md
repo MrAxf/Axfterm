@@ -2,6 +2,13 @@
 
 Lo más reciente arriba.
 
+- 2026-12-09: laterales como tarjetas. La sidebar y el panel derecho son
+  tarjetas (`SurfaceExt::side_surface`) con el radio, el borde y el hueco de
+  los paneles; sus raíles de iconos van sobre el chrome. Filas y tarjetas de
+  los laterales usan `UiMetrics::item_radius()` (= `radius_lg`, el de los
+  paneles). `EmptyState` deja margen lateral para no tocar los bordes en
+  regiones estrechas.
+
 - 2026-12-08: release 0.8.0: rediseño del chrome (laterales con tono propio
   y raíles de iconos), notificaciones y tarjetas de alto fijo.
 

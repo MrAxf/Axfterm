@@ -413,6 +413,12 @@ impl UiMetrics {
         px(self.unit() * 0.5)
     }
 
+    /// Radio de filas y tarjetas de las barras laterales: el mismo que el de
+    /// los paneles, para que el resaltado case con sus esquinas.
+    pub fn item_radius(self) -> Pixels {
+        self.radius_lg()
+    }
+
     /// Radio de píldora.
     pub fn radius_full(self) -> Pixels {
         px(9999.0)

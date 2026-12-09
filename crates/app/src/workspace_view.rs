@@ -631,6 +631,11 @@ impl Render for WorkspaceView {
                     .flex()
                     .flex_1()
                     .min_h_0()
+                    // Sin barra de estado, las tarjetas (sidebar, paneles y
+                    // panel derecho) dejan el mismo canal de chrome debajo.
+                    .when(!self.statusbar_visible, |this| {
+                        this.pb(metrics.canvas_gap())
+                    })
                     .child(
                         div()
                             .flex_shrink_0()
@@ -640,6 +645,7 @@ impl Render for WorkspaceView {
                             } else {
                                 metrics.rail_width()
                             })
+                            .when(self.sidebar_visible, |this| this.pl(metrics.canvas_gap()))
                             .child(self.sidebar.clone()),
                     )
                     // El área central deja un canal de chrome alrededor de las
@@ -651,9 +657,6 @@ impl Render for WorkspaceView {
                             .h_full()
                             .pl(metrics.canvas_gap())
                             .pr(metrics.canvas_gap())
-                            .when(!self.statusbar_visible, |this| {
-                                this.pb(metrics.canvas_gap())
-                            })
                             .child(self.panes.clone()),
                     )
                     .child(self.right_dock.clone()),

@@ -26,6 +26,7 @@ mod shell_card;
 use std::time::Duration;
 
 use axf_agents::AgentState;
+use axf_ui::components::SurfaceExt as _;
 use axf_ui::gpui::{
     AnyElement, Context, Entity, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window,
@@ -210,11 +211,8 @@ impl Render for SidebarView {
         let metrics = theme::metrics(cx);
         let ui = theme::tokens(cx);
         if self.collapsed {
-            return div()
-                .id("sidebar")
-                .size_full()
-                .bg(ui.sidebar)
-                .child(rail::render(cx));
+            // Plegada solo queda el raíl, sobre el chrome.
+            return div().id("sidebar").size_full().child(rail::render(cx));
         }
         let rows = self.rows(cx);
         let list_focused = self.focus.is_focused(window);
@@ -231,7 +229,8 @@ impl Render for SidebarView {
             .flex()
             .flex_col()
             .size_full()
-            .bg(ui.sidebar)
+            .overflow_hidden()
+            .side_surface(ui, metrics)
             .on_action(cx.listener(|this, _: &nav::Next, _, cx| this.move_cursor(1, cx)))
             .on_action(cx.listener(|this, _: &nav::Previous, _, cx| this.move_cursor(-1, cx)))
             .on_action(

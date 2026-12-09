@@ -76,7 +76,7 @@ impl CardChrome {
             .py(metrics.spacing_xs())
             .pl(metrics.spacing_xs() + metrics.list_indent())
             .pr(metrics.spacing_xs())
-            .rounded(metrics.radius_md())
+            .rounded(metrics.item_radius())
             .border_1()
             .border_color(if self.focused {
                 ui.focus

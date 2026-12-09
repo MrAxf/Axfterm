@@ -280,7 +280,7 @@ impl RenderOnce for ListRow {
             .h(metrics.row_height())
             .pl(metrics.spacing_xs() + metrics.list_indent() * self.indent as f32)
             .pr(metrics.spacing_xs())
-            .rounded(metrics.radius_md())
+            .rounded(metrics.item_radius())
             .border_1()
             .border_color(if self.focused {
                 ui.focus

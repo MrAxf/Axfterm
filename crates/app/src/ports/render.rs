@@ -123,7 +123,7 @@ impl PortsView {
                 .mx(metrics.spacing_sm())
                 .mb(metrics.spacing_xs())
                 .p(metrics.spacing_sm())
-                .rounded(metrics.radius_md())
+                .rounded(metrics.item_radius())
                 .border_1()
                 .border_color(Tone::Danger.color(ui).opacity(0.5))
                 .bg(ui.danger_soft)
@@ -369,7 +369,6 @@ impl PortsView {
 
 impl Render for PortsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let ui = theme::tokens(cx);
         let keyboard_menu = self.menu.as_ref().map(|menu| {
             deferred(
                 anchored()
@@ -387,7 +386,6 @@ impl Render for PortsView {
             .flex()
             .flex_col()
             .size_full()
-            .bg(ui.sidebar)
             .on_action(cx.listener(|this, _: &nav::Next, _, cx| this.move_cursor(1, cx)))
             .on_action(cx.listener(|this, _: &nav::Previous, _, cx| this.move_cursor(-1, cx)))
             .on_action(cx.listener(|this, _: &nav::First, _, cx| this.move_cursor(isize::MIN, cx)))
