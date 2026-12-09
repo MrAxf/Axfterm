@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-09: release 0.8.1: sidebar y panel derecho como tarjetas con el
+  radio de los paneles; margen en los estados vacíos.
+
 - 2026-12-09: laterales como tarjetas. La sidebar y el panel derecho son
   tarjetas (`SurfaceExt::side_surface`) con el radio, el borde y el hueco de
   los paneles; sus raíles de iconos van sobre el chrome. Filas y tarjetas de
