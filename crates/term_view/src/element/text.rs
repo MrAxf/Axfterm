@@ -1,6 +1,6 @@
 //! Colores de celda y runs de texto de una fila para el shaping.
 
-use super::block_glyph::block_glyph;
+use super::drawn_glyph::drawn_glyph;
 use super::layout::Metrics;
 use crate::debug::DebugRender;
 use axf_core::{CellColor, SnapshotCell};
@@ -39,9 +39,9 @@ pub(super) fn row_text_runs(
             continue;
         }
 
-        // Los elementos de bloque se pintan como quads (`block_glyph`); en el
+        // Bloques y cajas se pintan como quads (`drawn_glyph`); en el
         // texto ocupan su celda como un espacio.
-        let ch = if cell.attrs.hidden || block_glyph(cell.ch).is_some() {
+        let ch = if cell.attrs.hidden || drawn_glyph(cell.ch).is_some() {
             ' '
         } else {
             cell.ch

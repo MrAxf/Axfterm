@@ -7,8 +7,6 @@
 //! dispositivo, así que se unen sin hueco.
 
 use super::paint::GridPainter;
-use super::text::resolve_cell_colors;
-use axf_core::SnapshotCell;
 use axf_ui::gpui::{Bounds, Hsla, Point, Window, fill, point, size};
 
 /// Rectángulo dentro de la celda, en octavos: `(x0, y0, x1, y1)` en `0..=8`.
@@ -83,19 +81,6 @@ pub(super) fn block_glyph(ch: char) -> Option<BlockGlyph> {
 }
 
 impl GridPainter<'_> {
-    /// Elementos de bloque de una fila en su color de primer plano.
-    pub(super) fn block_glyphs_row(&self, cells: &[SnapshotCell], row: usize, window: &mut Window) {
-        for (column, cell) in cells.iter().enumerate().take(self.cols) {
-            if cell.attrs.hidden || cell.attrs.wide_spacer {
-                continue;
-            }
-            if let Some(glyph) = block_glyph(cell.ch) {
-                let (foreground, _) = resolve_cell_colors(cell, &self.metrics.palette);
-                self.block(glyph, column, row, foreground, window);
-            }
-        }
-    }
-
     /// Pinta `glyph` en la celda `(column, row)`.
     ///
     /// Los bordes se calculan como `origen + tamaño * (celda + fracción)`, igual

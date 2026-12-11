@@ -2,6 +2,15 @@
 
 Lo más reciente arriba.
 
+- 2026-12-11: cajas de TUI sin hueco entre filas. Los caracteres de dibujo
+  de cajas (U+2500–U+257F) se pintan como quads (`element/box_glyph.rs`:
+  tabla de brazos ligero/pesado/doble, discontinuas y esquinas redondeadas
+  con arco), con centro y grosor ajustados al píxel del dispositivo y bordes
+  calculados igual que en la celda vecina. Antes salían de la fuente y `│ ║`
+  dejaban a veces una línea fina entre filas. Las diagonales siguen en la
+  fuente. `element/drawn_glyph.rs` unifica bloques y cajas (texto, fila y
+  glifo bajo el cursor).
+
 - 2026-12-09: release 0.8.3: reordenar proyectos y tarjetas de la sidebar
   arrastrando (y con Alt+↑/↓).
 

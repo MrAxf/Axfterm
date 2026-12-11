@@ -3,13 +3,16 @@
 //! - `layout`: métricas de celda (fuente, ancho, altura de línea).
 //! - `text`: colores de celda y runs de texto por fila.
 //! - `paint`: fondos, selección, enlaces, cursor y scrollbar.
-//! - `block_glyph`: elementos de bloque (U+2580–U+259F) como quads.
+//! - `drawn_glyph`: glifos dibujados como quads: elementos de bloque
+//!   (`block_glyph`, U+2580–U+259F) y cajas (`box_glyph`, U+2500–U+257F).
 //! - `row_glyphs`: glifos encajados en su celda con baseline fija.
 //!
 //! `prepaint` informa del tamaño a la vista (resize del parser y del PTY) y
 //! shapea solo las filas sin caché; `paint` no shapea nada.
 
 mod block_glyph;
+mod box_glyph;
+mod drawn_glyph;
 mod layout;
 mod paint;
 mod row_glyphs;
@@ -182,11 +185,11 @@ impl TerminalElement {
             .cursor
             .filter(|cursor| cursor.shape == CursorShape::Block)?;
         let cell = state.cells.get(cursor.line)?.get(cursor.column)?;
-        // Los bloques bajo el cursor se pintan como quads en `paint`.
+        // Bloques y cajas bajo el cursor se pintan como quads en `paint`.
         if cell.attrs.hidden
             || cell.ch == ' '
             || cell.ch == '\0'
-            || block_glyph::block_glyph(cell.ch).is_some()
+            || drawn_glyph::drawn_glyph(cell.ch).is_some()
         {
             return None;
         }
@@ -325,7 +328,7 @@ impl Element for TerminalElement {
             }
 
             for row in 0..rows {
-                painter.block_glyphs_row(&state.cells[row], row, window);
+                painter.drawn_glyphs_row(&state.cells[row], row, window);
             }
 
             for (row, line) in &prepaint.lines {
@@ -349,17 +352,17 @@ impl Element for TerminalElement {
                 let cell = state.cells[cursor.line].get(cursor.column);
                 let wide = cell.is_some_and(|cell| cell.attrs.wide);
                 painter.cursor(cursor, self.cursor, wide, window);
-                // Bloque bajo un cursor de bloque sólido: invertido, como el
+                // Bloque o caja bajo un cursor de bloque sólido: invertido, como el
                 // glifo de `shape_cursor_glyph`.
                 if let Some(glyph) = cell
                     .filter(|cell| !cell.attrs.hidden)
-                    .and_then(|cell| block_glyph::block_glyph(cell.ch))
+                    .and_then(|cell| drawn_glyph::drawn_glyph(cell.ch))
                     && self.cursor.focused
                     && self.cursor.visible
                     && self.preedit.is_empty()
                     && cursor.shape == CursorShape::Block
                 {
-                    painter.block(
+                    painter.drawn(
                         glyph,
                         cursor.column,
                         cursor.line,
