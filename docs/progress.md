@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-11: release 0.8.4: cajas y tablas de las TUIs sin hueco entre
+  filas.
+
 - 2026-12-11: cajas de TUI sin hueco entre filas. Los caracteres de dibujo
   de cajas (U+2500–U+257F) se pintan como quads (`element/box_glyph.rs`:
   tabla de brazos ligero/pesado/doble, discontinuas y esquinas redondeadas
