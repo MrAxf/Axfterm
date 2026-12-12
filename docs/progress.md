@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-12: release 0.8.6: colocaciones virtuales kitty (`U=1`) con
+  placeholders Unicode U+10EEEE (imágenes en tmux y TUIs que las usan).
+
 - 2026-12-12: release 0.8.5: imágenes en línea con kitty graphics y Sixel
   (yazi, chafa, icat…), con la ConPTY de microsoft/terminal incluida.
 
