@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-12: release 0.8.5: imágenes en línea con kitty graphics y Sixel
+  (yazi, chafa, icat…), con la ConPTY de microsoft/terminal incluida.
+
 - 2026-12-12: imágenes en línea con kitty graphics (principal) y Sixel
   (respaldo). `axf_core::graphics` separa las secuencias del flujo antes de
   vte (`splitter`, con estado entre lecturas), las decodifica a BGRA

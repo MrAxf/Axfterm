@@ -566,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "axf_agents"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -575,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "axf_config"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "async-channel",
  "notify",
@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "axf_containers"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "axf_files",
  "serde",
@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "axf_core"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "alacritty_terminal",
  "async-channel",
@@ -613,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "axf_files"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "async-channel",
  "axf_config",
@@ -626,7 +626,7 @@ dependencies = [
 
 [[package]]
 name = "axf_ports"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
@@ -634,7 +634,7 @@ dependencies = [
 
 [[package]]
 name = "axf_term_view"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "async-channel",
  "axf_core",
@@ -644,7 +644,7 @@ dependencies = [
 
 [[package]]
 name = "axf_ui"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "axf_workspace"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "axf_config",
  "axf_core",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "axfterm"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "anyhow",
  "async-channel",
