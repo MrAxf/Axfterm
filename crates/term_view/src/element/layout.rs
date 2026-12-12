@@ -1,6 +1,6 @@
 //! Métricas de celda: fuente resuelta, ancho de celda y altura de línea.
 
-use crate::options::TerminalStyle;
+use crate::options::{TerminalStyle, ligatures_enabled};
 use axf_ui::gpui::{
     Font, FontFallbacks, FontId, Pixels, Point, TextRun, TextSystem, Window, font, px,
     underline_y_offset,
@@ -12,6 +12,8 @@ use axf_ui::theme::TerminalPalette;
 pub(crate) struct Metrics {
     pub(crate) font: Font,
     pub(crate) font_size: Pixels,
+    /// La fuente puede formar ligaduras: hay que aislar la celda del cursor.
+    pub(crate) ligatures: bool,
     pub(crate) cell_width: Pixels,
     pub(crate) line_height: Pixels,
     /// Baseline desde el borde superior de la fila, de la fuente primaria:
@@ -65,12 +67,16 @@ impl Metrics {
                 }
                 if let Ok(advance) = text_system.advance(candidate_id, style.font_size, 'M') {
                     font = candidate_font;
-                    font_id = candidate_id;
                     cell_width = advance.width;
                     break;
                 }
             }
         }
+
+        // Las features se fijan tras elegir la familia: el respaldo
+        // monoespaciado de arriba crea un `Font` nuevo.
+        font.features = style.font_features.clone();
+        font_id = text_system.resolve_font(&font);
 
         // La altura natural (ascent + descent) es la que hace que los glifos de
         // bloque y las cajas de una TUI queden contiguos. Multiplicar el tamaño
@@ -136,6 +142,7 @@ impl Metrics {
         Self {
             font,
             font_size: style.font_size,
+            ligatures: ligatures_enabled(&style.font_features),
             cell_width,
             line_height,
             baseline: vertical.baseline,

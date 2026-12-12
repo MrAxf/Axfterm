@@ -5,6 +5,7 @@ use super::files::{
     MAX_ACTION_COMMAND_CHARS, MAX_FILE_PATTERNS, MAX_FILE_RULES, MAX_PATTERN_CHARS,
     MAX_RULE_ACTIONS,
 };
+use super::font_features::{MAX_FONT_FEATURES, parse_font_feature};
 use super::keymap::MAX_KEYMAP_ENTRIES;
 use super::ranges;
 use super::{CONFIG_SCHEMA_VERSION, Config, MAX_CUSTOM_AGENTS, MAX_SCROLLBACK_LINES};
@@ -101,6 +102,7 @@ impl Config {
                 ),
             ));
         }
+        check_font_features(&terminal.font_features)?;
         check_range(
             "terminal.image_memory_mb",
             terminal.image_memory_mb,
@@ -263,6 +265,9 @@ impl Config {
     fn validate_files(&self) -> Result<(), ConfigError> {
         let files = &self.files;
         check_patterns("files.exclude", &files.exclude)?;
+        if let Some(editor) = &files.editor {
+            check_line("files.editor", editor, MAX_ACTION_COMMAND_CHARS)?;
+        }
         if files.rules.len() > MAX_FILE_RULES {
             return Err(ConfigError::field(
                 "files.rules",
@@ -403,6 +408,29 @@ fn check_command(field: &str, value: &str) -> Result<(), ConfigError> {
     check_text(field, value, MAX_PROFILE_COMMAND_CHARS)?;
     tokenize(value).map_err(|error| ConfigError::field(field, error.to_string()))?;
     Ok(())
+}
+
+fn check_font_features(features: &[String]) -> Result<(), ConfigError> {
+    const FIELD: &str = "terminal.font_features";
+    if features.len() > MAX_FONT_FEATURES {
+        return Err(ConfigError::field(
+            FIELD,
+            format!("admite como máximo {MAX_FONT_FEATURES} entradas"),
+        ));
+    }
+    match features
+        .iter()
+        .find(|entry| parse_font_feature(entry).is_none())
+    {
+        Some(entry) => Err(ConfigError::field(
+            FIELD,
+            format!(
+                "«{entry}» no es una feature válida: usa una etiqueta de 4 caracteres \
+                 como \"ss01\", \"cv05=2\" o \"-calt\""
+            ),
+        )),
+        None => Ok(()),
+    }
 }
 
 fn check_optional_name(field: &str, value: Option<&str>) -> Result<(), ConfigError> {

@@ -38,7 +38,7 @@ pub(super) fn notification_text(code: u32, payload: &str) -> Option<String> {
 }
 
 /// Convierte la URI `file://` de OSC 7 en una ruta local.
-pub(super) fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
+pub fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     let decoded = percent_decode(rest);
 

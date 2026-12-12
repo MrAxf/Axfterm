@@ -142,7 +142,7 @@ impl AppModel {
                 return;
             }
         };
-        let style = appearance::terminal_style(cx, self.config.terminal.cursor_blink);
+        let style = appearance::terminal_style(cx, &self.config.terminal);
         let options = TerminalOptions {
             restore,
             scrollback: self.config.terminal.scrollback_lines as usize,
@@ -151,11 +151,14 @@ impl AppModel {
                 enabled: self.config.terminal.inline_images,
                 memory_limit: self.config.terminal.image_memory_mb as usize * 1024 * 1024,
             },
+            links: self.link_settings(),
+            link_context: self.link_context(tab.project_id),
         };
         let view = cx.new(|cx| TerminalView::new(window, cx, style, plan.cwd, &plan.spec, options));
         let terminal = tab.terminal_id;
         let subscription = cx.subscribe(&view, move |model, _, event, cx| match event {
             TerminalViewEvent::SignalsPending => model.drain_signals(terminal, cx),
+            TerminalViewEvent::OpenLink(link) => model.open_link(terminal, link, cx),
         });
         self.terminals.insert(
             terminal,
@@ -214,8 +217,7 @@ impl AppModel {
 
     /// Re-estila todas las terminales tras un cambio de tema o fuente.
     pub(crate) fn restyle_terminals(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let blink = self.effective_config().terminal.cursor_blink;
-        let style = appearance::terminal_style(cx, blink);
+        let style = appearance::terminal_style(cx, &self.effective_config().terminal);
         for slot in self.terminals.values() {
             if let TerminalSlot::Live { view, .. } = slot {
                 view.update(cx, |view, cx| view.update_style(window, cx, style.clone()));

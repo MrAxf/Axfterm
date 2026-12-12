@@ -11,6 +11,7 @@ mod notify;
 mod program_status;
 mod scanner;
 
+pub use notify::file_uri_to_path;
 pub use program_status::{ProgramState, ProgramStatus};
 pub(crate) use scanner::OscScanner;
 

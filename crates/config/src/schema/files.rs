@@ -52,6 +52,11 @@ pub struct FilesConfig {
     /// prioridad.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<FileRule>,
+    /// Editor para las rutas clicables de la terminal, con `{path}`, `{line}`
+    /// y `{column}` (`code -g {path}:{line}:{column}`). Sin editor, se abren
+    /// con la aplicación del sistema.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editor: Option<String>,
 }
 
 impl Default for FilesConfig {
@@ -62,6 +67,7 @@ impl Default for FilesConfig {
             builtin_rules: true,
             exclude: Vec::new(),
             rules: Vec::new(),
+            editor: None,
         }
     }
 }

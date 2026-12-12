@@ -9,7 +9,7 @@
 //! - `element`: `TerminalElement`, métricas de celda y pintado.
 //! - `render_state`: filas compartidas entre vista y elemento + caché de shaping.
 //! - `input` / `mouse_encoding` / `ime`: codificación pura de teclado, ratón e IME.
-//! - `url`: detección de URLs en una fila.
+//! - `links`: URLs y rutas clicables (detección, filas unidas, resolución).
 //! - `cursor_blink` / `scrollbar`: parpadeo del cursor y scrollbar overlay (puros).
 //! - `palette`: proyección de la paleta del tema a la del motor.
 
@@ -18,18 +18,19 @@ mod debug;
 mod element;
 mod ime;
 mod input;
+mod links;
 mod mouse_encoding;
 mod options;
 mod palette;
 mod render_state;
 mod scrollbar;
 mod signal;
-mod url;
 mod view;
 
-pub use options::{TerminalOptions, TerminalStyle};
+pub use links::{LinkContext, LinkSettings};
+pub use options::{TerminalOptions, TerminalStyle, terminal_font_features};
 pub use palette::ansi_palette;
-pub use signal::{TerminalSignal, TerminalViewEvent};
+pub use signal::{LinkTarget, OpenLink, TerminalSignal, TerminalViewEvent};
 pub use view::TerminalView;
 
 use axf_ui::gpui;
@@ -44,7 +45,10 @@ gpui::actions!(
         /// Envía Tab al PTY aunque la app tenga Tab enlazado.
         SendTab,
         /// Envía Shift+Tab (`CSI Z`) al PTY.
-        SendBacktab
+        SendBacktab,
+        /// Modo pistas: etiqueta los enlaces visibles para abrirlos o
+        /// copiarlos con el teclado.
+        SelectLink
     ]
 );
 

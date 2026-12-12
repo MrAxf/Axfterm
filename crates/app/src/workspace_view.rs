@@ -114,6 +114,13 @@ impl WorkspaceView {
                     }
                     ModelEvent::ConfigFileChanged => {}
                     ModelEvent::ConfirmClose(target) => this.confirm_close(*target, window, cx),
+                    ModelEvent::RevealPending => {
+                        let reveal = model.update(cx, |model, _| model.take_pending_reveal());
+                        if let Some((project, rel)) = reveal {
+                            this.right_dock
+                                .update(cx, |dock, cx| dock.reveal(project, &rel, cx));
+                        }
+                    }
                 },
             ),
             cx.subscribe_in(&sidebar, window, |this, _, event, window, cx| match event {

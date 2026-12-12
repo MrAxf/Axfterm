@@ -27,6 +27,8 @@ pub(crate) struct RenderState {
     pub(crate) links: Vec<Vec<HyperlinkSpan>>,
     /// Tramos de imágenes en línea por fila.
     pub(crate) images: Vec<Vec<ImageSpan>>,
+    /// La fila continúa en la siguiente por ajuste de línea.
+    pub(crate) wrapped: Vec<bool>,
     /// Imágenes que el motor anunció y aún no expulsó.
     pub(crate) textures: HashMap<ImageId, Arc<RenderImage>>,
     /// Imágenes expulsadas cuya textura hay que soltar del atlas en el
@@ -68,6 +70,7 @@ impl RenderState {
             combining: vec![Vec::new(); rows],
             links: vec![Vec::new(); rows],
             images: vec![Vec::new(); rows],
+            wrapped: vec![false; rows],
             textures: HashMap::new(),
             dropped: Vec::new(),
             cache: vec![None; rows],
@@ -121,6 +124,7 @@ impl RenderState {
             self.combining = vec![Vec::new(); self.rows];
             self.links = vec![Vec::new(); self.rows];
             self.images = vec![Vec::new(); self.rows];
+            self.wrapped = vec![false; self.rows];
             self.cache = vec![None; self.rows];
             self.scratch_text.clear();
             self.scratch_runs.clear();
@@ -138,6 +142,7 @@ impl RenderState {
             self.combining[update.line] = update.combining;
             self.links[update.line] = update.links;
             self.images[update.line] = update.images;
+            self.wrapped[update.line] = update.wrapped;
             self.cache[update.line] = None;
         }
 

@@ -9,14 +9,27 @@
 //! | `{stem}` | nombre sin extensión |
 //! | `{root}` | raíz del proyecto |
 //! | `{tag}` | slug de la carpeta raíz (para `docker build -t`), sin citar |
+//! | `{line}` / `{column}` | posición del enlace que se abrió; vacíos sin ella |
 //!
 //! `{{` y `}}` producen llaves literales; un marcador desconocido se deja tal
 //! cual para que el usuario vea el error en la terminal.
+//!
+//! [`expand_editor`] expande `[files] editor` para una ruta clicable de la
+//! terminal: `{path}`, `{line}` y `{column}` (1 si el texto no los traía).
 
 use crate::entry::{name_of, parent_rel};
 use crate::location::ProjectLocation;
 use axf_core::{DropPathStyle, quote_path};
 use std::path::Path;
+
+/// Línea y columna (1-based) de un enlace con posición.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Position {
+    /// Línea.
+    pub line: Option<u32>,
+    /// Columna.
+    pub column: Option<u32>,
+}
 
 /// Expande `command` para el archivo `rel` del proyecto. `None` si algún
 /// valor no se puede citar (nombre con caracteres de control).
@@ -25,7 +38,33 @@ pub fn expand(
     location: &ProjectLocation,
     rel: &str,
     style: DropPathStyle,
+    position: Position,
 ) -> Option<String> {
+    expand_with(command, |key| match key {
+        "line" => Some(Some(number(position.line))),
+        "column" => Some(Some(number(position.column))),
+        _ => placeholder(key, location, rel, style),
+    })
+}
+
+/// Expande la plantilla del editor (`[files] editor`) para `path`. La ruta va
+/// citada para la shell de Windows; sin posición, línea y columna valen 1.
+pub fn expand_editor(template: &str, path: &Path, position: Position) -> Option<String> {
+    expand_with(template, |key| match key {
+        "path" => Some(quote_path(path, DropPathStyle::Windows)),
+        "line" => Some(Some(position.line.unwrap_or(1).to_string())),
+        "column" => Some(Some(position.column.unwrap_or(1).to_string())),
+        _ => None,
+    })
+}
+
+fn number(value: Option<u32>) -> String {
+    value.map(|value| value.to_string()).unwrap_or_default()
+}
+
+/// Motor común: `{{`/`}}` literales, marcadores conocidos por `value` y los
+/// desconocidos tal cual.
+fn expand_with(command: &str, value: impl Fn(&str) -> Option<Option<String>>) -> Option<String> {
     let mut output = String::with_capacity(command.len() + 64);
     let mut rest = command;
     while let Some(index) = rest.find(['{', '}']) {
@@ -43,7 +82,7 @@ pub fn expand(
         }
         if tail.starts_with('{')
             && let Some(end) = tail.find('}')
-            && let Some(value) = placeholder(&tail[1..end], location, rel, style)
+            && let Some(value) = value(&tail[1..end])
         {
             output.push_str(&value?);
             rest = &tail[end + 1..];
@@ -139,6 +178,7 @@ mod tests {
             &local(),
             "deploy/docker-compose.yml",
             DropPathStyle::Windows,
+            Position::default(),
         );
         assert_eq!(
             line.as_deref(),
@@ -149,7 +189,8 @@ mod tests {
                 "{rel} {dir}",
                 &local(),
                 "deploy/a.yml",
-                DropPathStyle::Windows
+                DropPathStyle::Windows,
+                Position::default(),
             )
             .as_deref(),
             Some(r#""deploy\a.yml" "C:\Proyectos\Mi App\deploy""#)
@@ -163,6 +204,7 @@ mod tests {
             &wsl(),
             "api/Dockerfile",
             DropPathStyle::Wsl,
+            Position::default(),
         );
         assert_eq!(
             line.as_deref(),
@@ -177,18 +219,80 @@ mod tests {
                 "echo {name} {stem} {{x}} {nope}",
                 &wsl(),
                 "src/main.rs",
-                DropPathStyle::Posix
+                DropPathStyle::Posix,
+                Position::default(),
             )
             .as_deref(),
             Some("echo 'main.rs' 'main' {x} {nope}")
         );
         assert_eq!(
-            expand("{stem}", &wsl(), ".env", DropPathStyle::Posix).as_deref(),
+            expand(
+                "{stem}",
+                &wsl(),
+                ".env",
+                DropPathStyle::Posix,
+                Position::default()
+            )
+            .as_deref(),
             Some("'.env'")
         );
         assert_eq!(
-            expand("sin marcadores {", &wsl(), "a", DropPathStyle::Posix).as_deref(),
+            expand(
+                "sin marcadores {",
+                &wsl(),
+                "a",
+                DropPathStyle::Posix,
+                Position::default()
+            )
+            .as_deref(),
             Some("sin marcadores {")
+        );
+    }
+
+    #[test]
+    fn positions_fill_line_and_column() {
+        let position = Position {
+            line: Some(42),
+            column: Some(7),
+        };
+        assert_eq!(
+            expand(
+                "vi +{line} {name}:{column}",
+                &wsl(),
+                "a.rs",
+                DropPathStyle::Posix,
+                position
+            )
+            .as_deref(),
+            Some("vi +42 'a.rs':7")
+        );
+        assert_eq!(
+            expand(
+                "x{line}{column}",
+                &wsl(),
+                "a.rs",
+                DropPathStyle::Posix,
+                Position::default()
+            )
+            .as_deref(),
+            Some("x")
+        );
+    }
+
+    #[test]
+    fn editor_template_quotes_the_path_and_defaults_to_one() {
+        let path = Path::new(r"C:\Mi App\a.rs");
+        assert_eq!(
+            expand_editor("code -g {path}:{line}:{column}", path, Position::default()).as_deref(),
+            Some(r#"code -g "C:\Mi App\a.rs":1:1"#)
+        );
+        let position = Position {
+            line: Some(3),
+            column: None,
+        };
+        assert_eq!(
+            expand_editor("subl {path}:{line} {rel}", path, position).as_deref(),
+            Some(r#"subl "C:\Mi App\a.rs":3 {rel}"#)
         );
     }
 

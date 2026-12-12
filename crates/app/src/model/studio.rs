@@ -46,6 +46,28 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Fuente del terminal con o sin ligaduras y una línea de muestra en la
+    /// terminal enfocada. No toca `config.toml`; las escenas que lo usan van
+    /// al final de la tabla porque la fuente se queda para las siguientes.
+    pub(crate) fn studio_ligatures(&mut self, ligatures: bool, cx: &mut Context<'_, Self>) {
+        self.config.terminal.font_family = Some("Cascadia Code".to_owned());
+        self.config.terminal.font_ligatures = ligatures;
+        let _ = appearance::apply(cx, &self.config, &self.themes);
+        cx.emit(ModelEvent::AppearanceChanged);
+        let view = self
+            .workspace
+            .focused()
+            .tab
+            .and_then(|tab| self.workspace.tab(tab))
+            .and_then(|tab| self.terminal_view(tab.terminal_id));
+        if let Some(view) = view {
+            // Entre comillas: en cmd `>` y `|` redirigirían.
+            view.read(cx)
+                .send_command("echo \"=> != === -> <= >= :: |> www <!-- 0xFF\"");
+        }
+        cx.notify();
+    }
+
     /// Cierra todas las pestañas (escena de bienvenida).
     pub(crate) fn studio_close_all(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let tabs: Vec<_> = self.workspace.tabs().map(|(tab, _)| tab).collect();

@@ -21,6 +21,11 @@ impl TerminalView {
         }
         self.blink.reset(std::time::Instant::now());
 
+        if self.hints.is_some() {
+            self.hint_key_down(event, cx);
+            return;
+        }
+
         // Diagnóstico: F12 vuelca el grid cuando `AXFTERM_TRACE_CELLS` está
         // activo. No se reenvía al PTY para no alterar la TUI observada.
         if self.debug.trace_cells

@@ -97,9 +97,16 @@ const SCENES: &[(&str, Scene)] = &[
         Scene::Hook(WorkspaceView::studio_collapse_sidebar),
     ),
     ("dock-closed", Scene::Hook(WorkspaceView::studio_close_dock)),
+    ("link-hints", Scene::Hook(WorkspaceView::studio_link_hints)),
     (
         "notifications",
         Scene::Hook(WorkspaceView::studio_notifications),
+    ),
+    // Cambian la fuente del terminal: siempre al final.
+    ("ligatures", Scene::Hook(WorkspaceView::studio_ligatures)),
+    (
+        "ligatures-off",
+        Scene::Hook(WorkspaceView::studio_ligatures_off),
     ),
 ];
 

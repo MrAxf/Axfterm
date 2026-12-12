@@ -2,6 +2,54 @@
 
 Lo más reciente arriba.
 
+- 2026-12-12: M13, ligaduras de fuente.
+  - **Spike**: DirectWrite (gpui-pre 0.3.12) activa `liga`/`clig`/`calt` por
+    defecto, así que las ligaduras ya se veían. Studio lo confirma con las
+    escenas `ligatures` y `ligatures-off`.
+  - **Config**: `terminal.font_ligatures` (por defecto `true`) y
+    `terminal.font_features` (`"ss01"`, `"cv05=2"`, `"-calt"`), validadas
+    con `axf_config::parse_font_feature`. Interruptor en Ajustes › Terminal
+    con vista previa.
+  - **Estilo**: `TerminalStyle.font_features` desde
+    `axf_term_view::terminal_font_features`. `Metrics::new` las aplica
+    después del respaldo monoespaciado.
+  - **Cursor**: con ligaduras, la celda bajo el cursor de bloque se shapea
+    aparte (`GridRow` por segmentos, `text::slice_runs`). La caché de la fila
+    guarda la columna aislada.
+
+- 2026-12-12: M12, URLs y rutas clicables.
+  - **Detección pura** en `term_view/src/links/`, que sustituye a `url.rs`.
+    - Reconoce `http(s)`, `file://`, rutas Windows, UNC, WSL, Unix y relativas,
+      además de palabras sueltas con extensión.
+    - Lee la posición en los formatos `:42:7`, `(42,7)` y `File "x", line 42`.
+    - El motor publica `RowUpdate.wrapped` y la línea lógica une las filas
+      partidas por ajuste.
+    - Tests en tabla con salidas de rustc, cargo, tsc, MSVC, pytest, git y
+      Claude Code.
+  - **Resolución** (`links/resolve`): una ruta relativa se prueba contra el cwd
+    de OSC 7 y luego contra la raíz del proyecto. `a/`/`b/` de `git diff` y
+    `/c/…` de MSYS cuentan, y en WSL se usa `axf_core::wsl_unc`. La existencia
+    se comprueba en el executor de fondo, con caché de 5 s.
+  - **Ratón**: con Ctrl el enlace se subraya, el cursor pasa a mano y el
+    tooltip dice qué hará el clic. Ctrl+clic abre y Ctrl+Mayús+clic revela.
+    Con `link_require_ctrl = false` basta un clic sin arrastre.
+  - **Apertura** (`app/model/open_link`, evento
+    `TerminalViewEvent::OpenLink`):
+    - Las URLs van al navegador.
+    - Una ruta va a `[files] editor` (`{path}` `{line}` `{column}`) o a la
+      aplicación del sistema.
+    - Carpetas, binarios y scripts sin editor se revelan, en el explorador
+      del dock si son del proyecto. La tabla `axf_core::executable_kind`
+      decide qué es ejecutable.
+    - Las plantillas de reglas también aceptan `{line}`/`{column}`.
+  - **Modo pistas** (`terminal.select_link`, `ctrl-shift-l`): etiquetas de una
+    o dos letras. La letra abre el enlace y Mayús+letra lo copia.
+  - **Config y Studio**: `terminal.link_paths` y `terminal.link_require_ctrl`,
+    con interruptores en Ajustes › Terminal. Escena `link-hints` en Studio.
+
+- 2026-12-12: plan ampliado con M12 (URLs y rutas clicables), M13
+  (ligaduras), M14 (panel Git) y M15 (worktrees por agente).
+
 - 2026-12-12: release 0.8.6: colocaciones virtuales kitty (`U=1`) con
   placeholders Unicode U+10EEEE (imágenes en tmux y TUIs que las usan).
 

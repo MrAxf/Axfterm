@@ -24,10 +24,12 @@ pub use engine::{
     effective_scrollback, spawn_parser,
 };
 pub use graphics::{GraphicsConfig, ImageId, ImagePixels, ImageSpan};
-pub use osc::{ProgramState, ProgramStatus};
+pub use osc::{ProgramState, ProgramStatus, file_uri_to_path};
 pub use palette::{AnsiPalette, Rgb};
 pub use paste::normalize_paste;
-pub use paths::{DropPathStyle, format_dropped_paths, quote_path};
+pub use paths::{
+    DropPathStyle, ExecutableKind, executable_kind, format_dropped_paths, quote_path, wsl_unc,
+};
 pub use pty::{ExitInfo, PtySession, PtySizeSpec, PtyWriter, SpawnSpec, TerminalSession};
 pub use snapshot::{MAX_SNAPSHOT_BYTES, SNAPSHOT_VERSION, SnapshotError, TerminalSnapshot};
 #[cfg(any(test, feature = "testing"))]

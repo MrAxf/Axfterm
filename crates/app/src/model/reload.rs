@@ -122,6 +122,7 @@ impl AppModel {
     pub(super) fn apply_config(&mut self, config: Config, cx: &mut Context<'_, Self>) {
         self.config = config;
         self.agents.reconfigure(&self.config);
+        self.apply_link_settings(cx);
         if !self.config.agents.show_quota {
             self.quotas.clear();
         }

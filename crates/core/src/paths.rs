@@ -127,6 +127,68 @@ fn wsl_path(path: &str) -> String {
     path.replace('\\', "/")
 }
 
+/// Qué ejecuta el sistema si se abre un archivo con su aplicación asociada.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExecutableKind {
+    /// Binario o acceso directo: nunca se abre con un clic.
+    Binary,
+    /// Script: se puede editar, pero nunca ejecutar con un clic.
+    Script,
+}
+
+/// Extensiones que el sistema ejecuta al abrirlas, por tipo.
+const EXECUTABLE_EXTENSIONS: &[(&str, ExecutableKind)] = &[
+    ("exe", ExecutableKind::Binary),
+    ("com", ExecutableKind::Binary),
+    ("msi", ExecutableKind::Binary),
+    ("msix", ExecutableKind::Binary),
+    ("appx", ExecutableKind::Binary),
+    ("scr", ExecutableKind::Binary),
+    ("lnk", ExecutableKind::Binary),
+    ("url", ExecutableKind::Binary),
+    ("dll", ExecutableKind::Binary),
+    ("cpl", ExecutableKind::Binary),
+    ("bat", ExecutableKind::Script),
+    ("cmd", ExecutableKind::Script),
+    ("ps1", ExecutableKind::Script),
+    ("psm1", ExecutableKind::Script),
+    ("vbs", ExecutableKind::Script),
+    ("vbe", ExecutableKind::Script),
+    ("js", ExecutableKind::Script),
+    ("jse", ExecutableKind::Script),
+    ("wsf", ExecutableKind::Script),
+    ("hta", ExecutableKind::Script),
+    ("reg", ExecutableKind::Script),
+    ("sh", ExecutableKind::Script),
+    ("bash", ExecutableKind::Script),
+    ("zsh", ExecutableKind::Script),
+    ("fish", ExecutableKind::Script),
+    ("py", ExecutableKind::Script),
+    ("pyw", ExecutableKind::Script),
+];
+
+/// Tipo ejecutable de `path` según su extensión, si lo es.
+pub fn executable_kind(path: &Path) -> Option<ExecutableKind> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    EXECUTABLE_EXTENSIONS
+        .iter()
+        .find(|(known, _)| *known == extension)
+        .map(|(_, kind)| *kind)
+}
+
+/// Ruta Windows (`\\wsl.localhost\<distro>\…`) de una ruta POSIX de WSL.
+///
+/// Las barras repetidas y los segmentos vacíos se ignoran; `/` da la raíz de
+/// la distro.
+pub fn wsl_unc(distro: &str, posix: &str) -> PathBuf {
+    let mut text = format!(r"\\wsl.localhost\{distro}");
+    for part in posix.split('/').filter(|part| !part.is_empty()) {
+        text.push('\\');
+        text.push_str(part);
+    }
+    PathBuf::from(text)
+}
+
 /// Longitud máxima (en unidades UTF-16) de una ruta Win32 sin `\\?\`.
 #[cfg(windows)]
 const MAX_PATH_WITHOUT_VERBATIM: usize = 259;
@@ -245,6 +307,32 @@ mod tests {
         assert_eq!(
             format_dropped_paths(&paths, DropPathStyle::Wsl),
             "'/mnt/c/Users/Juan Andrés/nota.txt' '/home/juan/proyecto' "
+        );
+    }
+
+    #[test]
+    fn executables_are_classified_by_extension() {
+        assert_eq!(
+            executable_kind(Path::new(r"C:\x\setup.EXE")),
+            Some(ExecutableKind::Binary)
+        );
+        assert_eq!(
+            executable_kind(Path::new("build.ps1")),
+            Some(ExecutableKind::Script)
+        );
+        assert_eq!(executable_kind(Path::new("main.rs")), None);
+        assert_eq!(executable_kind(Path::new("Makefile")), None);
+    }
+
+    #[test]
+    fn posix_paths_map_to_wsl_unc() {
+        assert_eq!(
+            wsl_unc("Ubuntu", "/home/u//src/"),
+            PathBuf::from(r"\\wsl.localhost\Ubuntu\home\u\src")
+        );
+        assert_eq!(
+            wsl_unc("Ubuntu", "/"),
+            PathBuf::from(r"\\wsl.localhost\Ubuntu")
         );
     }
 

@@ -31,16 +31,7 @@ impl ProjectLocation {
                 .split('/')
                 .filter(|part| !part.is_empty())
                 .fold(root.clone(), |path, part| path.join(part)),
-            Self::Wsl { distro, root } => {
-                let mut text = format!(r"\\wsl.localhost\{distro}");
-                for part in root.split('/').chain(rel.split('/')) {
-                    if !part.is_empty() {
-                        text.push('\\');
-                        text.push_str(part);
-                    }
-                }
-                PathBuf::from(text)
-            }
+            Self::Wsl { distro, root } => axf_core::wsl_unc(distro, &format!("{root}/{rel}")),
         }
     }
 

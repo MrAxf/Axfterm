@@ -7,8 +7,8 @@ use crate::element::{CursorPaint, TerminalElement};
 use crate::{CopySelection, PasteSelection, TERMINAL_CONTEXT};
 use axf_ui::gpui::component::menu::ContextMenuExt as _;
 use axf_ui::gpui::{
-    Context, ExternalPaths, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    Styled, Window, div,
+    Context, ExternalPaths, InteractiveElement, IntoElement, ModifiersChangedEvent, MouseButton,
+    ParentElement, Render, Styled, Window, div,
 };
 use std::rc::Rc;
 
@@ -44,6 +44,7 @@ impl Render for TerminalView {
                 .flex_1()
                 .min_h_0()
                 .min_w_0()
+                .relative()
                 .child(TerminalElement {
                     view: view.clone(),
                     state: Rc::clone(&self.state),
@@ -52,7 +53,14 @@ impl Render for TerminalView {
                     preedit,
                     cursor,
                     scrollbar,
+                    link_hover: self
+                        .hover_link
+                        .as_ref()
+                        .map(|hover| hover.spans.clone())
+                        .unwrap_or_default(),
                 })
+                .children(self.hint_badges(&palette, background))
+                .children(self.link_tooltip(metrics, &palette, background))
                 .into_any_element(),
         };
 
@@ -64,10 +72,6 @@ impl Render for TerminalView {
 
         let exit_overlay =
             ended.then(|| self.exit_overlay(metrics, &palette, background, exit_info));
-        let url_overlay = self
-            .pending_url
-            .clone()
-            .map(|url| self.url_overlay(metrics, url, &palette, background, cx));
         let notice_overlay = self
             .notice
             .clone()
@@ -92,6 +96,11 @@ impl Render for TerminalView {
             .on_action(cx.listener(Self::paste_action))
             .on_action(cx.listener(Self::tab_action))
             .on_action(cx.listener(Self::backtab_action))
+            .on_action(cx.listener(Self::select_link_action))
+            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
+                let position = this.last_mouse.0;
+                this.update_hover(position, event.modifiers, cx);
+            }))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_mouse_down))
@@ -106,7 +115,6 @@ impl Render for TerminalView {
             }))
             .child(body)
             .children(exit_overlay)
-            .children(url_overlay)
             .children(notice_overlay)
             .context_menu(|menu, _, _| {
                 menu.menu("Copiar", Box::new(CopySelection))

@@ -4,7 +4,9 @@
 //! - `events`: traducción de `TerminalEvent` del motor a señales para la app.
 //! - `keyboard`: teclas, acciones y pegado.
 //! - `input_handler`: IME (`EntityInputHandler`) y su ancla en el árbol.
-//! - `mouse`: ratón → celda, selección, reporting, rueda y enlaces.
+//! - `mouse`: ratón → celda, selección, reporting y rueda.
+//! - `links`: enlaces bajo el ratón, resolución, resaltado y apertura.
+//! - `hints`: modo pistas para abrir o copiar enlaces con el teclado.
 //! - `file_drop`: rutas soltadas sobre la terminal.
 //! - `render`: árbol de la vista; `overlay`: avisos sobre el grid.
 //! - `scrollbar`: scrollbar overlay (visibilidad, hover y arrastre).
@@ -15,9 +17,11 @@
 
 mod events;
 mod file_drop;
+mod hints;
 mod input_handler;
 mod keyboard;
 mod lifecycle;
+mod links;
 mod mouse;
 mod overlay;
 mod render;
@@ -27,6 +31,7 @@ use crate::cursor_blink::CursorBlink;
 use crate::debug::DebugRender;
 use crate::element::{GridGeometry, Metrics};
 use crate::ime::ImeState;
+use crate::links::{LinkCache, LinkContext, LinkSettings};
 use crate::options::TerminalStyle;
 use crate::render_state::RenderState;
 use crate::signal::{TerminalSignal, TerminalViewEvent};
@@ -34,8 +39,11 @@ use axf_core::{
     ExitInfo, ParserHandle, SelectionPoint, SnapshotRequest, TerminalSession, normalize_paste,
 };
 use axf_ui::gpui::{
-    App, Bounds, Context, EventEmitter, FocusHandle, Focusable, Pixels, Subscription, Task, Window,
+    App, Bounds, Context, EventEmitter, FocusHandle, Focusable, Modifiers, Pixels, Point,
+    Subscription, Task, Window,
 };
+use hints::HintMode;
+use links::{HoverLink, PendingOpen};
 use scrollbar::ScrollbarState;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -57,7 +65,22 @@ pub struct TerminalView {
     requested_grid: Option<(usize, usize, u16, u16)>,
     error: Option<String>,
     notice: Option<String>,
-    pending_url: Option<String>,
+    /// Dónde se resuelven las rutas relativas de los enlaces.
+    link_context: LinkContext,
+    link_settings: LinkSettings,
+    /// Existencia de rutas comprobada hace poco.
+    link_cache: LinkCache,
+    /// Enlace resaltado bajo el ratón (gesto activo y destino resuelto).
+    hover_link: Option<HoverLink>,
+    /// Clic sobre una ruta que aún se está comprobando.
+    pending_open: Option<PendingOpen>,
+    /// Clic sin `Ctrl` sobre un enlace (`link_require_ctrl = false`): se abre
+    /// al soltar si no hubo arrastre.
+    pending_link_click: Option<Point<Pixels>>,
+    /// Última posición del ratón sobre el grid y modificadores.
+    last_mouse: (Option<Point<Pixels>>, Modifiers),
+    /// Modo pistas activo.
+    hints: Option<HintMode>,
     title: Option<String>,
     cwd: Option<PathBuf>,
     pid: Option<u32>,

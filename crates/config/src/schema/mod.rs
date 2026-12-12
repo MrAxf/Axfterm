@@ -6,6 +6,7 @@
 
 mod containers;
 mod files;
+mod font_features;
 mod keymap;
 mod load;
 mod ports;
@@ -18,6 +19,7 @@ pub use files::{
     ActionCwd, FileAction, FileRule, FilesConfig, MAX_ACTION_COMMAND_CHARS, MAX_FILE_PATTERNS,
     MAX_FILE_RULES, MAX_PATTERN_CHARS, MAX_RULE_ACTIONS,
 };
+pub use font_features::{MAX_FONT_FEATURES, parse_font_feature};
 pub use keymap::{KeyChords, KeymapConfig, MAX_KEYMAP_ENTRIES};
 pub(crate) use load::read_source;
 pub use load::{LoadedConfig, load, load_or_create, load_or_create_with, parse_str};
@@ -176,6 +178,12 @@ pub struct TerminalConfig {
     pub font_family: Option<String>,
     /// Tamaño de fuente del terminal (8–32).
     pub font_size: f32,
+    /// Ligaduras de la fuente (`liga`, `clig`, `calt`).
+    pub font_ligatures: bool,
+    /// Features OpenType extra (`"ss01"`, `"cv05=2"`, `"-calt"`); mandan
+    /// sobre `font_ligatures` si repiten etiqueta.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub font_features: Vec<String>,
     /// Multiplicador de altura de línea (1.0–2.5).
     pub line_height: f32,
     /// Líneas de historial por terminal (0–50000).
@@ -191,6 +199,10 @@ pub struct TerminalConfig {
     pub inline_images: bool,
     /// Memoria máxima de imágenes por terminal, en MiB (16–1024).
     pub image_memory_mb: u32,
+    /// Detectar rutas clicables además de URLs.
+    pub link_paths: bool,
+    /// Hace falta `Ctrl` para resaltar y abrir enlaces con el ratón.
+    pub link_require_ctrl: bool,
 }
 
 impl Default for TerminalConfig {
@@ -199,6 +211,8 @@ impl Default for TerminalConfig {
             default_profile: ProfileId::default(),
             font_family: None,
             font_size: 13.0,
+            font_ligatures: true,
+            font_features: Vec::new(),
             line_height: 1.0,
             scrollback_lines: 10_000,
             cursor_style: CursorStyle::Block,
@@ -206,6 +220,8 @@ impl Default for TerminalConfig {
             restore_history: true,
             inline_images: true,
             image_memory_mb: 128,
+            link_paths: true,
+            link_require_ctrl: true,
         }
     }
 }

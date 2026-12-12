@@ -214,12 +214,24 @@ impl SettingsDraft {
         });
     }
 
+    pub(crate) fn set_font_ligatures(&mut self, enabled: bool) {
+        self.edit(|config| config.terminal.font_ligatures = enabled);
+    }
+
     pub(crate) fn set_cursor_blink(&mut self, blink: bool) {
         self.edit(|config| config.terminal.cursor_blink = blink);
     }
 
     pub(crate) fn set_inline_images(&mut self, enabled: bool) {
         self.edit(|config| config.terminal.inline_images = enabled);
+    }
+
+    pub(crate) fn set_link_paths(&mut self, enabled: bool) {
+        self.edit(|config| config.terminal.link_paths = enabled);
+    }
+
+    pub(crate) fn set_link_require_ctrl(&mut self, required: bool) {
+        self.edit(|config| config.terminal.link_require_ctrl = required);
     }
 
     pub(crate) fn set_image_memory(&mut self, value: f32) {

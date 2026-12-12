@@ -6,6 +6,7 @@ use crate::cursor_blink::CursorBlink;
 use crate::debug::DebugRender;
 use crate::element::{GridGeometry, Metrics};
 use crate::ime::ImeState;
+use crate::links::LinkCache;
 use crate::options::{TerminalOptions, TerminalStyle};
 use crate::palette::ansi_palette;
 use crate::render_state::RenderState;
@@ -13,7 +14,7 @@ use axf_core::{
     GridSize, ParserHandle, ParserSetup, PtySizeSpec, PtyWriter, ResizeRequest, SpawnSpec,
     TerminalError, TerminalSession, TerminalSnapshot, spawn_parser,
 };
-use axf_ui::gpui::{Bounds, Context, FocusHandle, Pixels, Subscription, Task, Window};
+use axf_ui::gpui::{Bounds, Context, FocusHandle, Modifiers, Pixels, Subscription, Task, Window};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -50,7 +51,14 @@ impl TerminalView {
             requested_grid: None,
             error: None,
             notice: None,
-            pending_url: None,
+            link_context: options.link_context.clone(),
+            link_settings: options.links,
+            link_cache: LinkCache::default(),
+            hover_link: None,
+            pending_open: None,
+            pending_link_click: None,
+            last_mouse: (None, Modifiers::default()),
+            hints: None,
             title: None,
             cwd: None,
             pid: None,
@@ -174,6 +182,8 @@ fn start(
         scrollback,
         focus: _,
         graphics,
+        links: _,
+        link_context: _,
     } = options;
     let (commands, inbox) = async_channel::bounded(64);
     // El PTY arranca con el mismo tamaño que la instantánea restaurada: si

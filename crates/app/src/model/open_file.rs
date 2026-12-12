@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use axf_config::{ActionCwd, FileAction};
 use axf_core::{DropPathStyle, format_dropped_paths};
-use axf_files::{ListOptions, ProjectLocation, RuleSet, expand, name_of, parent_rel};
+use axf_files::{ListOptions, Position, ProjectLocation, RuleSet, expand, name_of, parent_rel};
 use axf_ui::gpui::{App, ClipboardItem, Context, Window};
 use axf_workspace::{ProjectHost, ProjectId, TabId};
 
@@ -81,7 +81,7 @@ impl AppModel {
             .and_then(|profile| profile.command_line().ok())
             .map(|line| DropPathStyle::for_program(&line.program))
             .unwrap_or_default();
-        let Some(line) = expand(&action.command, &location, rel, style) else {
+        let Some(line) = expand(&action.command, &location, rel, style, Position::default()) else {
             self.notify_warning(
                 format!("La ruta «{rel}» tiene caracteres que esta shell no admite."),
                 cx,

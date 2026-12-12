@@ -24,11 +24,12 @@ pub(crate) use layout::{GridGeometry, Metrics};
 pub(crate) use row_glyphs::GridRow;
 
 use crate::debug::DebugRender;
+use crate::links::CellSpan;
 use crate::render_state::RenderState;
 use crate::view::TerminalView;
 use axf_core::{CursorShape, CursorSnapshot};
 use axf_ui::gpui::{
-    App, Bounds, Element, ElementId, Entity, GlobalElementId, Hitbox, HitboxBehavior,
+    App, Bounds, CursorStyle, Element, ElementId, Entity, GlobalElementId, Hitbox, HitboxBehavior,
     InspectorElementId, IntoElement, LayoutId, Pixels, Point, ShapedLine, Size, Style, TextAlign,
     TextRun, UnderlineStyle, Window, fill, point, px, size,
 };
@@ -48,6 +49,8 @@ pub(crate) struct TerminalElement {
     pub(crate) cursor: CursorPaint,
     /// Scrollbar overlay; `None` = oculta.
     pub(crate) scrollbar: Option<ScrollbarPaint>,
+    /// Tramos del enlace resaltado bajo el ratón (subrayado y mano).
+    pub(crate) link_hover: Vec<CellSpan>,
 }
 
 /// Cómo pintar el cursor en este frame.
@@ -86,12 +89,33 @@ pub(crate) struct PrepaintState {
 }
 
 impl TerminalElement {
+    /// Columna de `row` que se shapea aparte para que una ligadura no cruce
+    /// el cursor de bloque. Con cualquier foco o fase del parpadeo, para no
+    /// volver a shapear la fila a cada parpadeo.
+    fn split_column(&self, state: &RenderState, row: usize) -> Option<usize> {
+        if !self.metrics.ligatures {
+            return None;
+        }
+        let cursor = state
+            .cursor
+            .filter(|cursor| cursor.line == row && cursor.shape == CursorShape::Block)?;
+        let cell = state.cells.get(row)?.get(cursor.column)?;
+        let blank = cell.attrs.hidden
+            || cell.attrs.wide_spacer
+            || matches!(cell.ch, ' ' | '\0')
+            || drawn_glyph::drawn_glyph(cell.ch).is_some();
+        (!blank).then_some(cursor.column)
+    }
+
     /// Shapea las filas visibles reutilizando la caché de las no dañadas.
     fn shape_rows(&self, visible: usize, window: &mut Window) -> Vec<(usize, Rc<GridRow>)> {
         let mut state = self.state.borrow_mut();
         let mut lines = Vec::with_capacity(visible);
         for row in 0..visible {
-            if let Some(cached) = state.cache[row].as_ref() {
+            let split = self.split_column(&state, row);
+            if let Some(cached) = state.cache[row].as_ref()
+                && cached.split() == split
+            {
                 lines.push((row, cached.clone()));
                 continue;
             }
@@ -115,19 +139,52 @@ impl TerminalElement {
                     columns: scratch_columns,
                 },
             );
-            let layout = window.text_system().layout_line(
-                scratch_text,
-                self.metrics.font_size,
-                scratch_runs,
-                None,
+            // Sin corte, un solo segmento; con él, antes / celda / después.
+            let cut = split
+                .and_then(|column| text::cell_bytes(scratch_columns, column, scratch_text.len()));
+            let whole = 0..scratch_text.len();
+            let ranges = match &cut {
+                Some(cell) => vec![0..cell.start, cell.clone(), cell.end..whole.end],
+                None => vec![whole],
+            };
+            let text_system = window.text_system();
+            let layouts: Vec<_> = ranges
+                .into_iter()
+                .filter(|range| !range.is_empty())
+                .map(|range| {
+                    let layout = if cut.is_some() {
+                        let runs = text::slice_runs(scratch_runs, range.clone());
+                        text_system.layout_line(
+                            &scratch_text[range.clone()],
+                            self.metrics.font_size,
+                            &runs,
+                            None,
+                        )
+                    } else {
+                        text_system.layout_line(
+                            scratch_text,
+                            self.metrics.font_size,
+                            scratch_runs,
+                            None,
+                        )
+                    };
+                    (range.start, layout)
+                })
+                .collect();
+            let segments: Vec<_> = layouts
+                .iter()
+                .map(|(offset, layout)| (*offset, layout.as_ref()))
+                .collect();
+            let line = Rc::new(
+                GridRow::build(
+                    scratch_text,
+                    &segments,
+                    scratch_columns,
+                    scratch_runs,
+                    cells[row].len(),
+                )
+                .with_split(split),
             );
-            let line = Rc::new(GridRow::build(
-                scratch_text,
-                &layout,
-                scratch_columns,
-                scratch_runs,
-                cells[row].len(),
-            ));
             cache[row] = Some(line.clone());
             lines.push((row, line));
         }
@@ -221,7 +278,13 @@ impl TerminalElement {
             .text_system()
             .layout_line(&text, self.metrics.font_size, &runs, None);
         let width = if cell.attrs.wide { 2 } else { 1 };
-        Some(GridRow::build(&text, &layout, &[(0, 0)], &runs, width))
+        Some(GridRow::build(
+            &text,
+            &[(0, layout.as_ref())],
+            &[(0, 0)],
+            &runs,
+            width,
+        ))
     }
 }
 
@@ -305,7 +368,9 @@ impl Element for TerminalElement {
         let state = self.state.borrow();
         // El cursor de ratón solo puede fijarse durante `paint`; se limita al
         // grid para no cambiarlo sobre overlays ni sobre el resto de la ventana.
-        if let Some(style) = state.mouse_cursor {
+        if !self.link_hover.is_empty() {
+            window.set_cursor_style(CursorStyle::PointingHand, &prepaint.hitbox);
+        } else if let Some(style) = state.mouse_cursor {
             window.set_cursor_style(style, &prepaint.hitbox);
         }
         let metrics = &self.metrics;
@@ -358,6 +423,9 @@ impl Element for TerminalElement {
                 for link in &state.links[row] {
                     painter.hyperlink(link, row, window);
                 }
+            }
+            for span in self.link_hover.iter().filter(|span| span.row < rows) {
+                painter.link_hover(*span, window);
             }
 
             if let Some(cursor) = state.cursor

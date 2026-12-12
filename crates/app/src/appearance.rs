@@ -1,8 +1,8 @@
 //! Apariencia: de `[ui]`/`[terminal]` y el catálogo de temas al estado
 //! global de `axf_ui` y al estilo de las terminales.
 
-use axf_config::Config;
-use axf_term_view::TerminalStyle;
+use axf_config::{Config, TerminalConfig, parse_font_feature};
+use axf_term_view::{TerminalStyle, terminal_font_features};
 use axf_ui::fonts;
 use axf_ui::gpui::{App, px};
 use axf_ui::theme::{self, Theme, ThemeCatalog, ThemeState, builtin};
@@ -54,22 +54,29 @@ pub(crate) fn apply(cx: &mut App, config: &Config, catalog: &ThemeCatalog) -> Ve
     warnings
 }
 
-/// Estilo de terminal derivado del tema activo.
-pub(crate) fn terminal_style(cx: &App, cursor_blink: bool) -> TerminalStyle {
+/// Estilo de terminal derivado del tema activo y de `[terminal]`.
+pub(crate) fn terminal_style(cx: &App, terminal: &TerminalConfig) -> TerminalStyle {
     let state = theme::state(cx);
+    // La validación ya rechazó las entradas que no parsean.
+    let features: Vec<_> = terminal
+        .font_features
+        .iter()
+        .filter_map(|entry| parse_font_feature(entry))
+        .collect();
     let palette = state.terminal_palette();
     let line_height = state.terminal_line_height;
     TerminalStyle {
         font_family: state.fonts.mono.clone(),
         fallbacks: state.fonts.mono_fallbacks.clone(),
         font_size: state.mono_font_size,
+        font_features: terminal_font_features(terminal.font_ligatures, &features),
         line_height: (line_height > px(0.0)).then_some(line_height),
         palette,
         background: palette.background,
         border: None,
         padding: state.metrics.spacing_md(),
         radius: state.metrics.radius_lg(),
-        cursor_blink: cursor_blink.then(|| state.metrics.cursor_blink()),
+        cursor_blink: terminal.cursor_blink.then(|| state.metrics.cursor_blink()),
         scrollbar_width: (
             state.metrics.scrollbar_width(false),
             state.metrics.scrollbar_width(true),

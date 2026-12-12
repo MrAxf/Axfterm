@@ -169,6 +169,27 @@ fn keymap_shape_is_validated() {
 }
 
 #[test]
+fn font_features_are_validated() {
+    let mut config = Config::default();
+    assert!(config.terminal.font_ligatures);
+    config.terminal.font_features = vec!["ss01".into(), "cv05=2".into(), "-calt".into()];
+    assert!(config.validate().is_ok());
+
+    config.terminal.font_features.push("ligadura".into());
+    assert_eq!(
+        field_of(config.validate().expect_err("etiqueta")),
+        "terminal.font_features"
+    );
+
+    let mut config = Config::default();
+    config.terminal.font_features = vec!["zero".into(); crate::MAX_FONT_FEATURES + 1];
+    assert_eq!(
+        field_of(config.validate().expect_err("tope")),
+        "terminal.font_features"
+    );
+}
+
+#[test]
 fn cursor_style_is_parsed() {
     let source = "[terminal]\ncursor_style = \"bar\"\ncursor_blink = false\n[[profiles]]\nid = \"a\"\nname = \"A\"\ncommand = \"cmd\"\n";
     let config = parse_str(source, "config.toml").expect("válida");

@@ -161,6 +161,8 @@ pub struct RowUpdate {
     pub links: Vec<HyperlinkSpan>,
     /// Tramos cubiertos por imágenes en línea.
     pub images: Vec<ImageSpan>,
+    /// La fila sigue en la siguiente por ajuste de línea (no hubo salto real).
+    pub wrapped: bool,
 }
 
 /// Forma del cursor.

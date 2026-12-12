@@ -169,6 +169,129 @@ Tabla de candidatos por plataforma, en segundo plano y escrita una sola vez:
     Windows se distribuye la ConPTY de microsoft/terminal: la del sistema
     filtra DCS/APC y contesta DA1 por su cuenta.
 
+13. **M12 Enlaces clicables: URLs y rutas** (hecho, 2026-12-12). Decisiones
+    al implementarlo: sin `[files] editor` una ruta se abre con la aplicación
+    del sistema y nunca con las reglas (varias ejecutan comandos); Ctrl+clic
+    abre sin la barra de confirmación (el tooltip muestra el destino); el
+    atajo del modo pistas es `ctrl-shift-l`. Punto de partida: `term_view/src/url.rs`
+    detecta `http(s)://` en una sola fila y `Ctrl+clic` lo abre, igual que los
+    hipervínculos OSC 8 (`view/mouse.rs`: `link_at`, `url_at`). Falta:
+    - **Detección** pura en `term_view/src/links/` (sustituye a `url.rs`):
+      `url` (http/https/file), `path` (absolutas Windows `C:\…`, UNC y
+      `\\wsl.localhost\…`, Unix `/…`, relativas `./x`, `src/x.rs`) con
+      posición en los formatos habituales (`x.rs:42`, `x.rs:42:7`,
+      `x.rs(42,7)` de MSVC, `--> x.rs:42:7` de rustc, `File "x.py", line 42`)
+      y `logical_line`, que une las filas partidas por ajuste de línea para
+      que una URL o ruta larga no se corte. Tests en tabla con salidas reales
+      de rustc, cargo, tsc, eslint, pytest, git y Claude Code.
+    - **Resolución fuera del hilo de UI**: las relativas contra el cwd de la
+      pestaña (OSC 7, ya en `TerminalView::cwd`) y, si no, contra la raíz del
+      proyecto. En proyectos WSL las rutas Linux se traducen con
+      `axf_files::location`. Solo se marca la ruta si existe (comprobación en
+      el executor de fondo, con caché por cwd y caducidad corta).
+    - **Respuesta visual**: con `Ctrl` pulsado, la ruta o URL bajo el ratón se
+      subraya y el cursor pasa a mano. El tooltip dice qué hará el clic.
+    - **Apertura** por evento `TerminalEvent::OpenLink { Url | Path { path,
+      line, column } }`, que resuelve `app`. Las URL van al navegador (como en
+      Puertos). Las rutas usan la acción predeterminada de
+      `axf_files::rules`, y la plantilla gana los marcadores `{line}` y
+      `{column}`. `[files] editor` (p. ej. `code -g {path}:{line}:{column}`)
+      manda sobre la regla. Una carpeta se revela en el explorador, igual que
+      `Ctrl+Shift+clic` sobre cualquier ruta. Los ejecutables y scripts
+      (`.exe`, `.bat`, `.ps1`, `.sh`…) nunca se ejecutan con un clic: se
+      revelan.
+    - **Teclado**: acción `terminal.select_link` (modo pistas, como los hints
+      de kitty). Pone una etiqueta de una o dos letras sobre cada enlace
+      visible; la letra lo abre y `Shift`+letra lo copia. Atajo
+      configurable, elegido sin chocar con teclas que van al PTY.
+    - **Config**: `[terminal] link_paths = true` y
+      `link_require_ctrl = true`; interruptores en Ajustes › Terminal.
+
+14. **M13 Ligaduras de fuente** (hecho, 2026-12-12). Resultado del spike:
+    gpui-kit 0.10 usa `gpui-pre` 0.3.12, y su DirectWrite activa `liga`,
+    `clig` y `calt` salvo que `FontFeatures` las ponga a 0. Por eso las
+    ligaduras ya se veían con Cascadia Code, CaskaydiaCove o JetBrains Mono.
+    Decisiones al implementarlo:
+    - **Config** en `[terminal]`, donde vive la fuente del terminal, y no en
+      `[ui]`: `font_ligatures = true` por defecto (conserva el aspecto) y
+      `font_features = ["ss01", "cv05=2", "-calt"]`. «Desactivado» apaga
+      `liga`/`clig`/`calt` de forma explícita, y las features de usuario mandan
+      si repiten etiqueta. El interruptor está en Ajustes › Terminal, junto a
+      la fuente, con vista previa en vivo.
+    - **Pintado**: `GridRow` ya anclaba cada glifo a la columna de su byte. Un
+      clúster de N celdas cae en la primera y conserva el *advance* del
+      shaper; los tests fijan `calt` y `liga` con clústeres sintéticos.
+    - **Cortes**: solo bajo el cursor de bloque. GPUI une los `TextRun` que
+      tienen los mismos atributos, así que la fila del cursor se shapea en
+      segmentos (antes / celda / después). La caché guarda la columna aislada
+      y mover el cursor vuelve a shapear como mucho dos filas. Los cambios de
+      color o estilo ya separan el shaping. La selección es un velo
+      translúcido y no corta.
+    - Studio: escenas `ligatures` y `ligatures-off` con Cascadia Code.
+
+15. **M14 Panel Git en el dock**. Cuarta sección del panel derecho
+    (`DockPanel::Git` en la tabla `PANELS` de `right_dock/mod.rs`) con su
+    propia `Entity` (`app/src/git/`, `GitView`), sobre un crate nuevo
+    `crates/git` (`axf_git`, sin GPUI, depende de `files`). Se añade a la
+    tabla de crates de `AGENTS.md`.
+    - **Backend**: el CLI `git`, en local o dentro de la distro de un proyecto
+      WSL (como `axf_containers`), no libgit2. Se usa `status
+      --porcelain=v2 -z --branch`, `diff --numstat -z` y `worktree list
+      --porcelain`. Errores tipados, y estado vacío con el motivo si no hay
+      repo o no hay git.
+    - **Vista**: rama, upstream y adelanto/retraso. Los archivos se agrupan en
+      «Preparados», «Cambios», «Sin seguimiento» y «Conflictos», con `+/−` por
+      archivo, virtualizados. Clic abre el diff en una pestaña nueva
+      (`git --no-pager diff --color=always`, o el *pager* de `[git] pager`,
+      p. ej. `delta`). Preparar, quitar y descartar (con confirmación) van en
+      segundo plano. El commit se escribe en un campo del panel. Push, pull y
+      fetch se abren en una pestaña nueva para ver la salida y los prompts de
+      credenciales.
+    - **Refresco**: watcher sobre `.git/index`, `HEAD` y `refs` más el watcher
+      de archivos, con *debounce*. En WSL se consulta con espera creciente.
+      Solo se lee con la sección a la vista, salvo el resumen ligero que
+      piden el explorador y la sidebar.
+    - **Fuera del panel**: decoración git en el explorador (color y letra
+      M/A/D/U/C; tokens `git_added`, `git_modified`, `git_deleted` y
+      `git_conflict` derivados de `success`/`warning`/`danger`,
+      sobrescribibles en el tema) y rama en la fila del proyecto de la
+      sidebar.
+    - **«¿Qué ha tocado el agente?»**: al lanzar un agente se anota `HEAD` y
+      el estado. Al terminar, su tarjeta muestra «+N −M en K archivos», y un
+      clic abre el panel Git filtrado a esos cambios.
+    - **Acciones**: `git.focus`, `git.refresh`, `git.stage_all`, `git.commit`,
+      `git.open_diff`. Config `[git]` (`enabled`, `binary`, `pager`,
+      `explorer_decorations`) y sección «Git» en Ajustes.
+
+16. **M15 Worktrees por agente** (depende de M14). Lanzar agentes en paralelo
+    sobre el mismo repo sin que se pisen.
+    - **Acción** `agents.open_in_worktree` y, en la paleta, «Abrir agente en
+      worktree nuevo: …» (también en el menú del `+` y en la bienvenida). Un
+      diálogo pide la rama (propuesta `axf/<agente>-<n>`) y la base (por
+      defecto, la rama actual). `axf_git` ejecuta `git worktree add -b` en
+      segundo plano y después se llama a `launch_agent` con el cwd del
+      worktree.
+    - **Ubicación** con plantilla `[git] worktree_dir =
+      "{root}/../{repo}.worktrees/{branch}"`. Opcionalmente,
+      `worktree_copy = [".env"]` copia archivos ignorados y
+      `worktree_setup = "npm ci"` se escribe en la pestaña antes del agente.
+    - **Sidebar**: los worktrees cuelgan de su proyecto como subgrupo (siguen
+      siendo clasificación de la sidebar, regla 8). Las pestañas se agrupan
+      por el worktree de su cwd, y también aparecen los creados fuera de
+      Axfterm (`worktree list`). El modelo guarda `Worktree { id, project,
+      path, branch, base }` en la sesión.
+    - **Ciclo de vida**: la tarjeta del agente muestra el diff contra la
+      base. Las acciones del subgrupo son «Ver cambios» (panel Git sobre ese
+      worktree), «Fusionar en <base>» (abre una pestaña con `git merge` o
+      `rebase` visible, nunca en silencio) y «Eliminar worktree»
+      (`git worktree remove` + `git branch -d`, con confirmación si hay
+      cambios sin guardar o sin fusionar; nunca `--force` sin preguntar).
+    - **Panel Git**: un selector de worktree sigue por defecto al de la
+      pestaña enfocada.
+    - **Restaurar**: si un worktree desapareció fuera de Axfterm, sus pestañas
+      se reabren en la raíz del proyecto con un aviso.
+    - WSL igual que local, vía `wsl.exe git`.
+
 ## Rediseño visual («capas con profundidad»)
 
 Objetivo: que la UI deje de verse plana sin perder la regla de que todo color

@@ -29,6 +29,10 @@ default_profile = "__DEFAULT_PROFILE__"
 # font_family = "Cascadia Mono"
 # Tamaño de celda en píxeles (8–32).
 font_size = 13.0
+# Ligaduras de la fuente (=> != ->) si la fuente las trae.
+font_ligatures = true
+# Features OpenType extra: "ss01" activa, "cv05=2" elige variante, "-calt" apaga.
+# font_features = ["ss01", "zero"]
 # Multiplicador de altura de línea (1.0–2.5).
 line_height = 1.0
 # Líneas de historial por terminal (0–50000).
@@ -42,6 +46,11 @@ restore_history = true
 inline_images = true
 # Memoria máxima de imágenes por terminal, en MiB (16–1024).
 image_memory_mb = 128
+# Rutas clicables (src/main.rs:42:7, C:\x\y.txt…) además de URLs.
+link_paths = true
+# Exigir Ctrl para resaltar y abrir enlaces con el ratón. Ctrl+Mayús+clic
+# revela la ruta en el explorador; Ctrl+Shift+L etiqueta los enlaces visibles.
+link_require_ctrl = true
 
 [agents]
 # Detección local de agentes de IA (sin red).
@@ -81,9 +90,13 @@ builtin_rules = true
 # Nombres que nunca se muestran:
 # exclude = ["*.log", "node_modules"]
 
+# Editor para las rutas clicables de la terminal; sin él se abren con la
+# aplicación del sistema. Marcadores: {path} {line} {column}.
+# editor = "code -g {path}:{line}:{column}"
+
 # Reglas propias de apertura. El comando se escribe en una terminal nueva del
 # proyecto; marcadores citados para su shell: {path} {rel} {dir} {name}
-# {stem} {root}. `cwd` = "root" (por defecto) o "file_dir".
+# {stem} {root}, y {line} {column} (vacíos si no hay posición). `cwd` = "root" (por defecto) o "file_dir".
 # [[files.rules]]
 # id = "compose-prod"
 # name = "Docker Compose (prod)"

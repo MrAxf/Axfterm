@@ -6,6 +6,7 @@ use crate::debug::DebugRender;
 use axf_core::{CellColor, SnapshotCell};
 use axf_ui::gpui::{Hsla, StrikethroughStyle, TextRun, UnderlineStyle, px};
 use axf_ui::theme::TerminalPalette;
+use std::ops::Range;
 
 /// Búferes reutilizados con el texto de una fila listo para shapear.
 pub(crate) struct RowText<'a> {
@@ -85,6 +86,39 @@ pub(super) fn row_text_runs(
     }
 }
 
+/// Bytes de la celda de `column` en el texto de la fila; `None` si no
+/// tiene texto propio (mitad derecha de un ancho o fuera de la fila).
+pub(super) fn cell_bytes(
+    columns: &[(usize, usize)],
+    column: usize,
+    text_len: usize,
+) -> Option<Range<usize>> {
+    let index = columns.iter().position(|(_, cell)| *cell == column)?;
+    let start = columns[index].0;
+    let end = columns.get(index + 1).map_or(text_len, |(byte, _)| *byte);
+    (end > start).then_some(start..end)
+}
+
+/// Runs recortados al rango de bytes `range` del texto de la fila, para
+/// shapear un segmento por separado.
+pub(super) fn slice_runs(runs: &[TextRun], range: Range<usize>) -> Vec<TextRun> {
+    let mut sliced = Vec::new();
+    let mut start = 0;
+    for run in runs {
+        let end = start + run.len;
+        let from = start.max(range.start);
+        let to = end.min(range.end);
+        if to > from {
+            sliced.push(TextRun {
+                len: to - from,
+                ..run.clone()
+            });
+        }
+        start = end;
+    }
+    sliced
+}
+
 /// Atributos que parten un run: dos celdas con la misma clave comparten run.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct RunKey {
@@ -153,5 +187,48 @@ fn resolve_color(color: CellColor, foreground: bool, palette: &TerminalPalette) 
         }
         CellColor::Indexed(index) => palette.ansi(index),
         CellColor::Rgb(rgb) => axf_ui::gpui::rgb(rgb).into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axf_ui::gpui::{font, rgb};
+
+    fn run(len: usize, color: u32) -> TextRun {
+        TextRun {
+            len,
+            font: font("Test"),
+            color: rgb(color).into(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        }
+    }
+
+    #[test]
+    fn slices_runs_to_a_byte_range() {
+        let runs = [run(3, 0xff0000), run(2, 0x00ff00), run(4, 0x0000ff)];
+        let lens = |range: Range<usize>| -> Vec<(usize, Hsla)> {
+            slice_runs(&runs, range)
+                .iter()
+                .map(|run| (run.len, run.color))
+                .collect()
+        };
+        assert_eq!(lens(0..3), vec![(3, runs[0].color)]);
+        assert_eq!(lens(2..4), vec![(1, runs[0].color), (1, runs[1].color)]);
+        assert_eq!(lens(4..9), vec![(1, runs[1].color), (4, runs[2].color)]);
+        assert!(lens(9..9).is_empty());
+    }
+
+    #[test]
+    fn finds_the_bytes_of_a_cell() {
+        // "a漢é" con `é` = e + U+0301: el ancho ocupa las columnas 1–2.
+        let columns = [(0, 0), (1, 1), (4, 3)];
+        assert_eq!(cell_bytes(&columns, 0, 7), Some(0..1));
+        assert_eq!(cell_bytes(&columns, 1, 7), Some(1..4));
+        assert_eq!(cell_bytes(&columns, 2, 7), None);
+        assert_eq!(cell_bytes(&columns, 3, 7), Some(4..7));
+        assert_eq!(cell_bytes(&columns, 9, 7), None);
     }
 }

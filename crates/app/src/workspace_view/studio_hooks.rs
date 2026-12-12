@@ -33,6 +33,37 @@ impl WorkspaceView {
         cx.notify();
     }
 
+    /// Ligaduras de Cascadia Code activas en la terminal enfocada.
+    pub(crate) fn studio_ligatures(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.model
+            .update(cx, |model, cx| model.studio_ligatures(true, cx));
+    }
+
+    /// La misma muestra con las ligaduras apagadas.
+    pub(crate) fn studio_ligatures_off(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.model
+            .update(cx, |model, cx| model.studio_ligatures(false, cx));
+    }
+
+    /// Modo pistas sobre la terminal enfocada (salida de `dir` de la demo).
+    pub(crate) fn studio_link_hints(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) {
+        let model = self.model.read(cx);
+        let view = model
+            .workspace
+            .focused()
+            .tab
+            .and_then(|tab| model.workspace.tab(tab))
+            .and_then(|tab| model.terminal_view(tab.terminal_id))
+            .cloned();
+        if let Some(view) = view {
+            view.update(cx, |view, cx| view.start_link_hints(cx));
+        }
+    }
+
     /// Sidebar plegada en su raíl.
     pub(crate) fn studio_collapse_sidebar(
         &mut self,

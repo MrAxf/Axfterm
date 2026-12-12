@@ -25,5 +25,5 @@ pub use listing::{ListError, ListOptions, list_local, list_wsl};
 pub use location::ProjectLocation;
 pub use pattern::{Pattern, PatternSet};
 pub use rules::{BUILTIN, RuleSet, builtin_rules};
-pub use template::expand;
+pub use template::{Position, expand, expand_editor};
 pub use watch::{DEBOUNCE, DirChanges, DirWatcher, WatchError, watch};

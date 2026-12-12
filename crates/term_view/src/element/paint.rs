@@ -5,6 +5,7 @@ use super::layout::Metrics;
 use super::text::resolve_cell_colors;
 use super::{CursorPaint, ScrollbarPaint};
 use crate::debug::DebugRender;
+use crate::links::CellSpan;
 use crate::scrollbar::ScrollbarGeometry;
 use axf_core::{
     CellColor, CursorShape, CursorSnapshot, HyperlinkSpan, SelectionSpan, SnapshotCell,
@@ -152,6 +153,25 @@ impl GridPainter<'_> {
                 size(self.cell_width() * (end - start), px(1.0)),
             ),
             self.metrics.palette.ansi(12).opacity(0.85),
+        ));
+    }
+
+    /// Subrayado del enlace resaltado (`Ctrl` sobre una URL o ruta).
+    pub(super) fn link_hover(&self, span: CellSpan, window: &mut Window) {
+        let start = span.start.min(self.cols);
+        let end = span.end.min(self.cols);
+        if end <= start {
+            return;
+        }
+        let thickness = (self.line_height() * 0.08).max(px(1.0)).round();
+        let x = self.origin.x + self.cell_width() * start;
+        let y = self.origin.y + self.line_height() * (span.row + 1) - thickness;
+        window.paint_quad(fill(
+            Bounds::new(
+                point(x, y),
+                size(self.cell_width() * (end - start), thickness),
+            ),
+            self.metrics.palette.cursor,
         ));
     }
 

@@ -61,6 +61,12 @@ impl EntityInputHandler for TerminalView {
         if !self.focus.is_focused(window) {
             return;
         }
+        // En modo pistas las letras eligen un enlace y no van al PTY.
+        if self.hints.is_some() {
+            self.ime.clear();
+            self.hint_text(text, cx);
+            return;
+        }
         let bytes = self.ime.commit(text);
         if !bytes.is_empty() {
             self.scroll_to_bottom();

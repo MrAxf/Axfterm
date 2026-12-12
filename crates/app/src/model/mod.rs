@@ -12,6 +12,7 @@ mod dock;
 mod launch_agent;
 mod notices;
 mod open_file;
+mod open_link;
 mod persist;
 mod ports;
 mod quit;
@@ -73,6 +74,8 @@ pub(crate) enum ModelEvent {
     ConfigFileChanged,
     /// Cerrar algo con terminales vivas: la ventana pide confirmación.
     ConfirmClose(CloseTarget),
+    /// Hay una ruta que revelar en el explorador (`take_pending_reveal`).
+    RevealPending,
 }
 
 /// Estado compartido de la ventana.
@@ -128,6 +131,8 @@ pub(crate) struct AppModel {
     resume: ResumeTracker,
     /// La salida está en marcha.
     quitting: bool,
+    /// Ruta de un enlace que el explorador debe revelar.
+    pending_reveal: Option<(axf_workspace::ProjectId, String)>,
     /// Studio: shells de la demo en las que se escribe algo.
     #[cfg(feature = "studio")]
     studio_shells: Vec<axf_workspace::TabId>,
@@ -185,6 +190,7 @@ impl AppModel {
             launched: HashMap::new(),
             resume: ResumeTracker::default(),
             quitting: false,
+            pending_reveal: None,
             #[cfg(feature = "studio")]
             studio_shells: Vec::new(),
         };

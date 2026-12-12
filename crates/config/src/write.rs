@@ -159,6 +159,12 @@ fn apply_terminal(root: &mut Table, base: &Config, draft: &Config) {
     );
     set_value(
         table,
+        "font_ligatures",
+        Value::from(terminal.font_ligatures),
+    );
+    set_list(table, "font_features", &terminal.font_features);
+    set_value(
+        table,
         "line_height",
         Value::from(f64::from(terminal.line_height)),
     );
@@ -174,6 +180,12 @@ fn apply_terminal(root: &mut Table, base: &Config, draft: &Config) {
     );
     set_value(table, "cursor_blink", Value::from(terminal.cursor_blink));
     set_value(table, "inline_images", Value::from(terminal.inline_images));
+    set_value(table, "link_paths", Value::from(terminal.link_paths));
+    set_value(
+        table,
+        "link_require_ctrl",
+        Value::from(terminal.link_require_ctrl),
+    );
     set_value(
         table,
         "image_memory_mb",
@@ -238,6 +250,7 @@ fn apply_files(root: &mut Table, base: &Config, draft: &Config) {
     );
     set_value(table, "builtin_rules", Value::from(files.builtin_rules));
     set_list(table, "exclude", &files.exclude);
+    set_optional(table, "editor", files.editor.as_deref());
     if base.files.rules != files.rules || !table.contains_key("rules") {
         let existing = take_tables_by_id(table, "rules");
         if files.rules.is_empty() {

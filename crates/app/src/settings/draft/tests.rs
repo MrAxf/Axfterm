@@ -58,6 +58,12 @@ fn numeric_values_clamp_and_snap() {
     assert_eq!(draft.config().terminal.image_memory_mb, 1024);
     draft.set_inline_images(false);
     assert!(!draft.config().terminal.inline_images);
+    draft.set_link_paths(false);
+    assert!(!draft.config().terminal.link_paths);
+    draft.set_font_ligatures(false);
+    assert!(!draft.config().terminal.font_ligatures);
+    draft.set_link_require_ctrl(false);
+    assert!(!draft.config().terminal.link_require_ctrl);
     draft.set_scan_interval(120.0);
     assert_eq!(draft.config().agents.scan_interval_ms, 500);
     draft.set_scan_interval(1_549.0);

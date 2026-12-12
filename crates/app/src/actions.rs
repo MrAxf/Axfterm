@@ -466,6 +466,12 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
         ["ctrl-shift-p", "ctrl-shift-k"],
         OpenPalette
     ),
+    spec!(
+        "terminal.select_link",
+        "Abrir o copiar un enlace de la terminal",
+        ["ctrl-shift-l"],
+        axf_term_view::SelectLink
+    ),
     spec!("theme.next", "Siguiente tema", [], NextTheme),
     spec!("settings.open", "Ajustes", ["ctrl-,"], OpenSettings),
     spec!("config.open", "Abrir config.toml", [], OpenConfig),
@@ -519,6 +525,7 @@ const ACTION_ICONS: &[(&str, &str)] = &[
     ("project.add_wsl", icons::BRAND_LINUX),
     ("project.", icons::FOLDER_PLUS),
     ("palette.", icons::SEARCH),
+    ("terminal.select_link", icons::EXTERNAL_LINK),
     ("theme.", icons::PALETTE),
     ("settings.", icons::SETTINGS),
     ("config.", icons::FILE_COG),

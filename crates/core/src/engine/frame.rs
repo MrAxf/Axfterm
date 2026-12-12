@@ -10,7 +10,7 @@ use crate::snapshot;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::selection::SelectionRange;
-use alacritty_terminal::term::cell::Cell;
+use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{TermDamage, TermMode};
 use alacritty_terminal::vte::ansi::CursorShape as AlacrittyCursor;
 
@@ -122,6 +122,7 @@ impl TerminalCore {
                     combining: collect_combining(row, cols),
                     links: collect_links(row, cols),
                     images: self.graphics.row_spans(row, cols),
+                    wrapped: cols > 0 && row[Column(cols - 1)].flags.contains(Flags::WRAPLINE),
                 }
             })
             .collect();

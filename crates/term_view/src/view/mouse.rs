@@ -1,11 +1,10 @@
 //! Ratón: posición → celda, selección local, reporting al PTY (`DECSET
-//! 1000/1002/1003`), rueda y Ctrl+clic en enlaces.
+//! 1000/1002/1003`), rueda y el clic sobre enlaces (`links`).
 
 use super::TerminalView;
 use crate::mouse_encoding::{
     self, MouseAction, MouseButton as TerminalMouseButton, MouseModifiers,
 };
-use crate::url::{find_urls, is_web_url};
 use axf_core::{MouseMode, SelectionPoint};
 use axf_ui::gpui::{
     Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
@@ -17,7 +16,7 @@ const MAX_WHEEL_STEPS: usize = 10;
 
 impl TerminalView {
     /// Traduce una posición de ventana a una celda 0-based del grid.
-    fn mouse_cell(&self, position: Point<Pixels>) -> Option<(usize, usize)> {
+    pub(super) fn mouse_cell(&self, position: Point<Pixels>) -> Option<(usize, usize)> {
         let geometry = self.geometry?;
         let state = self.state.borrow();
         if state.cols == 0 || state.rows == 0 {
@@ -72,6 +71,8 @@ impl TerminalView {
     ) {
         // Un clic real cancela cualquier marca de arrastre previa.
         self.drag_hover = false;
+        self.pending_link_click = None;
+        self.cancel_hints(cx);
         if event.button == MouseButton::Left {
             window.focus(&self.focus, cx);
             if self.scrollbar_mouse_down(event.position, cx) {
@@ -81,13 +82,21 @@ impl TerminalView {
 
         let mode = self.state.borrow().mode;
         if event.button == MouseButton::Left && mode.mouse_mode == MouseMode::Off {
-            if event.modifiers.control
+            // Ctrl+clic abre y Ctrl+Mayús+clic revela, sin empezar selección.
+            if event.modifiers.control {
+                let reveal = event.modifiers.shift;
+                if self.open_link_at(event.position, reveal, cx) {
+                    return;
+                }
+            } else if self.link_gesture(event.modifiers)
+                && !event.modifiers.shift
+                && event.click_count == 1
                 && let Some((col, row)) = self.mouse_cell(event.position)
-                && let Some(url) = self.url_at(row, col)
+                && self.link_under(col, row).is_some()
             {
-                self.pending_url = Some(url);
-                cx.notify();
-                return;
+                // Sin `Ctrl` obligatorio, el clic abre al soltar si no se
+                // arrastró: así se puede seguir seleccionando el texto.
+                self.pending_link_click = Some(event.position);
             }
 
             if let Some((col, row)) = self.mouse_cell(event.position) {
@@ -131,6 +140,15 @@ impl TerminalView {
         }
         let mode = self.state.borrow().mode;
         if event.button == MouseButton::Left && mode.mouse_mode == MouseMode::Off {
+            let link_click = self.pending_link_click.take();
+            if let Some(position) = link_click
+                && !self.selection_moved
+            {
+                self.selection_dragging = false;
+                self.selection_anchor = None;
+                self.open_link_at(position, false, cx);
+                return;
+            }
             if self.selection_dragging {
                 self.selection_dragging = false;
                 if self.selection_moved {
@@ -169,8 +187,10 @@ impl TerminalView {
             return;
         }
         if self.scrollbar_mouse_move(event.position, cx) {
+            self.update_hover(None, event.modifiers, cx);
             return;
         }
+        self.update_hover(Some(event.position), event.modifiers, cx);
         let mode = self.state.borrow().mode;
         if mode.mouse_mode != MouseMode::Off {
             let should_send = mode.mouse_mode == MouseMode::Motion
@@ -188,6 +208,11 @@ impl TerminalView {
         {
             let end = SelectionPoint { row, col };
             let start = self.selection_anchor.unwrap_or(end);
+            // Sobre un enlace clicable, temblar dentro de la misma celda no
+            // cuenta como arrastre: el clic debe seguir abriéndolo.
+            if self.pending_link_click.is_some() && start == end && !self.selection_moved {
+                return;
+            }
             self.selection_moved = true;
             self.set_selection(start, end, event.modifiers.alt);
         }
@@ -261,54 +286,6 @@ impl TerminalView {
         if scrolled && self.state.borrow().history_size > 0 {
             self.touch_scrollbar(cx);
         }
-    }
-
-    /// Hipervínculo `OSC 8` bajo la celda.
-    fn link_at(&self, row: usize, column: usize) -> Option<String> {
-        let state = self.state.borrow();
-        state
-            .links
-            .get(row)?
-            .iter()
-            .find(|link| column >= link.start && column < link.end)
-            .map(|link| link.uri.clone())
-    }
-
-    /// URL web bajo la celda: primero `OSC 8`, después texto plano de la fila.
-    fn url_at(&self, row: usize, column: usize) -> Option<String> {
-        if let Some(uri) = self.link_at(row, column)
-            && is_web_url(&uri)
-        {
-            return Some(uri);
-        }
-
-        let state = self.state.borrow();
-        let cells = state.cells.get(row)?;
-        let mut text = String::with_capacity(cells.len());
-        let mut columns = Vec::with_capacity(cells.len());
-        for (index, cell) in cells.iter().enumerate() {
-            if cell.attrs.wide_spacer {
-                continue;
-            }
-            let ch = if cell.attrs.hidden { ' ' } else { cell.ch };
-            text.push(ch);
-            columns.push(index);
-            for (combining_column, combining) in &state.combining[row] {
-                if *combining_column == index {
-                    text.push(*combining);
-                    columns.push(index);
-                }
-            }
-        }
-
-        for candidate in find_urls(&text) {
-            let start = columns.get(candidate.start)?;
-            let end = columns.get(candidate.end.saturating_sub(1))?;
-            if column >= *start && column <= *end {
-                return Some(candidate.text);
-            }
-        }
-        None
     }
 }
 

@@ -23,9 +23,39 @@ pub enum TerminalSignal {
     Exited(Option<ExitInfo>),
 }
 
+/// Destino de un enlace ya resuelto.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinkTarget {
+    /// URL web (`http(s)://`).
+    Url(String),
+    /// Archivo o carpeta que existe, con la posición que indicaba el texto.
+    Path {
+        /// Ruta nativa (en WSL, `\\wsl.localhost\…`).
+        path: PathBuf,
+        /// Línea (1-based), si el texto la llevaba.
+        line: Option<u32>,
+        /// Columna (1-based), si el texto la llevaba.
+        column: Option<u32>,
+        /// Es una carpeta.
+        is_dir: bool,
+    },
+}
+
+/// Petición de abrir un enlace: la app decide cómo (navegador, editor,
+/// aplicación del sistema o explorador).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenLink {
+    /// Qué abrir.
+    pub target: LinkTarget,
+    /// Revelar en el explorador en vez de abrir (`Ctrl+Mayús+clic`).
+    pub reveal: bool,
+}
+
 /// Evento GPUI de `TerminalView`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TerminalViewEvent {
     /// Hay señales nuevas en la cola (`take_signals`).
     SignalsPending,
+    /// El usuario abrió un enlace (clic o modo pistas).
+    OpenLink(OpenLink),
 }
