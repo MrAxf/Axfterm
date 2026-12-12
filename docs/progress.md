@@ -14,8 +14,10 @@ Lo más reciente arriba.
   celda (`placement`). El frame publica `RowUpdate.images`. Los píxeles viajan
   una vez a la UI (`ImageAdded`) y el almacén los expulsa por memoria cuando
   ya no se ven (`store`, `ImagesEvicted`). kitty: `a=t/T/p/d/q`, `t=d/f/t`,
-  `f=24/32/100`, `o=z`, `m=1`, `c`/`r`, recorte y `C=1`, sin animación ni
-  placeholders Unicode. DA1 anuncia Sixel (`?62;4;22c`), y se responden
+  `f=24/32/100`, `o=z`, `m=1`, `c`/`r`, recorte, `C=1` y colocaciones
+  virtuales (`U=1`) con placeholders Unicode U+10EEEE (`kitty/placeholder`:
+  id en el fg, fila/columna/byte alto en diacríticos; el frame los traduce a
+  tramos y los quita del texto), sin animación. DA1 anuncia Sixel (`?62;4;22c`), y se responden
   `CSI 16 t` y XTSMGRAPHICS. La celda se envía en píxeles de dispositivo. La
   vista pinta cada tramo recortado (`element/images.rs`) sobre los fondos y
   bajo selección, texto y cursor. La ConPTY del sistema filtra DCS/APC, así

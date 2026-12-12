@@ -381,3 +381,97 @@ fn presupuesto_de_memoria_expulsa_las_guardadas_mas_antiguas() {
     engine.advance(b"\x1b_Ga=p,i=5\x1b\\");
     assert!(written(&engine).contains("i=5;OK"));
 }
+
+/// Fila de placeholders como los escribe ratatui-image: diacríticos de fila,
+/// columna y byte alto solo en la primera celda; el resto se hereda.
+fn placeholder_row(kitty_id: u32, row_diacritic: char, cells: usize) -> String {
+    let [high, r, g, b] = kitty_id.to_be_bytes();
+    assert_eq!(high, 0);
+    let mut text = format!("\x1b[38;2;{r};{g};{b}m\u{10EEEE}{row_diacritic}\u{305}\u{305}");
+    for _ in 1..cells {
+        text.push('\u{10EEEE}');
+    }
+    text.push_str("\x1b[39m");
+    text
+}
+
+#[test]
+fn kitty_colocacion_virtual_se_muestra_en_los_placeholders() {
+    let mut engine = engine(10, 5);
+    // 32×32 en celdas de 8×16: recuadro de 4×2 exacto.
+    engine.advance(&kitty_rgb("a=T,U=1,i=7,c=4,r=2,q=2", 32, 32));
+    let frame = engine.frame();
+    // La colocación virtual no escribe celdas ni mueve el cursor.
+    let cursor = frame.cursor.expect("cursor visible");
+    assert_eq!((cursor.line, cursor.column), (0, 0));
+    assert!(images(&frame, 0).is_empty());
+    let added = added(&frame);
+    assert_eq!(added.len(), 1);
+    let id = added[0].0;
+
+    engine.advance(b"\x1b[1;3H");
+    engine.advance(placeholder_row(7, '\u{305}', 4).as_bytes());
+    engine.advance(b"\x1b[2;3H");
+    engine.advance(placeholder_row(7, '\u{30D}', 4).as_bytes());
+    let frame = engine.frame();
+    let expected = |tile_row| ImageSpan {
+        start: 2,
+        end: 6,
+        id,
+        tile_row,
+        col0: 2,
+        width: 32,
+        height: 32,
+    };
+    assert_eq!(images(&frame, 0), vec![expected(0)]);
+    assert_eq!(images(&frame, 1), vec![expected(1)]);
+    // Ni el placeholder ni sus diacríticos llegan al texto.
+    assert_eq!(row_text(&frame, 0), " ".repeat(10));
+    assert!(
+        frame
+            .updates
+            .iter()
+            .all(|update| update.combining.is_empty())
+    );
+    assert!(written(&engine).is_empty());
+}
+
+#[test]
+fn kitty_colocacion_virtual_ajusta_sin_deformar() {
+    let mut engine = engine(10, 5);
+    // 64×32 en un recuadro de 4×4 celdas (32×64 px): manda el ancho.
+    engine.advance(&kitty_rgb("a=T,U=1,i=8,c=4,r=4,q=2", 64, 32));
+    engine.advance(placeholder_row(8, '\u{305}', 4).as_bytes());
+    let spans = images(&engine.frame(), 0);
+    assert_eq!(spans.len(), 1);
+    assert_eq!((spans[0].width, spans[0].height), (32, 16));
+}
+
+#[test]
+fn kitty_placeholders_sin_colocacion_o_borrada_no_muestran_nada() {
+    let mut engine = engine(10, 5);
+    engine.advance(placeholder_row(9, '\u{305}', 3).as_bytes());
+    assert!(images(&engine.frame(), 0).is_empty());
+
+    // Llega la colocación después de los placeholders.
+    engine.advance(&kitty_rgb("a=T,U=1,i=9,c=3,r=1,q=2", 24, 16));
+    assert_eq!(images(&engine.frame(), 0).len(), 1);
+
+    engine.advance(b"\x1b_Ga=d,d=I,i=9,q=2\x1b\\");
+    assert!(images(&engine.frame(), 0).is_empty());
+}
+
+#[test]
+fn kitty_colocacion_virtual_de_imagen_guardada() {
+    let mut engine = engine(10, 5);
+    engine.advance(&kitty_rgb("a=t,i=4,q=2", 16, 16));
+    engine.advance(b"\x1b_Ga=p,U=1,i=4,c=2,r=1,q=2\x1b\\");
+    engine.advance(placeholder_row(4, '\u{305}', 2).as_bytes());
+    let frame = engine.frame();
+    let spans = images(&frame, 0);
+    assert_eq!(spans.len(), 1);
+    assert_eq!((spans[0].start, spans[0].end), (0, 2));
+    // `a=p` con `U=1` tampoco mueve el cursor antes de los placeholders.
+    let cursor = frame.cursor.expect("cursor visible");
+    assert_eq!((cursor.line, cursor.column), (0, 2));
+}

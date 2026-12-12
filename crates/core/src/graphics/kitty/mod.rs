@@ -5,9 +5,11 @@
 //! Soporta datos directos en base64 (`t=d`), ficheros (`t=f`) y ficheros
 //! temporales (`t=t`), RGB, RGBA y PNG, zlib (`o=z`), transmisión por trozos
 //! (`m=1`), escalado a celdas (`c`, `r`), recorte (`x`, `y`, `w`, `h`) al
-//! transmitir y `C=1`. Sin animación ni placeholders Unicode (`U=1`).
+//! transmitir, `C=1` y colocaciones virtuales (`U=1`) que se muestran con
+//! placeholders Unicode (ver [`placeholder`]). Sin animación.
 
 mod command;
+pub(crate) mod placeholder;
 
 use super::decode::{self, DecodeError};
 use super::placement::{self, CursorAfter, Placement};
@@ -48,17 +50,43 @@ pub(crate) struct KittyState {
     /// Número (`I`) → id kitty asignado.
     numbers: HashMap<u32, u32>,
     next_auto_id: u32,
+    /// Id kitty → colocación virtual (`U=1`).
+    virtuals: HashMap<u32, VirtualPlacement>,
+}
+
+/// Colocación virtual: la imagen se muestra donde la TUI escriba
+/// placeholders U+10EEEE con su id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct VirtualPlacement {
+    pub(crate) image: ImageId,
+    /// Celdas del recuadro.
+    pub(crate) cols: usize,
+    pub(crate) rows: usize,
+    /// Tamaño mostrado en píxeles de dispositivo.
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }
 
 impl KittyState {
     /// Imágenes guardadas para mostrarlas más tarde.
     pub(crate) fn stored_images(&self) -> HashSet<ImageId> {
-        self.images.values().copied().collect()
+        self.images
+            .values()
+            .copied()
+            .chain(self.virtuals.values().map(|placement| placement.image))
+            .collect()
     }
 
     /// Olvida las imágenes que el almacén expulsó.
     pub(crate) fn forget(&mut self, evicted: &[ImageId]) {
         self.images.retain(|_, id| !evicted.contains(id));
+        self.virtuals
+            .retain(|_, placement| !evicted.contains(&placement.image));
+    }
+
+    /// Colocación virtual de la imagen kitty `kitty_id`.
+    pub(crate) fn virtual_placement(&self, kitty_id: u32) -> Option<VirtualPlacement> {
+        self.virtuals.get(&kitty_id).copied()
     }
 
     /// Procesa el contenido de un `ESC _ G ... ESC \`.
@@ -144,7 +172,7 @@ impl KittyState {
             self.images.insert(kitty_id, id);
         }
         if command.action == b'T' {
-            display(id, command, context);
+            self.show(kitty_id, id, command, context);
         }
         respond(command, kitty_id, Ok(()), context);
     }
@@ -161,7 +189,7 @@ impl KittyState {
         };
         match self.images.get(&kitty_id).copied() {
             Some(id) => {
-                display(id, command, context);
+                self.show(kitty_id, id, command, context);
                 respond(command, kitty_id, Ok(()), context);
             }
             None => {
@@ -169,6 +197,58 @@ impl KittyState {
                 respond(command, kitty_id, Err(error), context);
             }
         }
+    }
+
+    /// Muestra una imagen: en el cursor o, con `U=1`, como colocación virtual.
+    fn show<L: EventListener>(
+        &mut self,
+        kitty_id: u32,
+        id: ImageId,
+        command: &Command,
+        context: &mut Context<'_, L>,
+    ) {
+        if !command.virtual_placement {
+            display(id, command, context);
+            return;
+        }
+        // Sin id no hay placeholder que la referencie.
+        if kitty_id == 0 {
+            return;
+        }
+        let Some((width, height)) = context.store.size(id) else {
+            return;
+        };
+        let cell = context.cell;
+        let (width, height) = virtual_size(command, width, height, cell);
+        let cols = if command.columns == 0 {
+            placement::cells_for(width, cell.width)
+        } else {
+            command.columns as usize
+        };
+        let rows = if command.rows == 0 {
+            placement::cells_for(height, cell.height)
+        } else {
+            command.rows as usize
+        };
+        self.virtuals.insert(
+            kitty_id,
+            VirtualPlacement {
+                image: id,
+                cols,
+                rows,
+                width,
+                height,
+            },
+        );
+        context.store.placed(id, alt_screen(context.term));
+        if let Some(pixels) = context.store.announce(id) {
+            context
+                .outcome
+                .events
+                .push(TerminalEvent::ImageAdded(Arc::new(pixels)));
+        }
+        // Los placeholders pueden estar ya escritos en filas sin daño.
+        context.outcome.damaged = true;
     }
 
     /// Id kitty de una transmisión; asigna uno si solo trae número.
@@ -205,7 +285,9 @@ impl KittyState {
                 if free {
                     self.images.clear();
                 }
-                placement::clear_cells(context.term, screen, |_, _| true)
+                let had_virtuals = !self.virtuals.is_empty();
+                self.virtuals.clear();
+                placement::clear_cells(context.term, screen, |_, _| true) | had_virtuals
             }
             b'i' | b'n' => {
                 let kitty_id = if command.delete.eq_ignore_ascii_case(&b'i') {
@@ -213,13 +295,18 @@ impl KittyState {
                 } else {
                     self.numbers.get(&command.number).copied().unwrap_or(0)
                 };
+                let had_virtual = self.virtuals.remove(&kitty_id).is_some();
                 let Some(id) = self.images.get(&kitty_id).copied() else {
+                    if had_virtual {
+                        context.outcome.damaged = true;
+                    }
                     return;
                 };
                 if free {
                     self.images.remove(&kitty_id);
                 }
                 placement::clear_cells(context.term, everywhere, |other, _| other == id)
+                    | had_virtual
             }
             b'c' => self.delete_at(context, cursor.line.0, Some(cursor.column.0)),
             b'p' => self.delete_at(context, y, Some(x)),
@@ -303,6 +390,30 @@ fn display<L: EventListener>(id: ImageId, command: &Command, context: &mut Conte
             .push(TerminalEvent::ImageAdded(Arc::new(pixels)));
     }
     context.outcome.damaged = true;
+}
+
+/// Tamaño mostrado de una colocación virtual: la imagen ajustada a su
+/// recuadro de `c`×`r` celdas sin deformarla.
+fn virtual_size(command: &Command, width: u32, height: u32, cell: CellPixels) -> (u32, u32) {
+    let (width, height) = (width.max(1), height.max(1));
+    let box_width = u64::from(command.columns) * u64::from(cell.width);
+    let box_height = u64::from(command.rows) * u64::from(cell.height);
+    let (width64, height64) = (u64::from(width), u64::from(height));
+    let fitted = match (box_width, box_height) {
+        (0, 0) => return (width, height),
+        (box_width, 0) => (box_width, box_width * height64 / width64),
+        (0, box_height) => (box_height * width64 / height64, box_height),
+        (box_width, box_height) => {
+            // Manda el lado que más se reduce.
+            if box_width * height64 <= box_height * width64 {
+                (box_width, box_width * height64 / width64)
+            } else {
+                (box_height * width64 / height64, box_height)
+            }
+        }
+    };
+    let clamp = |value: u64| value.clamp(1, u64::from(u32::MAX)) as u32;
+    (clamp(fitted.0), clamp(fitted.1))
 }
 
 /// Decodifica la carga según medio, compresión y formato.

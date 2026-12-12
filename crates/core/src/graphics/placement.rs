@@ -179,7 +179,7 @@ pub(crate) fn row_spans(row: &alacritty_terminal::grid::Row<Cell>, cols: usize) 
 }
 
 /// Dos tramos pertenecen a la misma fila de la misma colocación.
-fn same_tile_row(a: &ImageSpan, b: &ImageSpan) -> bool {
+pub(crate) fn same_tile_row(a: &ImageSpan, b: &ImageSpan) -> bool {
     (a.id, a.tile_row, a.col0, a.width, a.height) == (b.id, b.tile_row, b.col0, b.width, b.height)
 }
 

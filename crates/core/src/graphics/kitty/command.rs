@@ -40,6 +40,8 @@ pub(crate) struct Command {
     pub(crate) rows: u32,
     /// `C=1`: no mover el cursor.
     pub(crate) keep_cursor: bool,
+    /// `U=1`: colocación virtual, que se muestra con placeholders Unicode.
+    pub(crate) virtual_placement: bool,
     /// `q`: 1 calla los OK, 2 calla también los errores.
     pub(crate) quiet: u8,
     /// `d`: qué borrar.
@@ -68,6 +70,7 @@ impl Default for Command {
             columns: 0,
             rows: 0,
             keep_cursor: false,
+            virtual_placement: false,
             quiet: 0,
             delete: b'a',
         }
@@ -97,6 +100,7 @@ const KEYS: &[(u8, Setter)] = &[
     (b'c', |c, v| c.columns = number(v)),
     (b'r', |c, v| c.rows = number(v)),
     (b'C', |c, v| c.keep_cursor = number(v) == 1),
+    (b'U', |c, v| c.virtual_placement = number(v) == 1),
     (b'q', |c, v| c.quiet = number(v).min(2) as u8),
     (b'd', |c, v| c.delete = letter(v, c.delete)),
 ];
@@ -141,7 +145,7 @@ mod tests {
 
     #[test]
     fn claves_y_carga() {
-        let (command, payload) = parse(b"a=T,f=100,i=7,q=2,c=10,m=1,C=1;QUJD");
+        let (command, payload) = parse(b"a=T,f=100,i=7,q=2,c=10,m=1,C=1,U=1;QUJD");
         assert_eq!(command.action, b'T');
         assert_eq!(command.format, 100);
         assert_eq!(command.id, 7);
@@ -149,6 +153,7 @@ mod tests {
         assert_eq!(command.columns, 10);
         assert!(command.more);
         assert!(command.keep_cursor);
+        assert!(command.virtual_placement);
         assert_eq!(payload, b"QUJD");
     }
 

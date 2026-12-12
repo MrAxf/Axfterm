@@ -5,7 +5,7 @@ use super::parser_thread::{ParserSetup, ResizeRequest};
 use super::{SelectionPoint, TerminalEvent, effective_scrollback};
 use crate::GridSize;
 use crate::graphics::splitter::{Segment, Splitter};
-use crate::graphics::{CellPixels, Graphics};
+use crate::graphics::{CellPixels, Graphics, PLACEHOLDER, is_placeholder_diacritic};
 use crate::osc::OscScanner;
 use crate::pty::PtyWriter;
 use crate::snapshot::{self, TerminalSnapshot};
@@ -25,7 +25,7 @@ pub(crate) struct TerminalCore {
     parser: Processor,
     scanner: OscScanner,
     splitter: Splitter,
-    graphics: Graphics,
+    pub(super) graphics: Graphics,
     /// Las imágenes escriben celdas sin pasar por el damage de alacritty: el
     /// próximo frame debe ser completo.
     pub(super) full_damage: bool,
@@ -236,7 +236,7 @@ impl TerminalCore {
         if let Some(text) = self.term.selection_to_string() {
             self.events
                 .borrow_mut()
-                .push(TerminalEvent::Clipboard(text));
+                .push(TerminalEvent::Clipboard(strip_placeholders(&text)));
         }
     }
 
@@ -250,5 +250,40 @@ impl TerminalCore {
 
     pub(crate) fn push_event(&self, event: TerminalEvent) {
         self.events.borrow_mut().push(event);
+    }
+}
+
+/// Quita de un texto copiado los placeholders de imagen y sus diacríticos.
+fn strip_placeholders(text: &str) -> String {
+    if !text.contains(PLACEHOLDER) {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut in_placeholder = false;
+    for ch in text.chars() {
+        if ch == PLACEHOLDER {
+            in_placeholder = true;
+            continue;
+        }
+        if in_placeholder && is_placeholder_diacritic(ch) {
+            continue;
+        }
+        in_placeholder = false;
+        out.push(ch);
+    }
+    out
+}
+
+#[cfg(test)]
+mod placeholder_tests {
+    use super::strip_placeholders;
+
+    #[test]
+    fn la_copia_omite_placeholders() {
+        assert_eq!(
+            strip_placeholders("a\u{10EEEE}\u{305}\u{30D}b\u{305}"),
+            "ab\u{305}"
+        );
+        assert_eq!(strip_placeholders("sin nada"), "sin nada");
     }
 }

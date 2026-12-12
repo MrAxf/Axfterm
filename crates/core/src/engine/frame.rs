@@ -5,7 +5,7 @@ use super::{
     CursorShape, CursorSnapshot, HyperlinkSpan, ModeFlags, MouseMode, RowUpdate, ScreenFrame,
     SelectionSpan,
 };
-use crate::graphics::placement;
+use crate::graphics::{PLACEHOLDER, placement};
 use crate::snapshot;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
@@ -107,14 +107,21 @@ impl TerminalCore {
                 let grid_line = Line(line as i32 - display_offset as i32);
                 let row = &grid[grid_line];
                 let cells = (0..cols)
-                    .map(|column| snapshot::snapshot_cell(&row[Column(column)]))
+                    .map(|column| {
+                        let mut cell = snapshot::snapshot_cell(&row[Column(column)]);
+                        // Los placeholders de imagen no se pintan como texto.
+                        if cell.ch == PLACEHOLDER {
+                            cell.ch = ' ';
+                        }
+                        cell
+                    })
                     .collect();
                 RowUpdate {
                     line,
                     cells,
                     combining: collect_combining(row, cols),
                     links: collect_links(row, cols),
-                    images: placement::row_spans(row, cols),
+                    images: self.graphics.row_spans(row, cols),
                 }
             })
             .collect();
@@ -204,7 +211,12 @@ fn collect_links(row: &alacritty_terminal::grid::Row<Cell>, cols: usize) -> Vec<
 fn collect_combining(row: &alacritty_terminal::grid::Row<Cell>, cols: usize) -> Vec<(usize, char)> {
     let mut combining = Vec::new();
     for column in 0..cols {
-        if let Some(chars) = row[Column(column)].zerowidth() {
+        let cell = &row[Column(column)];
+        // Los diacríticos de un placeholder son datos, no texto.
+        if cell.c == PLACEHOLDER {
+            continue;
+        }
+        if let Some(chars) = cell.zerowidth() {
             for ch in chars {
                 combining.push((column, *ch));
             }

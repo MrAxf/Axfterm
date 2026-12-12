@@ -7,7 +7,8 @@
 //! desplazan con el scroll, caen del historial, se borran con `ED`/`EL` y las
 //! pisa el texto como cualquier otra, sin estado paralelo que mantener. El
 //! frame las publica como [`ImageSpan`] y la vista pinta cada tramo recortando
-//! la imagen.
+//! la imagen. Las colocaciones virtuales de kitty (`U=1`) no usan relleno: la
+//! TUI escribe placeholders U+10EEEE y el frame los traduce a tramos.
 //!
 //! - [`splitter`]: separa Sixel, kitty y consultas CSI del texto.
 //! - [`sixel`]: decodificador Sixel.
@@ -20,6 +21,8 @@
 mod decode;
 mod kitty;
 pub(crate) mod placement;
+
+pub(crate) use kitty::placeholder::{PLACEHOLDER, is_diacritic as is_placeholder_diacritic};
 mod queries;
 mod sixel;
 pub(crate) mod splitter;
@@ -148,6 +151,21 @@ impl Graphics {
             store: ImageStore::new(config.memory_limit),
             kitty: kitty::KittyState::default(),
         }
+    }
+
+    /// Tramos de imagen de una fila: celdas de relleno (Sixel, kitty) y
+    /// placeholders Unicode de colocaciones virtuales kitty.
+    pub(crate) fn row_spans(
+        &self,
+        row: &alacritty_terminal::grid::Row<alacritty_terminal::term::cell::Cell>,
+        cols: usize,
+    ) -> Vec<ImageSpan> {
+        let mut spans = placement::row_spans(row, cols);
+        spans.extend(kitty::placeholder::row_spans(row, cols, |id| {
+            self.kitty.virtual_placement(id)
+        }));
+        spans.sort_by_key(|span| span.start);
+        spans
     }
 
     /// Aplica un segmento que no es texto.
