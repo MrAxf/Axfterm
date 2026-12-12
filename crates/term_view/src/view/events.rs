@@ -70,6 +70,8 @@ impl TerminalView {
                     }
                 }
                 TerminalEvent::Error(message) => self.error = Some(message),
+                TerminalEvent::ImageAdded(image) => self.state.borrow_mut().add_image(image),
+                TerminalEvent::ImagesEvicted(ids) => self.state.borrow_mut().evict_images(&ids),
             }
         }
 

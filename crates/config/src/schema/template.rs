@@ -38,6 +38,10 @@ cursor_style = "block"
 cursor_blink = true
 # Guardar el historial al cerrar y restaurarlo (con el texto sin enviar) al reabrir.
 restore_history = true
+# Imágenes en línea con kitty graphics y Sixel (yazi, chafa, icat...).
+inline_images = true
+# Memoria máxima de imágenes por terminal, en MiB (16–1024).
+image_memory_mb = 128
 
 [agents]
 # Detección local de agentes de IA (sin red).

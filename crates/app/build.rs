@@ -6,6 +6,10 @@
 fn main() {
     println!("cargo:rerun-if-changed=assets/axfterm.ico");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=assets/conpty");
+
+    #[cfg(windows)]
+    copy_conpty();
 
     #[cfg(windows)]
     {
@@ -31,6 +35,37 @@ fn main() {
                 );
             }
             println!("cargo:warning=no se pudieron embeber los metadatos de Windows: {error}");
+        }
+    }
+}
+
+/// Copia la ConPTY vendorizada junto a `axfterm.exe`.
+///
+/// La ConPTY del sistema filtra Sixel y kitty graphics; `portable-pty` usa el
+/// `conpty.dll` de la carpeta del ejecutable si existe (ver
+/// `assets/conpty/README.md`). `OUT_DIR` es `target/<perfil>/build/<crate>/out`,
+/// así que la carpeta del exe está tres niveles por encima.
+#[cfg(windows)]
+fn copy_conpty() {
+    let Some(out_dir) = std::env::var_os("OUT_DIR") else {
+        return;
+    };
+    let out_dir = std::path::PathBuf::from(out_dir);
+    let Some(profile_dir) = out_dir.ancestors().nth(3) else {
+        return;
+    };
+    let source = std::path::Path::new("assets/conpty/x64");
+    for name in ["conpty.dll", "OpenConsole.exe"] {
+        let from = source.join(name);
+        let to = profile_dir.join(name);
+        if let Err(error) = std::fs::copy(&from, &to) {
+            // Un exe en uso (Axfterm abierto) bloquea el fichero; la copia
+            // anterior sigue valiendo, así que basta con avisar.
+            println!(
+                "cargo:warning=no se pudo copiar {} a {}: {error}",
+                from.display(),
+                to.display()
+            );
         }
     }
 }

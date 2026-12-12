@@ -4,6 +4,7 @@
 use super::terminal_core::TerminalCore;
 use super::trace::Trace;
 use super::{ScreenFrame, SelectionPoint, TerminalEvent};
+use crate::graphics::GraphicsConfig;
 use crate::palette::AnsiPalette;
 use crate::pty::{ExitInfo, PtyWriter};
 use crate::snapshot::TerminalSnapshot;
@@ -185,6 +186,8 @@ pub struct ParserSetup {
     pub restore: Option<TerminalSnapshot>,
     /// Líneas de historial pedidas por la configuración.
     pub scrollback: usize,
+    /// Imágenes en línea (Sixel y kitty graphics).
+    pub graphics: GraphicsConfig,
 }
 
 /// Arranca el hilo parser. `commands` es el emisor que conserva el asa;

@@ -11,10 +11,12 @@
 //! - [`listener`]: puente de eventos de alacritty (respuestas al PTY).
 //! - [`trace`]: volcados de diagnóstico opt-in por variables de entorno.
 
+use crate::graphics::{ImageId, ImagePixels, ImageSpan};
 use crate::osc::ProgramStatus;
 use crate::pty::ExitInfo;
 use alacritty_terminal::term::cell::Cell;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 mod frame;
 mod listener;
@@ -61,6 +63,10 @@ pub enum TerminalEvent {
     Exited(Option<ExitInfo>),
     /// Error recuperable del motor que merece mostrarse.
     Error(String),
+    /// Imagen nueva: llega una vez, antes del primer frame que la muestra.
+    ImageAdded(Arc<ImagePixels>),
+    /// Imágenes que ya no se mostrarán: la UI suelta sus texturas.
+    ImagesEvicted(Vec<ImageId>),
 }
 
 /// Punto del viewport para selecciones.
@@ -153,6 +159,8 @@ pub struct RowUpdate {
     pub combining: Vec<(usize, char)>,
     /// Hipervínculos de la fila.
     pub links: Vec<HyperlinkSpan>,
+    /// Tramos cubiertos por imágenes en línea.
+    pub images: Vec<ImageSpan>,
 }
 
 /// Forma del cursor.

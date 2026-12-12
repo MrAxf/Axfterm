@@ -17,6 +17,7 @@ studio = ["dep:gpui-pre", "dep:gpui-pre-windows", "dep:png"]
 [dependencies]
 anyhow.workspace = true
 gpui-kit.workspace = true
+image.workspace = true
 gpui-pre = { version = "=0.3.12", optional = true, features = ["test-support"] }
 png = { version = "=0.18.1", optional = true }
 # Esquema TOML de temas de usuario (ADR 0004).

@@ -60,6 +60,7 @@ struct Sliders {
     term_size: Entity<SliderState>,
     line_height: Entity<SliderState>,
     scrollback: Entity<SliderState>,
+    image_memory: Entity<SliderState>,
     scan: Entity<SliderState>,
 }
 

@@ -71,6 +71,11 @@ try {
         New-Item -ItemType Directory -Path $staging -Force | Out-Null
         Copy-Item $exe (Join-Path $staging 'axfterm.exe')
         Copy-Item $icon (Join-Path $staging 'axfterm.ico')
+        # ConPTY vendorizada: deja pasar Sixel y kitty graphics (ver
+        # crates/app/assets/conpty/README.md).
+        foreach ($name in @('conpty.dll', 'OpenConsole.exe')) {
+            Copy-Item (Join-Path $repoRoot "crates/app/assets/conpty/x64/$name") $staging
+        }
         foreach ($name in @('README.md', 'NOTICE', 'LICENSE-MIT', 'LICENSE-APACHE')) {
             Copy-Item (Join-Path $repoRoot $name) $staging
         }

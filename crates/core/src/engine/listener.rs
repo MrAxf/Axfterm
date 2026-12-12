@@ -10,6 +10,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+/// Respuesta DA1 de alacritty.
+const PRIMARY_DA_ALACRITTY: &str = "[?6c";
+
+/// DA1 de Axfterm con imágenes: VT220 (62), Sixel (4) y color ANSI (22).
+const PRIMARY_DA_SIXEL: &str = "[?62;4;22c";
+
 /// Tamaño del grid y de la celda para responder a `CSI 14t/18t`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct WindowMetrics {
@@ -26,12 +32,21 @@ pub(crate) struct Listener {
     pub(crate) metrics: Arc<Mutex<WindowMetrics>>,
     pub(crate) palette: AnsiPalette,
     pub(crate) events: Rc<RefCell<Vec<TerminalEvent>>>,
+    /// DA1 anuncia Sixel (atributo 4) si las imágenes están activas.
+    pub(crate) advertise_sixel: bool,
 }
 
 impl EventListener for Listener {
     fn send_event(&self, event: Event) {
         match event {
             Event::PtyWrite(text) => {
+                // alacritty contesta DA1 como VT102 (`?6c`); con imágenes se
+                // anuncia un VT220 con Sixel para que las aplicaciones lo usen.
+                let text = if self.advertise_sixel && text == PRIMARY_DA_ALACRITTY {
+                    PRIMARY_DA_SIXEL
+                } else {
+                    text.as_str()
+                };
                 let _ = self.writer.write(text.as_bytes());
             }
             Event::TextAreaSizeRequest(format) => {

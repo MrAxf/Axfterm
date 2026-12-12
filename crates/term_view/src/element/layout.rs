@@ -190,6 +190,20 @@ fn is_monospaced(text_system: &TextSystem, font_id: FontId, font_size: Pixels) -
     }
 }
 
+impl Metrics {
+    /// Celda en píxeles de dispositivo `(ancho, alto)` para el PTY y el motor.
+    ///
+    /// Las aplicaciones dimensionan Sixel y kitty con este tamaño; en píxeles
+    /// de dispositivo las imágenes se ven nítidas en pantallas HiDPI.
+    pub(crate) fn device_cell(&self, scale_factor: f32) -> (u16, u16) {
+        let scale = scale_factor.max(f32::EPSILON);
+        (
+            pixels_to_u16(self.cell_width * scale),
+            pixels_to_u16(self.line_height * scale),
+        )
+    }
+}
+
 /// Píxeles lógicos a `u16` para el PTY (mínimo 1, saturado).
 pub(crate) fn pixels_to_u16(pixels: Pixels) -> u16 {
     let value = f32::from(pixels).round();

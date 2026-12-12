@@ -3,7 +3,7 @@
 use std::time::SystemTime;
 
 use axf_agents::{AgentSignal, ShellStatus};
-use axf_core::TerminalSnapshot;
+use axf_core::{GraphicsConfig, TerminalSnapshot};
 use axf_term_view::{TerminalOptions, TerminalSignal, TerminalView, TerminalViewEvent};
 use axf_ui::gpui::{AppContext as _, Context, Entity, Subscription, Window};
 use axf_workspace::{TabId, TerminalId};
@@ -147,6 +147,10 @@ impl AppModel {
             restore,
             scrollback: self.config.terminal.scrollback_lines as usize,
             focus,
+            graphics: GraphicsConfig {
+                enabled: self.config.terminal.inline_images,
+                memory_limit: self.config.terminal.image_memory_mb as usize * 1024 * 1024,
+            },
         };
         let view = cx.new(|cx| TerminalView::new(window, cx, style, plan.cwd, &plan.spec, options));
         let terminal = tab.terminal_id;

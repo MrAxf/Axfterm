@@ -13,7 +13,7 @@ use axf_ui::gpui::{
 };
 use axf_ui::theme;
 
-use super::draft::{FINE_STEP, SCAN_STEP, SCROLLBACK_STEP, SettingsDraft};
+use super::draft::{FINE_STEP, IMAGE_MEMORY_STEP, SCAN_STEP, SCROLLBACK_STEP, SettingsDraft};
 use super::{FontSelect, SettingsView, Sliders};
 
 /// Opción del selector de fuente que deja la cadena recomendada.
@@ -181,6 +181,7 @@ pub(super) fn sliders(
 ) -> Sliders {
     let config = draft.config();
     let scan = ranges::SCAN_INTERVAL_MS;
+    let image_memory = ranges::IMAGE_MEMORY_MB;
     let sliders = Sliders {
         ui_size: new_slider(bounds(ranges::UI_FONT_SIZE), 1.0, config.ui.font_size, cx),
         ui_scale: new_slider(bounds(ranges::UI_SCALE), FINE_STEP, config.ui.scale, cx),
@@ -200,6 +201,12 @@ pub(super) fn sliders(
             (0.0, axf_config::MAX_SCROLLBACK_LINES as f32),
             SCROLLBACK_STEP as f32,
             config.terminal.scrollback_lines as f32,
+            cx,
+        ),
+        image_memory: new_slider(
+            (*image_memory.start() as f32, *image_memory.end() as f32),
+            IMAGE_MEMORY_STEP as f32,
+            config.terminal.image_memory_mb as f32,
             cx,
         ),
         scan: new_slider(
@@ -230,6 +237,12 @@ pub(super) fn sliders(
             false,
             cx,
         ),
+        bind(
+            &sliders.image_memory,
+            SettingsDraft::set_image_memory,
+            false,
+            cx,
+        ),
         bind(&sliders.scan, SettingsDraft::set_scan_interval, false, cx),
     ]);
     sliders
@@ -248,6 +261,10 @@ pub(super) fn sync_sliders(
         (&sliders.term_size, config.terminal.font_size),
         (&sliders.line_height, config.terminal.line_height),
         (&sliders.scrollback, config.terminal.scrollback_lines as f32),
+        (
+            &sliders.image_memory,
+            config.terminal.image_memory_mb as f32,
+        ),
         (&sliders.scan, config.agents.scan_interval_ms as f32),
     ];
     for (state, value) in values {

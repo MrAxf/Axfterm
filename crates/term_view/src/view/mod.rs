@@ -53,7 +53,8 @@ pub struct TerminalView {
     geometry: Option<GridGeometry>,
     /// Caja del grid en la ventana (hit-test de la scrollbar).
     grid_bounds: Option<Bounds<Pixels>>,
-    requested_grid: Option<(usize, usize)>,
+    /// Último tamaño pedido: `(columnas, filas, ancho, alto de celda)`.
+    requested_grid: Option<(usize, usize, u16, u16)>,
     error: Option<String>,
     notice: Option<String>,
     pending_url: Option<String>,

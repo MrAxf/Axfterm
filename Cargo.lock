@@ -604,6 +604,9 @@ dependencies = [
  "alacritty_terminal",
  "async-channel",
  "axf_core",
+ "base64 0.22.1",
+ "flate2",
+ "png 0.18.1",
  "portable-pty",
  "thiserror 2.0.21",
 ]
@@ -647,6 +650,7 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-windows",
+ "image",
  "png 0.18.1",
  "serde",
  "thiserror 2.0.21",

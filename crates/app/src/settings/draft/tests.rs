@@ -50,6 +50,14 @@ fn numeric_values_clamp_and_snap() {
     assert_eq!(draft.config().terminal.scrollback_lines, 12_000);
     draft.set_scrollback(99_999.0);
     assert_eq!(draft.config().terminal.scrollback_lines, 50_000);
+    draft.set_image_memory(100.0);
+    assert_eq!(draft.config().terminal.image_memory_mb, 96);
+    draft.set_image_memory(0.0);
+    assert_eq!(draft.config().terminal.image_memory_mb, 16);
+    draft.set_image_memory(5_000.0);
+    assert_eq!(draft.config().terminal.image_memory_mb, 1024);
+    draft.set_inline_images(false);
+    assert!(!draft.config().terminal.inline_images);
     draft.set_scan_interval(120.0);
     assert_eq!(draft.config().agents.scan_interval_ms, 500);
     draft.set_scan_interval(1_549.0);

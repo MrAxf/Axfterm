@@ -24,7 +24,7 @@ Genera en `dist/`:
 
 | Artefacto | Contenido |
 | --- | --- |
-| `Axfterm-<versión>-win-x64.zip` | `axfterm.exe`, `axfterm.ico`, README, NOTICE y licencias |
+| `Axfterm-<versión>-win-x64.zip` | `axfterm.exe`, `axfterm.ico`, `conpty.dll`, `OpenConsole.exe`, README, NOTICE y licencias |
 | `Axfterm-<versión>-win-x64.msi` | Instalación per-user, menú Inicio, `App Paths` y «Abrir con Axfterm» |
 | `SHA256SUMS.txt` | SHA-256 de cada artefacto |
 
@@ -36,6 +36,12 @@ Genera en `dist/`:
 - **dotnet**: WiX 5.0.2 como herramienta local (`.config/dotnet-tools.json`).
   Sin dotnet se genera solo el zip, con aviso.
 
+`conpty.dll` y `OpenConsole.exe` son la ConPTY de microsoft/terminal
+(vendorizada en `crates/app/assets/conpty/`, ver su README). Van junto al
+`.exe` porque la del sistema filtra Sixel y kitty graphics. `crates/app/build.rs`
+los copia a `target/<perfil>/` y el zip y el MSI los incluyen. Se actualizan
+con `scripts/update-conpty.ps1`.
+
 `scripts/verify-exe-icon.ps1` comprueba que cada imagen del `.ico` está
 íntegra dentro del `.exe`; `package.ps1` aborta si no coincide.
 
@@ -44,3 +50,8 @@ Genera en `dist/`:
 - Sin instancia única: «Abrir con Axfterm» lanza otro proceso que comparte
   `session.json` con la ventana ya abierta, y sus guardados pueden pisarse.
 - El binario no está firmado.
+- Imágenes en línea en Windows: la ConPTY lleva su propio modelo de pantalla
+  y no sabe que una imagen kitty ocupa celdas. Si redibuja por su cuenta (al
+  redimensionar, o con programas que usan la API de consola en vez de VT), el
+  texto posterior puede quedar sobre la imagen. No está comprobado si con
+  Sixel pasa lo mismo.

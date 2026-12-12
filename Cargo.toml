@@ -44,6 +44,13 @@ tracing-subscriber = { version = "=0.3.23", default-features = false, features =
 ] }
 alacritty_terminal = "=0.26.0"
 portable-pty = "=0.9.0"
+# Imágenes en línea (kitty graphics): base64, zlib y PNG. Ya estaban en el
+# grafo vía gpui; se fijan las mismas versiones.
+base64 = "0.22"
+flate2 = "1"
+png = "0.18"
+# Solo los tipos (`RgbaImage`, `Frame`) para crear `RenderImage` en `axf_ui`.
+image = { version = "0.25", default-features = false }
 sysinfo = "=0.40.4"
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",

@@ -2,6 +2,26 @@
 
 Lo más reciente arriba.
 
+- 2026-12-12: imágenes en línea con kitty graphics (principal) y Sixel
+  (respaldo). `axf_core::graphics` separa las secuencias del flujo antes de
+  vte (`splitter`, con estado entre lecturas), las decodifica a BGRA
+  (`kitty`, `sixel`, `decode`: base64, zlib y PNG) y las ancla al grid con
+  celdas de relleno que llevan un hipervínculo interno `axf-img:` y que el
+  scroll, el historial, `ED`/`EL` y el texto mueven o borran como cualquier
+  celda (`placement`). El frame publica `RowUpdate.images`. Los píxeles viajan
+  una vez a la UI (`ImageAdded`) y el almacén los expulsa por memoria cuando
+  ya no se ven (`store`, `ImagesEvicted`). kitty: `a=t/T/p/d/q`, `t=d/f/t`,
+  `f=24/32/100`, `o=z`, `m=1`, `c`/`r`, recorte y `C=1`, sin animación ni
+  placeholders Unicode. DA1 anuncia Sixel (`?62;4;22c`), y se responden
+  `CSI 16 t` y XTSMGRAPHICS. La celda se envía en píxeles de dispositivo. La
+  vista pinta cada tramo recortado (`element/images.rs`) sobre los fondos y
+  bajo selección, texto y cursor. La ConPTY del sistema filtra DCS/APC, así
+  que se distribuye la de microsoft/terminal 1.25
+  (`crates/app/assets/conpty/`, `build.rs` la copia junto al exe; zip y MSI).
+  Config: `terminal.inline_images` y `terminal.image_memory_mb`, también
+  en Ajustes › Terminal (interruptor «Imágenes» y slider de memoria en pasos
+  de 16 MiB; solo afectan a terminales nuevas).
+
 - 2026-12-11: release 0.8.4: cajas y tablas de las TUIs sin hueco entre
   filas.
 

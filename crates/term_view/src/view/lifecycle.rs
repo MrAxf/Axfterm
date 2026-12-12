@@ -4,7 +4,7 @@
 use super::TerminalView;
 use crate::cursor_blink::CursorBlink;
 use crate::debug::DebugRender;
-use crate::element::{GridGeometry, Metrics, pixels_to_u16};
+use crate::element::{GridGeometry, Metrics};
 use crate::ime::ImeState;
 use crate::options::{TerminalOptions, TerminalStyle};
 use crate::palette::ansi_palette;
@@ -70,7 +70,8 @@ impl TerminalView {
             _pump: None,
         };
 
-        match start(&view.metrics, &view.state, cwd, spec, options, cx) {
+        let scale = window.scale_factor();
+        match start(&view.metrics, scale, &view.state, cwd, spec, options, cx) {
             Ok((session, parser, pump)) => {
                 let (focus_in, focus_out) = register_focus_listeners(
                     window,
@@ -98,7 +99,16 @@ impl TerminalView {
     /// Aplica el tamaño que ofrece el elemento de render. Solo el parser y el
     /// PTY cambian de tamaño; el estado sigue pintando el frame anterior hasta
     /// que llega el damage completo. Un mismo tamaño no se repite (debounce).
-    pub(crate) fn observe_bounds(&mut self, bounds: Bounds<Pixels>, cols: usize, rows: usize) {
+    ///
+    /// `scale_factor` convierte la celda a píxeles de dispositivo: al mover la
+    /// ventana a un monitor con otra escala se reenvía aunque el grid no cambie.
+    pub(crate) fn observe_bounds(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        cols: usize,
+        rows: usize,
+        scale_factor: f32,
+    ) {
         let cols = cols.max(1);
         let rows = rows.max(1);
         self.grid_bounds = Some(bounds);
@@ -107,7 +117,8 @@ impl TerminalView {
             cell_width: self.metrics.cell_width,
             line_height: self.metrics.line_height,
         });
-        if self.requested_grid == Some((cols, rows)) {
+        let (cell_width, cell_height) = self.metrics.device_cell(scale_factor);
+        if self.requested_grid == Some((cols, rows, cell_width, cell_height)) {
             return;
         }
         let Some(parser) = &self.parser else {
@@ -117,14 +128,14 @@ impl TerminalView {
         let request = ResizeRequest {
             cols,
             rows,
-            cell_width: pixels_to_u16(self.metrics.cell_width),
-            cell_height: pixels_to_u16(self.metrics.line_height),
+            cell_width,
+            cell_height,
         };
         if !parser.resize(request) {
             // Cola llena: el siguiente frame volverá a intentarlo.
             return;
         }
-        self.requested_grid = Some((cols, rows));
+        self.requested_grid = Some((cols, rows, cell_width, cell_height));
 
         if let Some(session) = &self.session {
             session.resize(PtySizeSpec::new(
@@ -151,6 +162,7 @@ impl Drop for TerminalView {
 /// Abre el PTY, arranca el parser y el bucle que aplica frames en la UI.
 fn start(
     metrics: &Metrics,
+    scale_factor: f32,
     state: &Rc<RefCell<RenderState>>,
     cwd: PathBuf,
     spec: &SpawnSpec,
@@ -161,6 +173,7 @@ fn start(
         restore,
         scrollback,
         focus: _,
+        graphics,
     } = options;
     let (commands, inbox) = async_channel::bounded(64);
     // El PTY arranca con el mismo tamaño que la instantánea restaurada: si
@@ -168,8 +181,7 @@ fn start(
     // la posición del cursor (DSR) recibiría una fila fuera de su vista y se
     // quedaría esperando sin dibujar el prompt (WSL).
     let (initial_cols, initial_rows) = initial_grid(restore.as_ref());
-    let cell_width = pixels_to_u16(metrics.cell_width);
-    let cell_height = pixels_to_u16(metrics.line_height);
+    let (cell_width, cell_height) = metrics.device_cell(scale_factor);
 
     let session = TerminalSession::spawn(
         &cwd,
@@ -195,6 +207,7 @@ fn start(
             cell_height,
             restore,
             scrollback,
+            graphics,
         },
     )?;
 

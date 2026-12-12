@@ -187,6 +187,10 @@ pub struct TerminalConfig {
     /// Guardar el historial de cada terminal al cerrar la app y restaurarlo
     /// (junto con el texto sin enviar) al reabrirla.
     pub restore_history: bool,
+    /// Imágenes en línea: kitty graphics y Sixel.
+    pub inline_images: bool,
+    /// Memoria máxima de imágenes por terminal, en MiB (16–1024).
+    pub image_memory_mb: u32,
 }
 
 impl Default for TerminalConfig {
@@ -200,6 +204,8 @@ impl Default for TerminalConfig {
             cursor_style: CursorStyle::Block,
             cursor_blink: true,
             restore_history: true,
+            inline_images: true,
+            image_memory_mb: 128,
         }
     }
 }

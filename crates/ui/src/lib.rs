@@ -6,6 +6,7 @@ pub mod components;
 pub mod fonts;
 pub mod icons;
 pub mod metrics;
+pub mod raster;
 #[cfg(feature = "studio")]
 pub mod studio;
 

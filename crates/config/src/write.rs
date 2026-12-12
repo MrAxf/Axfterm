@@ -173,6 +173,12 @@ fn apply_terminal(root: &mut Table, base: &Config, draft: &Config) {
         Value::from(terminal.cursor_style.as_str()),
     );
     set_value(table, "cursor_blink", Value::from(terminal.cursor_blink));
+    set_value(table, "inline_images", Value::from(terminal.inline_images));
+    set_value(
+        table,
+        "image_memory_mb",
+        Value::from(i64::from(terminal.image_memory_mb)),
+    );
 }
 
 fn apply_agents(root: &mut Table, base: &Config, draft: &Config) {

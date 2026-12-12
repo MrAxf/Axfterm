@@ -17,6 +17,8 @@ mod files;
 pub(crate) const FINE_STEP: f32 = 0.05;
 /// Paso del historial de terminal.
 pub(crate) const SCROLLBACK_STEP: u32 = 1000;
+/// Paso de la memoria de imágenes en línea, en MiB.
+pub(crate) const IMAGE_MEMORY_STEP: u32 = 16;
 /// Paso del intervalo de escaneo de agentes.
 pub(crate) const SCAN_STEP: u64 = 100;
 
@@ -214,6 +216,19 @@ impl SettingsDraft {
 
     pub(crate) fn set_cursor_blink(&mut self, blink: bool) {
         self.edit(|config| config.terminal.cursor_blink = blink);
+    }
+
+    pub(crate) fn set_inline_images(&mut self, enabled: bool) {
+        self.edit(|config| config.terminal.inline_images = enabled);
+    }
+
+    pub(crate) fn set_image_memory(&mut self, value: f32) {
+        let range = ranges::IMAGE_MEMORY_MB;
+        let steps = (value.max(0.0) / IMAGE_MEMORY_STEP as f32).round() as u32;
+        let value = steps
+            .saturating_mul(IMAGE_MEMORY_STEP)
+            .clamp(*range.start(), *range.end());
+        self.edit(|config| config.terminal.image_memory_mb = value);
     }
 
     pub(crate) fn set_default_profile(&mut self, id: &ProfileId) {

@@ -1,6 +1,6 @@
 //! Opciones de arranque y estilo visual de una terminal.
 
-use axf_core::TerminalSnapshot;
+use axf_core::{GraphicsConfig, TerminalSnapshot};
 use axf_ui::gpui::{Hsla, Pixels, SharedString};
 use axf_ui::theme::TerminalPalette;
 use std::time::Duration;
@@ -45,4 +45,6 @@ pub struct TerminalOptions {
     pub scrollback: usize,
     /// Llevar el foco de teclado a la terminal al crearla.
     pub focus: bool,
+    /// Imágenes en línea (Sixel y kitty graphics).
+    pub graphics: GraphicsConfig,
 }

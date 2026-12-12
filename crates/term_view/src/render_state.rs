@@ -5,10 +5,13 @@
 
 use crate::element::GridRow;
 use axf_core::{
-    CursorSnapshot, ExitInfo, HyperlinkSpan, ModeFlags, ScreenFrame, SelectionSpan, SnapshotCell,
+    CursorSnapshot, ExitInfo, HyperlinkSpan, ImageId, ImagePixels, ImageSpan, ModeFlags,
+    ScreenFrame, SelectionSpan, SnapshotCell,
 };
-use axf_ui::gpui::{CursorStyle, TextRun};
+use axf_ui::gpui::{CursorStyle, RenderImage, TextRun};
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Margen tras una entrada del usuario en el que la salida se considera su
@@ -22,6 +25,13 @@ pub(crate) struct RenderState {
     pub(crate) cells: Vec<Vec<SnapshotCell>>,
     pub(crate) combining: Vec<Vec<(usize, char)>>,
     pub(crate) links: Vec<Vec<HyperlinkSpan>>,
+    /// Tramos de imágenes en línea por fila.
+    pub(crate) images: Vec<Vec<ImageSpan>>,
+    /// Imágenes que el motor anunció y aún no expulsó.
+    pub(crate) textures: HashMap<ImageId, Arc<RenderImage>>,
+    /// Imágenes expulsadas cuya textura hay que soltar del atlas en el
+    /// próximo `paint` (solo allí hay `Window`).
+    pub(crate) dropped: Vec<Arc<RenderImage>>,
     /// Fila shapeada y encajada en la rejilla; `None` = dañada, hay que
     /// volver a shapear.
     pub(crate) cache: Vec<Option<Rc<GridRow>>>,
@@ -57,6 +67,9 @@ impl RenderState {
             cells: vec![vec![SnapshotCell::default(); cols]; rows],
             combining: vec![Vec::new(); rows],
             links: vec![Vec::new(); rows],
+            images: vec![Vec::new(); rows],
+            textures: HashMap::new(),
+            dropped: Vec::new(),
             cache: vec![None; rows],
             cursor: None,
             mode: ModeFlags::default(),
@@ -107,6 +120,7 @@ impl RenderState {
             self.cells = vec![vec![SnapshotCell::default(); self.cols]; self.rows];
             self.combining = vec![Vec::new(); self.rows];
             self.links = vec![Vec::new(); self.rows];
+            self.images = vec![Vec::new(); self.rows];
             self.cache = vec![None; self.rows];
             self.scratch_text.clear();
             self.scratch_runs.clear();
@@ -123,6 +137,7 @@ impl RenderState {
             self.cells[update.line] = cells;
             self.combining[update.line] = update.combining;
             self.links[update.line] = update.links;
+            self.images[update.line] = update.images;
             self.cache[update.line] = None;
         }
 
@@ -131,6 +146,36 @@ impl RenderState {
         self.display_offset = frame.display_offset;
         self.history_size = frame.history_size;
         self.selection = frame.selection;
+    }
+}
+
+impl RenderState {
+    /// Guarda la textura de una imagen nueva del motor.
+    pub(crate) fn add_image(&mut self, image: Arc<ImagePixels>) {
+        // El evento llega con un solo dueño: se mueven los píxeles sin copiar.
+        let ImagePixels {
+            id,
+            width,
+            height,
+            bgra,
+        } = Arc::try_unwrap(image).unwrap_or_else(|shared| (*shared).clone());
+        match axf_ui::raster::bgra_image(width, height, bgra) {
+            Some(texture) => {
+                if let Some(previous) = self.textures.insert(id, texture) {
+                    self.dropped.push(previous);
+                }
+            }
+            None => tracing::warn!(id, width, height, "imagen en línea con búfer inválido"),
+        }
+    }
+
+    /// Suelta las texturas de imágenes que el motor ya no mostrará.
+    pub(crate) fn evict_images(&mut self, ids: &[ImageId]) {
+        for id in ids {
+            if let Some(texture) = self.textures.remove(id) {
+                self.dropped.push(texture);
+            }
+        }
     }
 }
 
@@ -149,6 +194,33 @@ mod tests {
         let text: String = state.cells[0].iter().take(4).map(|cell| cell.ch).collect();
         assert_eq!(text, "hola");
         assert!(state.cache.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn images_travel_from_the_engine_to_textures() {
+        let mut engine = EngineBench::new(10, 3, 8, 16);
+        // RGB negro de 16×16 px: dos celdas en una fila.
+        let payload = "A".repeat(16 * 16 * 3 / 3 * 4);
+        engine.advance(format!("_Ga=T,f=24,s=16,v=16;{payload}\\").as_bytes());
+        let mut frame = engine.frame();
+        let events = std::mem::take(&mut frame.events);
+        let mut state = RenderState::new();
+        state.apply(frame);
+        let mut ids = Vec::new();
+        for event in events {
+            if let axf_core::TerminalEvent::ImageAdded(image) = event {
+                ids.push(image.id);
+                state.add_image(image);
+            }
+        }
+        assert_eq!(ids.len(), 1);
+        assert_eq!(state.images[0].len(), 1);
+        assert_eq!(state.images[0][0].id, ids[0]);
+        assert!(state.textures.contains_key(&ids[0]));
+
+        state.evict_images(&ids);
+        assert!(state.textures.is_empty());
+        assert_eq!(state.dropped.len(), 1);
     }
 
     #[test]

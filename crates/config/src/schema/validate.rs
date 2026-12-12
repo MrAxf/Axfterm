@@ -101,7 +101,11 @@ impl Config {
                 ),
             ));
         }
-        Ok(())
+        check_range(
+            "terminal.image_memory_mb",
+            terminal.image_memory_mb,
+            ranges::IMAGE_MEMORY_MB,
+        )
     }
 
     fn validate_profiles(&self) -> Result<(), ConfigError> {

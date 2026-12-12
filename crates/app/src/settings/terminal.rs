@@ -1,4 +1,5 @@
-//! Sección Terminal: fuente, tamaño, interlineado, historial y cursor.
+//! Sección Terminal: fuente, tamaño, interlineado, historial, cursor e
+//! imágenes en línea.
 
 use axf_ui::components::{SelectField, SwitchField};
 use axf_ui::gpui::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div};
@@ -20,6 +21,17 @@ impl SettingsView {
                 view.update(cx, |this, cx| {
                     this.draft.set_cursor_blink(*checked);
                     this.preview(cx);
+                    cx.notify();
+                })
+                .ok();
+            });
+        let view = cx.entity().downgrade();
+        let images = SwitchField::new("settings-inline-images")
+            .checked(config.terminal.inline_images)
+            .label("Mostrar imágenes (kitty graphics y Sixel)")
+            .on_click(move |checked, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.draft.set_inline_images(*checked);
                     cx.notify();
                 })
                 .ok();
@@ -74,6 +86,23 @@ impl SettingsView {
                 cx,
             ))
             .child(row("Cursor", None, blink, cx))
+            .child(row(
+                "Imágenes",
+                Some("Para yazi, chafa, icat… Solo afecta a terminales nuevas."),
+                images,
+                cx,
+            ))
+            .child(row(
+                "Memoria de imágenes",
+                Some("Máximo por terminal; las que ya no se ven se liberan antes."),
+                slider(
+                    &self.sliders.image_memory,
+                    "Memoria máxima de imágenes por terminal",
+                    format!("{} MiB", config.terminal.image_memory_mb),
+                    cx,
+                ),
+                cx,
+            ))
             .child(hint(
                 format!(
                     "Perfil predeterminado: {default_profile}. Se cambia en la sección Perfiles."

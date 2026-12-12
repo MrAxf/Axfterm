@@ -375,6 +375,7 @@ mod tests {
                 cell_height: 16,
                 restore: None,
                 scrollback: 10_000,
+                graphics: crate::graphics::GraphicsConfig::default(),
             },
         )
         .expect("el parser arranca");

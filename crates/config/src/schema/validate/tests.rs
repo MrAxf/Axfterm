@@ -44,6 +44,13 @@ fn ranges_are_reported_by_field() {
     );
 
     let mut config = Config::default();
+    config.terminal.image_memory_mb = 4;
+    assert_eq!(
+        field_of(config.validate().expect_err("rango")),
+        "terminal.image_memory_mb"
+    );
+
+    let mut config = Config::default();
     config.agents.scan_interval_ms = 100;
     assert_eq!(
         field_of(config.validate().expect_err("rango")),

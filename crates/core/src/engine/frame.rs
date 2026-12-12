@@ -5,6 +5,7 @@ use super::{
     CursorShape, CursorSnapshot, HyperlinkSpan, ModeFlags, MouseMode, RowUpdate, ScreenFrame,
     SelectionSpan,
 };
+use crate::graphics::placement;
 use crate::snapshot;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
@@ -24,7 +25,7 @@ impl TerminalCore {
         let history_size = self.term.grid().history_size();
         // Con historial visible el damage parcial no basta: hay que releer el
         // viewport completo. Es barato comparado con el flujo normal.
-        let force_full = force_full || display_offset > 0;
+        let force_full = force_full || display_offset > 0 || std::mem::take(&mut self.full_damage);
 
         let (full, lines) = if force_full {
             (true, (0..rows).collect::<Vec<_>>())
@@ -113,6 +114,7 @@ impl TerminalCore {
                     cells,
                     combining: collect_combining(row, cols),
                     links: collect_links(row, cols),
+                    images: placement::row_spans(row, cols),
                 }
             })
             .collect();
@@ -183,6 +185,10 @@ fn collect_links(row: &alacritty_terminal::grid::Row<Cell>, cols: usize) -> Vec<
             continue;
         };
         let uri = link.uri();
+        // Las celdas de imagen usan hipervínculos internos: no son enlaces.
+        if uri.starts_with(placement::URI_PREFIX) {
+            continue;
+        }
         match links.last_mut() {
             Some(last) if last.end == column && last.uri.as_str() == uri => last.end += 1,
             _ => links.push(HyperlinkSpan {

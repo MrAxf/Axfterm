@@ -19,6 +19,14 @@ Crates de Rust
 
 Las versiones exactas se fijan en `Cargo.lock`.
 
+Binarios de terceros
+--------------------
+
+- ConPTY de Windows Terminal: `conpty.dll` y `OpenConsole.exe` (MIT,
+  © Microsoft Corporation) — https://github.com/microsoft/terminal
+  Paquete NuGet `Microsoft.Windows.Console.ConPTY`, vendorizado en
+  `crates/app/assets/conpty/` (ver su README).
+
 Assets
 ------
 

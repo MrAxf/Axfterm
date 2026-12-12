@@ -77,10 +77,14 @@ fn terminal_and_agent_scalars_round_trip() {
     let mut draft = base.clone();
     draft.terminal.cursor_style = crate::schema::CursorStyle::Underline;
     draft.terminal.cursor_blink = false;
+    draft.terminal.inline_images = false;
+    draft.terminal.image_memory_mb = 256;
     draft.agents.notify_on_attention = false;
     draft.agents.scan_interval_ms = 1200;
     let text = write_config(&path, &base, &draft).expect("escribe");
     assert!(text.contains("cursor_style = \"underline\""));
+    assert!(text.contains("inline_images = false"));
+    assert!(text.contains("image_memory_mb = 256"));
     assert!(text.contains("enabled = true # comentario en línea"));
     assert!(text.contains("scan_interval_ms = 1200"));
     assert!(text.contains("# mi agente"));

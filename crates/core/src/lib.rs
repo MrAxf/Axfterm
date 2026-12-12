@@ -7,6 +7,7 @@
 use alacritty_terminal::grid::Dimensions;
 
 pub mod engine;
+pub mod graphics;
 pub mod osc;
 pub mod palette;
 pub mod paste;
@@ -22,6 +23,7 @@ pub use engine::{
     SelectionPoint, SelectionSpan, SnapshotCell, SnapshotRequest, TerminalEvent,
     effective_scrollback, spawn_parser,
 };
+pub use graphics::{GraphicsConfig, ImageId, ImagePixels, ImageSpan};
 pub use osc::{ProgramState, ProgramStatus};
 pub use palette::{AnsiPalette, Rgb};
 pub use paste::normalize_paste;

@@ -161,6 +161,14 @@ Tabla de candidatos por plataforma, en segundo plano y escrita una sola vez:
     Solo se lee la tabla con la sección a la vista; `[ports]` en config y
     sección «Puertos» en Ajustes.
 
+12. **M11 Imágenes en línea**: kitty graphics como protocolo principal y
+    Sixel de respaldo (`core/src/graphics/`). Las secuencias se recortan antes
+    de vte y la imagen se ancla con celdas de relleno que llevan un
+    hipervínculo interno, de modo que hereda scroll, historial y borrados de
+    alacritty sin estado paralelo. La vista pinta cada tramo recortado. En
+    Windows se distribuye la ConPTY de microsoft/terminal: la del sistema
+    filtra DCS/APC y contesta DA1 por su cuenta.
+
 ## Rediseño visual («capas con profundidad»)
 
 Objetivo: que la UI deje de verse plana sin perder la regla de que todo color

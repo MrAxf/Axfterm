@@ -6,6 +6,7 @@
 //! - `drawn_glyph`: glifos dibujados como quads: elementos de bloque
 //!   (`block_glyph`, U+2580–U+259F) y cajas (`box_glyph`, U+2500–U+257F).
 //! - `row_glyphs`: glifos encajados en su celda con baseline fija.
+//! - `images`: imágenes en línea (Sixel, kitty graphics) recortadas a sus celdas.
 //!
 //! `prepaint` informa del tamaño a la vista (resize del parser y del PTY) y
 //! shapea solo las filas sin caché; `paint` no shapea nada.
@@ -13,12 +14,13 @@
 mod block_glyph;
 mod box_glyph;
 mod drawn_glyph;
+mod images;
 mod layout;
 mod paint;
 mod row_glyphs;
 mod text;
 
-pub(crate) use layout::{GridGeometry, Metrics, pixels_to_u16};
+pub(crate) use layout::{GridGeometry, Metrics};
 pub(crate) use row_glyphs::GridRow;
 
 use crate::debug::DebugRender;
@@ -264,8 +266,10 @@ impl Element for TerminalElement {
     ) -> Self::PrepaintState {
         let (cols, rows) = self.metrics.grid_for(bounds.size.width, bounds.size.height);
 
-        self.view
-            .update(cx, |view, _| view.observe_bounds(bounds, cols, rows));
+        let scale_factor = window.scale_factor();
+        self.view.update(cx, |view, _| {
+            view.observe_bounds(bounds, cols, rows, scale_factor)
+        });
 
         let (visible, cursor) = {
             let state = self.state.borrow();
@@ -297,6 +301,7 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) {
+        images::drop_evicted(&mut self.state.borrow_mut(), window);
         let state = self.state.borrow();
         // El cursor de ratón solo puede fijarse durante `paint`; se limita al
         // grid para no cambiarlo sobre overlays ni sobre el resto de la ventana.
@@ -320,6 +325,16 @@ impl Element for TerminalElement {
             for row in 0..rows {
                 painter.row_background(&state.cells[row], row, self.debug, window);
             }
+
+            // Imágenes sobre los fondos y bajo selección, texto y cursor.
+            images::paint_images(
+                &state,
+                rows,
+                painter.origin,
+                metrics.cell_width,
+                line_height,
+                window,
+            );
 
             if let Some(selection) = state.selection {
                 for row in 0..rows {

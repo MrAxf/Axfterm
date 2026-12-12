@@ -6,6 +6,7 @@
 use crate::GridSize;
 use crate::engine::terminal_core::TerminalCore;
 use crate::engine::{ParserSetup, ResizeRequest, ScreenFrame, SelectionPoint};
+use crate::graphics::GraphicsConfig;
 use crate::palette::AnsiPalette;
 use crate::pty::PtyWriter;
 use crate::snapshot::{self, TerminalSnapshot};
@@ -61,6 +62,42 @@ impl EngineBench {
         cell_height: u16,
         scrollback: usize,
     ) -> Self {
+        Self::build(
+            cols,
+            rows,
+            cell_width,
+            cell_height,
+            scrollback,
+            GraphicsConfig::default(),
+        )
+    }
+
+    /// Motor con opciones de imágenes explícitas.
+    pub fn with_graphics(
+        cols: usize,
+        rows: usize,
+        cell_width: u16,
+        cell_height: u16,
+        graphics: GraphicsConfig,
+    ) -> Self {
+        Self::build(
+            cols,
+            rows,
+            cell_width,
+            cell_height,
+            SCROLLBACK_LINES,
+            graphics,
+        )
+    }
+
+    fn build(
+        cols: usize,
+        rows: usize,
+        cell_width: u16,
+        cell_height: u16,
+        scrollback: usize,
+        graphics: GraphicsConfig,
+    ) -> Self {
         let written = Arc::new(Mutex::new(Vec::new()));
         let setup = ParserSetup {
             writer: PtyWriter::new(Box::new(CaptureWriter(Arc::clone(&written)))),
@@ -70,6 +107,7 @@ impl EngineBench {
             cell_height,
             restore: None,
             scrollback,
+            graphics,
         };
         Self {
             core: TerminalCore::new(setup),
@@ -94,6 +132,7 @@ impl EngineBench {
             cell_height,
             restore: Some(snapshot),
             scrollback: SCROLLBACK_LINES,
+            graphics: GraphicsConfig::default(),
         };
         Self {
             core: TerminalCore::new(setup),

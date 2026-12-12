@@ -4,6 +4,8 @@ use super::listener::{Listener, WindowMetrics};
 use super::parser_thread::{ParserSetup, ResizeRequest};
 use super::{SelectionPoint, TerminalEvent, effective_scrollback};
 use crate::GridSize;
+use crate::graphics::splitter::{Segment, Splitter};
+use crate::graphics::{CellPixels, Graphics};
 use crate::osc::OscScanner;
 use crate::pty::PtyWriter;
 use crate::snapshot::{self, TerminalSnapshot};
@@ -16,11 +18,17 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-/// Estado del motor: grid, parser VTE, escáner OSC y eventos pendientes.
+/// Estado del motor: grid, parser VTE, escáner OSC, imágenes y eventos
+/// pendientes.
 pub(crate) struct TerminalCore {
     pub(crate) term: Term<Listener>,
     parser: Processor,
     scanner: OscScanner,
+    splitter: Splitter,
+    graphics: Graphics,
+    /// Las imágenes escriben celdas sin pasar por el damage de alacritty: el
+    /// próximo frame debe ser completo.
+    pub(super) full_damage: bool,
     pub(super) events: Rc<RefCell<Vec<TerminalEvent>>>,
     metrics: Arc<Mutex<WindowMetrics>>,
     writer: PtyWriter,
@@ -37,6 +45,7 @@ impl TerminalCore {
             cell_height,
             restore,
             scrollback,
+            graphics,
         } = setup;
         let metrics = Arc::new(Mutex::new(WindowMetrics {
             cols: initial.columns(),
@@ -50,6 +59,7 @@ impl TerminalCore {
             metrics: Arc::clone(&metrics),
             palette,
             events: Rc::clone(&events),
+            advertise_sixel: graphics.enabled,
         };
         // La restauración puede traer un ancho distinto al inicial; el tope de
         // memoria se calcula con el ancho real del primer grid.
@@ -87,6 +97,9 @@ impl TerminalCore {
             term,
             parser,
             scanner: OscScanner::default(),
+            splitter: Splitter::default(),
+            graphics: Graphics::new(graphics),
+            full_damage: false,
             events,
             metrics,
             writer,
@@ -115,13 +128,54 @@ impl TerminalCore {
         snapshot
     }
 
+    /// Alimenta bytes del PTY. Las secuencias de imagen se recortan antes de
+    /// vte y se aplican con el cursor que hay en ese punto del flujo.
     pub(crate) fn advance(&mut self, bytes: &[u8]) {
-        let scan = self.scanner.advance(bytes);
-        for reply in scan.replies {
+        // El separador se saca un momento para poder prestar `self` al sumidero.
+        let mut splitter = std::mem::take(&mut self.splitter);
+        splitter.advance(bytes, &mut |segment| self.apply(segment));
+        self.splitter = splitter;
+    }
+
+    fn apply(&mut self, segment: Segment<'_>) {
+        if let Segment::Text(text) = segment {
+            let scan = self.scanner.advance(text);
+            for reply in scan.replies {
+                let _ = self.writer.write(&reply);
+            }
+            self.events.borrow_mut().extend(scan.events);
+            self.parser.advance(&mut self.term, text);
+            return;
+        }
+        let cell = self.cell_pixels();
+        let outcome = self.graphics.handle(segment, &mut self.term, cell);
+        for reply in outcome.replies {
             let _ = self.writer.write(&reply);
         }
-        self.events.borrow_mut().extend(scan.events);
-        self.parser.advance(&mut self.term, bytes);
+        self.events.borrow_mut().extend(outcome.events);
+        self.full_damage |= outcome.damaged;
+    }
+
+    /// Tamaño de celda y del grid para colocar imágenes.
+    fn cell_pixels(&self) -> CellPixels {
+        let metrics = match self.metrics.lock() {
+            Ok(metrics) => *metrics,
+            Err(poisoned) => *poisoned.into_inner(),
+        };
+        // Sin tamaño conocido (antes del primer resize) se usa una celda típica.
+        let or_default = |value: u16, default: u32| {
+            if value == 0 {
+                default
+            } else {
+                u32::from(value)
+            }
+        };
+        CellPixels {
+            width: or_default(metrics.cell_width, 8),
+            height: or_default(metrics.cell_height, 16),
+            cols: self.term.columns(),
+            rows: self.term.screen_lines(),
+        }
     }
 
     pub(crate) fn resize(&mut self, request: ResizeRequest) {
