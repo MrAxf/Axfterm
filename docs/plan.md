@@ -229,7 +229,37 @@ Tabla de candidatos por plataforma, en segundo plano y escrita una sola vez:
       translúcido y no corta.
     - Studio: escenas `ligatures` y `ligatures-off` con Cascadia Code.
 
-15. **M14 Panel Git en el dock**. Cuarta sección del panel derecho
+15. **M14 Panel Git en el dock** (hecho, 2026-12-12). Decisiones al
+    implementarlo:
+    - El estado (rama, archivos, decoraciones) vive en el modelo para todos
+      los proyectos (`app/model/git/`): local con watcher de `.git` y del
+      árbol (filtrado por el `.gitignore` de la raíz) y sondeo de respaldo
+      de 30 s; WSL por sondeo (`refresh_ms` el proyecto actual, 60 s el
+      resto). El panel solo añade `numstat` cuando está a la vista.
+    - Toda consulta usa `--no-optional-locks` para no quitarle `index.lock` a
+      un agente que trabaja, y las rutas van como pathspec
+      `:(top,literal)`. En WSL, `wsl.exe -e git` (sin shell).
+    - «Conflictos» es el primer grupo, por urgencia. Las carpetas enteras sin
+      seguimiento se muestran como una fila.
+    - La foto del agente es `git stash create` (un commit suelto, sin tocar
+      refs ni árbol) más la lista de sin seguimiento; se toma al pasar a
+      trabajando y se compara cada vez que deja de trabajar, de modo que la
+      tarjeta acumula toda la sesión del agente.
+    - El commit va por stdin (`commit -F -`); Enter en el campo confirma.
+      Con nada preparado, el botón se desactiva (no hay «commit de todo»).
+    - Ajustes › Git tiene los interruptores; `binary`, `pager` y
+      `refresh_ms` se editan en `config.toml`, como en Contenedores.
+    - Atajo `ctrl-alt-shift-g`; en la lista, Espacio prepara/quita, Supr
+      descarta (con confirmación) y Enter abre el diff.
+    - Ampliación (2026-12-13): selector de ramas en la cabecera (cambiar,
+      seguir una remota con `switch --track`, crear con `switch -c`),
+      «Sincronizar» en segundo plano (fetch, pull si va por detrás, push o
+      `push -u`; sin prompts de credenciales, que siguen en pestaña) y
+      commit guiado por pasos según Conventional Commits 1.0.0
+      (`[git] conventional_commits`). El raíl del dock se reordena
+      arrastrando y el orden vive en la sesión.
+
+    Diseño de partida. Cuarta sección del panel derecho
     (`DockPanel::Git` en la tabla `PANELS` de `right_dock/mod.rs`) con su
     propia `Entity` (`app/src/git/`, `GitView`), sobre un crate nuevo
     `crates/git` (`axf_git`, sin GPUI, depende de `files`). Se añade a la

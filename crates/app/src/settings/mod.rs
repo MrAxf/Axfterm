@@ -13,6 +13,7 @@ mod controls;
 pub(crate) mod draft;
 mod files;
 mod footer;
+mod git;
 mod ports;
 mod profiles;
 pub(crate) mod rule_form;
@@ -385,6 +386,7 @@ impl SettingsView {
             SettingsSection::Files => self.render_files(cx),
             SettingsSection::Containers => self.render_containers(cx),
             SettingsSection::Ports => self.render_ports(cx),
+            SettingsSection::Git => self.render_git(cx),
         }
     }
 }
@@ -399,6 +401,7 @@ fn section_icon(section: SettingsSection) -> &'static str {
         SettingsSection::Files => icons::FILE_TREE,
         SettingsSection::Containers => icons::CONTAINER,
         SettingsSection::Ports => icons::PLUG_CONNECTED,
+        SettingsSection::Git => icons::GIT_BRANCH,
     }
 }
 

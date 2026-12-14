@@ -15,6 +15,8 @@ actions!(
         ToggleStatusBar,
         FocusSidebar,
         ToggleDock,
+        MoveDockPanelUp,
+        MoveDockPanelDown,
         ToggleNotifications,
         FocusExplorer,
         RefreshExplorer,
@@ -27,6 +29,17 @@ actions!(
         FocusPorts,
         RefreshPorts,
         ToggleAllPorts,
+        FocusGit,
+        RefreshGit,
+        GitStageAll,
+        GitCommit,
+        GitOpenDiff,
+        GitPush,
+        GitPull,
+        GitFetch,
+        GitSync,
+        GitSwitchBranch,
+        GitCreateBranch,
         OpenPalette,
         AddProject,
         AddWslProject,
@@ -82,7 +95,7 @@ pub(crate) mod settings_section {
     use axf_ui::gpui;
     use axf_ui::gpui::actions;
 
-    actions!(settings_section, [Containers, Ports]);
+    actions!(settings_section, [Containers, Ports, Git]);
 }
 
 /// Acciones internas del panel de ajustes.
@@ -144,6 +157,38 @@ pub(crate) mod containers {
     );
 }
 
+/// Acciones internas de la lista de la sección Git con foco.
+pub(crate) mod git {
+    use axf_ui::gpui;
+    use axf_ui::gpui::actions;
+
+    actions!(
+        git,
+        [
+            Next,
+            Previous,
+            First,
+            Last,
+            Activate,
+            Collapse,
+            Expand,
+            OpenMenu,
+            ToggleStage,
+            Discard,
+            OpenFile,
+            Escape
+        ]
+    );
+}
+
+/// Acciones internas del asistente de commit (Conventional Commits).
+pub(crate) mod commit {
+    use axf_ui::gpui;
+    use axf_ui::gpui::actions;
+
+    actions!(commit, [Next, Previous, Advance, Back, Confirm]);
+}
+
 /// Acciones internas de la sección de puertos con foco.
 pub(crate) mod ports {
     use axf_ui::gpui;
@@ -177,6 +222,12 @@ pub(crate) const EXPLORER_CONTEXT: &str = "Explorer";
 pub(crate) const CONTAINERS_CONTEXT: &str = "Containers";
 /// Contexto de la sección de puertos con foco.
 pub(crate) const PORTS_CONTEXT: &str = "Ports";
+/// Contexto de la lista de la sección Git (no incluye el campo de commit).
+pub(crate) const GIT_CONTEXT: &str = "GitList";
+/// Contexto del selector de ramas de Git.
+pub(crate) const GIT_BRANCHES_CONTEXT: &str = "GitBranches";
+/// Contexto del asistente de commit de Git.
+pub(crate) const GIT_COMMIT_CONTEXT: &str = "GitCommit";
 /// Contexto de la paleta de comandos.
 pub(crate) const PALETTE_CONTEXT: &str = "Palette";
 /// Contexto del diálogo de proyecto WSL.
@@ -368,6 +419,18 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
         ToggleDock
     ),
     spec!(
+        "dock.move_panel_up",
+        "Panel derecho: subir la sección activa en el raíl",
+        [],
+        MoveDockPanelUp
+    ),
+    spec!(
+        "dock.move_panel_down",
+        "Panel derecho: bajar la sección activa en el raíl",
+        [],
+        MoveDockPanelDown
+    ),
+    spec!(
         "notifications.toggle",
         "Notificaciones",
         [],
@@ -429,6 +492,37 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
         [],
         ToggleAllPorts
     ),
+    spec!("git.focus", "Git", ["ctrl-alt-shift-g"], FocusGit),
+    spec!("git.refresh", "Git: refrescar", [], RefreshGit),
+    spec!(
+        "git.stage_all",
+        "Git: preparar todos los cambios",
+        [],
+        GitStageAll
+    ),
+    spec!("git.commit", "Git: confirmar (commit)…", [], GitCommit),
+    spec!(
+        "git.open_diff",
+        "Git: ver el diff del archivo seleccionado",
+        [],
+        GitOpenDiff
+    ),
+    spec!("git.push", "Git: push", [], GitPush),
+    spec!("git.pull", "Git: pull", [], GitPull),
+    spec!("git.fetch", "Git: fetch", [], GitFetch),
+    spec!(
+        "git.sync",
+        "Git: sincronizar con el remoto (pull + push)",
+        [],
+        GitSync
+    ),
+    spec!(
+        "git.switch_branch",
+        "Git: cambiar de rama…",
+        [],
+        GitSwitchBranch
+    ),
+    spec!("git.create_branch", "Git: crear rama…", [], GitCreateBranch),
     spec!(
         "sidebar.show_all",
         "Ver todas las terminales",
@@ -516,12 +610,21 @@ const ACTION_ICONS: &[(&str, &str)] = &[
     ("sidebar.show_", icons::FILTER),
     ("sidebar.", icons::SIDEBAR),
     ("statusbar.", icons::MENU),
+    ("dock.move_panel_up", icons::CHEVRON_UP),
+    ("dock.move_panel_down", icons::CHEVRON_DOWN),
     ("dock.", icons::DOCK_EXPAND),
     ("notifications.", icons::BELL),
     ("explorer.", icons::FILE_TREE),
     ("containers.compose_", icons::STACK),
     ("containers.", icons::CONTAINER),
     ("ports.", icons::PLUG_CONNECTED),
+    ("git.commit", icons::GIT_COMMIT),
+    ("git.sync", icons::GIT_SYNC),
+    ("git.create_branch", icons::GIT_BRANCH_PLUS),
+    ("git.open_diff", icons::FILE_DIFF),
+    ("git.push", icons::ARROW_BAR_UP),
+    ("git.pull", icons::ARROW_BAR_DOWN),
+    ("git.", icons::GIT_BRANCH),
     ("project.add_wsl", icons::BRAND_LINUX),
     ("project.", icons::FOLDER_PLUS),
     ("palette.", icons::SEARCH),

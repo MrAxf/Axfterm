@@ -157,6 +157,10 @@ impl ExplorerView {
             RowKind::Dir { expanded } => (Some(expanded), file_icons::for_dir(expanded)),
             _ => (None, file_icons::for_file(&row.name)),
         };
+        let badge = self
+            .project
+            .and_then(|project| self.model.read(cx).git_badge(project, &row.rel));
+        let ui = theme::tokens(cx);
         let this = cx.entity().downgrade();
         let toggle = this.clone();
         let click_row = row.clone();
@@ -167,6 +171,15 @@ impl ExplorerView {
             .disclosure_lane(true)
             .icon(icon)
             .dimmed(row.symlink)
+            .label_color(badge.map(|badge| crate::git::badge_color(badge, &ui)))
+            .when_some(badge, |list_row, badge| {
+                list_row.trailing(
+                    div()
+                        .text_size(theme::metrics(cx).palette_detail_size())
+                        .text_color(crate::git::badge_color(badge, &ui))
+                        .child(if row.is_dir() { "•" } else { badge.letter() }),
+                )
+            })
             .selected(selected)
             .focused(selected && focused)
             .on_click(move |event: &ClickEvent, window, cx| {

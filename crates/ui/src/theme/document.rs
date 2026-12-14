@@ -107,6 +107,18 @@ pub struct ThemeUiDocument {
     /// Superficie de los laterales (sidebar y panel derecho).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar: Option<String>,
+    /// Decoración git: añadido.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_added: Option<String>,
+    /// Decoración git: modificado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_modified: Option<String>,
+    /// Decoración git: borrado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_deleted: Option<String>,
+    /// Decoración git: en conflicto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_conflict: Option<String>,
 }
 
 /// Sección `[terminal]`.
@@ -164,6 +176,10 @@ impl ThemeDocument {
                 focus: Some(hex(ui.focus)),
                 chrome: Some(hex(ui.chrome)),
                 sidebar: Some(hex(ui.sidebar)),
+                git_added: Some(hex(ui.git_added)),
+                git_modified: Some(hex(ui.git_modified)),
+                git_deleted: Some(hex(ui.git_deleted)),
+                git_conflict: Some(hex(ui.git_conflict)),
             },
             terminal: ThemeTerminalDocument {
                 foreground: hex(terminal.foreground),
@@ -310,6 +326,10 @@ fn resolve(document: ThemeDocument, source: &str, label: &str) -> Result<Theme, 
     let focus = fields.optional(ui.focus.as_deref(), "focus");
     let chrome = fields.optional(ui.chrome.as_deref(), "chrome");
     let sidebar = fields.optional(ui.sidebar.as_deref(), "sidebar");
+    let git_added = fields.optional(ui.git_added.as_deref(), "git_added");
+    let git_modified = fields.optional(ui.git_modified.as_deref(), "git_modified");
+    let git_deleted = fields.optional(ui.git_deleted.as_deref(), "git_deleted");
+    let git_conflict = fields.optional(ui.git_conflict.as_deref(), "git_conflict");
 
     let terminal = &document.terminal;
     if terminal.ansi.len() != 16 {
@@ -384,6 +404,10 @@ fn resolve(document: ThemeDocument, source: &str, label: &str) -> Result<Theme, 
     ui_source.focus = focus;
     ui_source.chrome = chrome;
     ui_source.sidebar = sidebar;
+    ui_source.git_added = git_added;
+    ui_source.git_modified = git_modified;
+    ui_source.git_deleted = git_deleted;
+    ui_source.git_conflict = git_conflict;
 
     let terminal = TerminalPalette::new(
         term_foreground.to_hsla(),

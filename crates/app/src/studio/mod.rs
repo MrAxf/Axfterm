@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use axf_ui::gpui::{Action, AnyWindowHandle, App, AsyncApp, Context, Entity, Window};
 
-use crate::actions::{FocusContainers, FocusPorts, OpenPalette};
+use crate::actions::{FocusContainers, FocusExplorer, FocusGit, FocusPorts, OpenPalette};
 use crate::model::Startup;
 use crate::settings::draft::SettingsSection;
 use crate::workspace_view::WorkspaceView;
@@ -75,6 +75,8 @@ const SCENES: &[(&str, Scene)] = &[
         Scene::Action(|| Box::new(FocusContainers)),
     ),
     ("dock-ports", Scene::Action(|| Box::new(FocusPorts))),
+    ("dock-git", Scene::Action(|| Box::new(FocusGit))),
+    ("dock-explorer", Scene::Action(|| Box::new(FocusExplorer))),
     ("settings", Scene::Settings(SettingsSection::Appearance)),
     (
         "settings-terminal",

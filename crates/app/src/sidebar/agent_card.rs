@@ -6,12 +6,13 @@ use std::rc::Rc;
 use std::time::SystemTime;
 
 use axf_agents::AgentState;
+use axf_git::LineStat;
 use axf_ui::components::Tone;
 use axf_ui::gpui;
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    App, ClickEvent, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString,
-    Styled as _, Window, div,
+    App, ClickEvent, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use axf_ui::theme;
 
@@ -28,7 +29,11 @@ pub(crate) struct AgentCard {
     icon: &'static str,
     entry: TabEntry,
     agent: AgentBadge,
+    /// Lo que tocó el agente (líneas y archivos) y qué hace el clic.
+    changes: Option<(LineStat, usize, ChangesHandler)>,
 }
+
+type ChangesHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 impl AgentCard {
     pub(crate) fn new(
@@ -42,7 +47,20 @@ impl AgentCard {
             icon,
             entry,
             agent,
+            changes: None,
         }
+    }
+
+    /// «+N −M en K archivos» con lo que tocó el agente; el clic abre el
+    /// panel Git filtrado.
+    pub(crate) fn changes(
+        mut self,
+        changes: Option<(LineStat, usize)>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.changes =
+            changes.map(|(stat, files)| (stat, files, Rc::new(handler) as ChangesHandler));
+        self
     }
 
     pub(crate) fn selected(mut self, selected: bool) -> Self {
@@ -136,6 +154,41 @@ impl RenderOnce for AgentCard {
         let detail = detail_line(metrics, metrics.palette_detail_size())
             .children(attention)
             .child(ellipsis(detail_color, detail_text(&agent)))
+            .when_some(self.changes, |this, (stat, files, handler)| {
+                let noun = if files == 1 { "archivo" } else { "archivos" };
+                this.child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "{}-changes",
+                            self.entry.tab.get()
+                        )))
+                        .flex()
+                        .flex_shrink_0()
+                        .gap(metrics.spacing_xxs())
+                        .px(metrics.spacing_xs())
+                        .rounded(metrics.radius_sm())
+                        .cursor_pointer()
+                        .hover(move |this| this.bg(ui.ghost_hover))
+                        .text_size(metrics.palette_meta_size())
+                        .text_color(ui.muted)
+                        .child(
+                            div()
+                                .text_color(ui.git_added)
+                                .child(format!("+{}", stat.added)),
+                        )
+                        .child(
+                            div()
+                                .text_color(ui.git_deleted)
+                                .child(format!("−{}", stat.removed)),
+                        )
+                        .child(format!("en {files} {noun}"))
+                        .tooltip(axf_ui::components::text_tooltip("Ver en el panel Git"))
+                        .on_click(move |event, window, cx| {
+                            cx.stop_propagation();
+                            handler(event, window, cx);
+                        }),
+                )
+            })
             .when_some(agent.progress, |this, progress| {
                 this.child(
                     div()

@@ -9,6 +9,7 @@ mod close;
 mod commands;
 mod containers;
 mod dock;
+mod git;
 mod launch_agent;
 mod notices;
 mod open_file;
@@ -37,6 +38,8 @@ pub(crate) use agents::AgentHost;
 pub(crate) use close::{CloseSummary, CloseTarget};
 use containers::ContainerCliTracker;
 pub(crate) use containers::LifecycleCommand;
+use git::GitHost;
+pub(crate) use git::{BranchChoice, GitLoad};
 pub(crate) use notices::{LoggedNotice, Notice, NoticeLog};
 use persist::Persist;
 pub(crate) use ports::PortOwner;
@@ -76,6 +79,8 @@ pub(crate) enum ModelEvent {
     ConfirmClose(CloseTarget),
     /// Hay una ruta que revelar en el explorador (`take_pending_reveal`).
     RevealPending,
+    /// Abrir el panel Git con lo que tocó el agente de la pestaña.
+    ShowAgentChanges(TabId),
 }
 
 /// Estado compartido de la ventana.
@@ -121,6 +126,8 @@ pub(crate) struct AppModel {
     /// Procesos del último escaneo: atribuyen cada puerto en escucha a su
     /// pestaña o proyecto.
     processes: ProcessDirectory,
+    /// Estado git de cada proyecto y fotos de los agentes.
+    git: GitHost,
     /// Historial guardado de las terminales.
     history: HistoryStore,
     /// Terminales restauradas de la sesión que aún pueden tener historial.
@@ -185,6 +192,7 @@ impl AppModel {
             busy_tabs: HashSet::new(),
             container_cli: ContainerCliTracker::default(),
             processes: ProcessDirectory::default(),
+            git: GitHost::default(),
             history: startup.history,
             restorable,
             launched: HashMap::new(),
@@ -200,6 +208,7 @@ impl AppModel {
         model.start_agent_scanner(cx);
         model.start_quota_refresh(cx);
         model.watch_config(cx);
+        model.start_git(cx);
         model
     }
 

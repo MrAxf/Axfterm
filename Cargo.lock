@@ -625,6 +625,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "axf_git"
+version = "0.8.6"
+dependencies = [
+ "async-channel",
+ "axf_files",
+ "ignore",
+ "notify",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "axf_ports"
 version = "0.8.6"
 dependencies = [
@@ -679,6 +690,7 @@ dependencies = [
  "axf_containers",
  "axf_core",
  "axf_files",
+ "axf_git",
  "axf_ports",
  "axf_term_view",
  "axf_ui",

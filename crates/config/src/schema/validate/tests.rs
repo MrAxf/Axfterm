@@ -389,6 +389,34 @@ fn containers_are_validated_by_field() {
 }
 
 #[test]
+fn git_is_validated_by_field() {
+    let mut config = Config::default();
+    config.git.binary = r"C:\Program Files\Git\bin\git.exe".into();
+    assert_eq!(
+        field_of(config.validate().expect_err("espacios")),
+        "git.binary"
+    );
+
+    let mut config = Config::default();
+    config.git.refresh_ms = 10;
+    assert_eq!(
+        field_of(config.validate().expect_err("rango")),
+        "git.refresh_ms"
+    );
+
+    let mut config = Config::default();
+    config.git.pager = "delta\n--x".into();
+    assert_eq!(
+        field_of(config.validate().expect_err("control")),
+        "git.pager"
+    );
+
+    let mut config = Config::default();
+    config.git.pager = "delta --side-by-side".into();
+    config.validate().expect("válido");
+}
+
+#[test]
 fn ports_refresh_is_validated() {
     let mut config = Config::default();
     config.ports.refresh_ms = 100;

@@ -36,6 +36,7 @@ pub struct ListRow {
     focused: bool,
     dimmed: bool,
     emphasis: bool,
+    label_color: Option<crate::gpui::Hsla>,
     trailing: Option<AnyElement>,
     actions: Option<AnyElement>,
     on_click: Option<ClickHandler>,
@@ -57,6 +58,7 @@ impl ListRow {
             focused: false,
             dimmed: false,
             emphasis: false,
+            label_color: None,
             trailing: None,
             actions: None,
             on_click: None,
@@ -67,6 +69,12 @@ impl ListRow {
     /// Texto secundario a la derecha de la etiqueta (ruta, perfil).
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());
+        self
+    }
+
+    /// Color de la etiqueta (decoraciones git). Manda sobre `dimmed`.
+    pub fn label_color(mut self, color: Option<crate::gpui::Hsla>) -> Self {
+        self.label_color = color;
         self
     }
 
@@ -168,7 +176,9 @@ impl RenderOnce for ListRow {
         let ui = state.theme.ui;
         let metrics = state.metrics;
         let group = SharedString::from(format!("{}-group", self.id));
-        let text_color = if self.dimmed { ui.muted } else { ui.text };
+        let text_color = self
+            .label_color
+            .unwrap_or(if self.dimmed { ui.muted } else { ui.text });
         let token_icon = if self.selected { ui.text } else { ui.muted };
         let lane = metrics.icon_lg();
 

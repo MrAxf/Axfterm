@@ -301,6 +301,22 @@ fn containers_section_round_trips() {
 }
 
 #[test]
+fn git_section_round_trips() {
+    let (dir, path, base) = prepare("git");
+    let mut draft = base.clone();
+    draft.git.pager = "delta --side-by-side".into();
+    draft.git.sidebar_branch = false;
+    draft.git.conventional_commits = false;
+    draft.git.refresh_ms = 5000;
+    let text = write_config(&path, &base, &draft).expect("escribe");
+    assert!(text.contains("[git]"));
+    assert!(text.contains("pager = \"delta --side-by-side\""));
+    assert!(text.contains("conventional_commits = false"));
+    assert_eq!(parse_str(&text, "releído").expect("válido"), draft);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn ports_section_round_trips() {
     let (dir, path, base) = prepare("ports");
     let mut draft = base.clone();

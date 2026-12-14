@@ -6,6 +6,7 @@ use super::files::{
     MAX_RULE_ACTIONS,
 };
 use super::font_features::{MAX_FONT_FEATURES, parse_font_feature};
+use super::git::{MAX_GIT_BINARY_CHARS, MAX_GIT_PAGER_CHARS};
 use super::keymap::MAX_KEYMAP_ENTRIES;
 use super::ranges;
 use super::{CONFIG_SCHEMA_VERSION, Config, MAX_CUSTOM_AGENTS, MAX_SCROLLBACK_LINES};
@@ -38,7 +39,24 @@ impl Config {
         self.validate_keymap()?;
         self.validate_files()?;
         self.validate_containers()?;
-        self.validate_ports()
+        self.validate_ports()?;
+        self.validate_git()
+    }
+
+    fn validate_git(&self) -> Result<(), ConfigError> {
+        let git = &self.git;
+        check_line("git.binary", &git.binary, MAX_GIT_BINARY_CHARS)?;
+        // Se escribe tal cual en la shell de la pestaña (diff, push…).
+        if git.binary.chars().any(char::is_whitespace) {
+            return Err(ConfigError::field(
+                "git.binary",
+                "usa un nombre del PATH o una ruta sin espacios",
+            ));
+        }
+        if !git.pager.trim().is_empty() {
+            check_line("git.pager", &git.pager, MAX_GIT_PAGER_CHARS)?;
+        }
+        check_range("git.refresh_ms", git.refresh_ms, ranges::GIT_REFRESH_MS)
     }
 
     fn validate_ports(&self) -> Result<(), ConfigError> {

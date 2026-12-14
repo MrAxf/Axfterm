@@ -1,12 +1,12 @@
 //! Workspace de demostración de Studio: tres proyectos, tres paneles y
 //! agentes sintéticos en todos los estados interesantes.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use axf_agents::{AgentState, AttentionKind};
 use axf_config::Config;
-use axf_workspace::{Branch, ProjectHost, SplitAxis, TabId, Workspace};
+use axf_workspace::{Branch, ProjectHost, ProjectId, SplitAxis, TabId, Workspace};
 
 /// Agente sintético que se siembra en una pestaña de la demo.
 #[derive(Clone, Debug)]
@@ -27,6 +27,8 @@ pub(crate) struct Seed {
     pub(crate) agents: Vec<SeededAgent>,
     /// Pestañas de shell en las que se escribe algo para que no estén vacías.
     pub(crate) shells: Vec<TabId>,
+    /// Pestaña de agente y raíz de su repo: su tarjeta muestra lo tocado.
+    pub(crate) agent_changes: Option<(TabId, ProjectId, PathBuf)>,
 }
 
 /// Demo construida antes de abrir la ventana.
@@ -59,6 +61,12 @@ pub(crate) fn demo(home: &Path, config: &Config) -> anyhow::Result<Demo> {
     let atlas = project("atlas")?;
     let web = project("web-app")?;
     let infra = project("infra")?;
+    // Cada proyecto es su propio repo (si no, heredarían el que contenga
+    // la carpeta de Studio); solo atlas tiene cambios.
+    let atlas_root = home.join("projects").join("atlas");
+    seed_git_repo(&atlas_root, true);
+    seed_git_repo(&home.join("projects").join("web-app"), false);
+    seed_git_repo(&home.join("projects").join("infra"), false);
 
     let first = workspace.focused().pane;
     let shell = workspace
@@ -140,8 +148,71 @@ pub(crate) fn demo(home: &Path, config: &Config) -> anyhow::Result<Demo> {
         seed: Seed {
             agents,
             shells: vec![shell, server],
+            agent_changes: Some((claude, atlas, atlas_root)),
         },
     })
+}
+
+/// Convierte `root` en un repo con un commit y, con `dirty`, cambios de
+/// todos los tipos (preparado, modificado, borrado y sin seguimiento) para
+/// el panel Git. Sin git instalado se queda como carpeta normal.
+fn seed_git_repo(root: &Path, dirty: bool) {
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args([
+                "-c",
+                "user.name=Studio",
+                "-c",
+                "user.email=studio@axfterm.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output();
+        match output {
+            Ok(output) if output.status.success() => true,
+            Ok(output) => {
+                tracing::warn!(
+                    "studio: git {args:?}: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+                false
+            }
+            Err(error) => {
+                tracing::warn!("studio: git no disponible: {error}");
+                false
+            }
+        }
+    };
+    // La carpeta de Studio sobrevive entre capturas: se parte de cero.
+    let _ = std::fs::remove_dir_all(root.join(".git"));
+    let _ = std::fs::remove_file(root.join("docs").join("notas.md"));
+    let write = |rel: &str, text: &str| {
+        let _ = std::fs::write(root.join(rel), text);
+    };
+    write("src/main.rs", "fn main() {\n    atlas::run();\n}\n");
+    write("src/lib.rs", "pub fn run() {}\n");
+    if !(git(&["init", "-q", "-b", "main"])
+        && git(&["add", "-A"])
+        && git(&["commit", "-q", "-m", "inicial"])
+        && dirty)
+    {
+        return;
+    }
+    write(
+        "src/lib.rs",
+        "//! Atlas.\n\npub fn run() {\n    parse();\n}\n\nfn parse() {}\n",
+    );
+    write("Cargo.toml", "[package]\nname = \"atlas\"\n");
+    git(&["add", "Cargo.toml"]);
+    write(
+        "src/main.rs",
+        "fn main() {\n    atlas::run();\n    atlas::run();\n}\n",
+    );
+    let _ = std::fs::remove_file(root.join("CHANGELOG.md"));
+    write("docs/notas.md", "# Notas\n\nPendiente: OSC 133.\n");
 }
 
 /// Momento de inicio de un agente sembrado.

@@ -46,9 +46,31 @@ pub fn command(distro: &str, args: &[&str]) -> Command {
 }
 
 /// Ejecuta sin ventana, leyendo stdout/stderr en hilos y con timeout.
-pub fn run(mut command: Command, timeout: Duration) -> Result<Output, WslError> {
+pub fn run(command: Command, timeout: Duration) -> Result<Output, WslError> {
+    run_inner(command, timeout, None)
+}
+
+/// Como [`run`], pero escribe `input` en la entrada estándar del proceso
+/// (p. ej. el mensaje de `git commit -F -`).
+pub fn run_with_input(
+    command: Command,
+    input: &[u8],
+    timeout: Duration,
+) -> Result<Output, WslError> {
+    run_inner(command, timeout, Some(input.to_vec()))
+}
+
+fn run_inner(
+    mut command: Command,
+    timeout: Duration,
+    input: Option<Vec<u8>>,
+) -> Result<Output, WslError> {
     command
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
@@ -60,6 +82,14 @@ pub fn run(mut command: Command, timeout: Duration) -> Result<Output, WslError> 
     let mut child = command
         .spawn()
         .map_err(|error| WslError::NotAvailable(error.to_string()))?;
+    // La entrada se escribe en otro hilo y se cierra al terminar, para que
+    // el proceso vea EOF sin bloquear la espera.
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        std::thread::spawn(move || {
+            use std::io::Write as _;
+            let _ = stdin.write_all(&input);
+        });
+    }
     // Lectura en hilos aparte: una carpeta enorme llenaría la tubería y el
     // proceso no terminaría nunca mientras se espera.
     let stdout = child.stdout.take().map(drain);

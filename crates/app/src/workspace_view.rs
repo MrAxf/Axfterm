@@ -15,6 +15,7 @@ use axf_workspace::{Direction, SplitAxis};
 
 use crate::actions::{self, WORKSPACE_CONTEXT};
 use crate::close_dialog::CloseDialog;
+use crate::git::{CommitWizard, CommitWizardEvent};
 use crate::model::{AppModel, CloseTarget, ModelEvent};
 use crate::notifications::{NotificationsEvent, NotificationsView};
 use crate::palette::{Palette, PaletteCommand, PaletteEvent};
@@ -59,6 +60,10 @@ enum Overlay {
     },
     Close {
         view: Entity<CloseDialog>,
+        _subscription: Subscription,
+    },
+    Commit {
+        view: Entity<CommitWizard>,
         _subscription: Subscription,
     },
 }
@@ -114,6 +119,21 @@ impl WorkspaceView {
                     }
                     ModelEvent::ConfigFileChanged => {}
                     ModelEvent::ConfirmClose(target) => this.confirm_close(*target, window, cx),
+                    ModelEvent::ShowAgentChanges(tab) => {
+                        let target = model.read(cx).agent_changes(*tab).map(|changes| {
+                            let label = model
+                                .read(cx)
+                                .agents
+                                .badge(*tab)
+                                .map_or_else(|| "el agente".to_owned(), |badge| badge.label);
+                            (changes.project, changes.touched.paths(), label)
+                        });
+                        if let Some((project, paths, label)) = target {
+                            this.right_dock.update(cx, |dock, cx| {
+                                dock.show_git_filtered(project, paths, label, cx)
+                            });
+                        }
+                    }
                     ModelEvent::RevealPending => {
                         let reveal = model.update(cx, |model, _| model.take_pending_reveal());
                         if let Some((project, rel)) = reveal {
@@ -131,6 +151,9 @@ impl WorkspaceView {
                 window,
                 |this, _, event, window, cx| match event {
                     RightDockEvent::Dismiss => this.focus_terminal(window, cx),
+                    RightDockEvent::OpenCommit(wizard) => {
+                        this.open_commit(wizard.clone(), window, cx)
+                    }
                 },
             ),
         ];
@@ -170,6 +193,27 @@ impl WorkspaceView {
         }
         self.overlay = None;
         self.focus_terminal(window, cx);
+        cx.notify();
+    }
+
+    /// Abre el asistente de commit (de la sección Git) en un modal. Cerrarlo
+    /// conserva el borrador: el asistente es de la sección.
+    fn open_commit(
+        &mut self,
+        wizard: Entity<CommitWizard>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let subscription = cx.subscribe_in(&wizard, window, |this, _, event, window, cx| {
+            if let CommitWizardEvent::Dismiss = event {
+                this.close_overlay(window, cx);
+            }
+        });
+        wizard.update(cx, |wizard, cx| wizard.focus_step(window, cx));
+        self.overlay = Some(Overlay::Commit {
+            view: wizard,
+            _subscription: subscription,
+        });
         cx.notify();
     }
 
@@ -470,6 +514,7 @@ impl Render for WorkspaceView {
             Overlay::Settings { view, .. } => view.clone().into_any_element(),
             Overlay::Rename { view, .. } => view.clone().into_any_element(),
             Overlay::Close { view, .. } => view.clone().into_any_element(),
+            Overlay::Commit { view, .. } => view.clone().into_any_element(),
         });
         let notices = self.render_notices(cx);
         let notifications = self.render_notifications(cx);
@@ -623,6 +668,11 @@ impl Render for WorkspaceView {
             .on_action(
                 cx.listener(|this, _: &actions::settings_section::Ports, window, cx| {
                     this.open_settings_at(SettingsSection::Ports, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::settings_section::Git, window, cx| {
+                    this.open_settings_at(SettingsSection::Git, window, cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &actions::OpenSettings, window, cx| {

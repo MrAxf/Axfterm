@@ -11,6 +11,9 @@ impl AppModel {
     pub(crate) fn studio_seed(&mut self, seed: Seed, cx: &mut Context<'_, Self>) {
         self.agents.seed(&seed.agents);
         self.studio_shells = seed.shells;
+        if let Some((tab, project, root)) = seed.agent_changes {
+            self.studio_agent_changes(tab, project, &root);
+        }
         cx.notify();
     }
 

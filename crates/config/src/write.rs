@@ -99,6 +99,7 @@ fn write_document(
     apply_files(root, base, draft);
     apply_containers(root, base, draft);
     apply_ports(root, base, draft);
+    apply_git(root, base, draft);
     apply_keymap(root, &keymap, &base.keymap, &draft.keymap);
     apply_profiles(root, base, draft);
 
@@ -281,6 +282,35 @@ fn apply_containers(root: &mut Table, base: &Config, draft: &Config) {
         table,
         "logs_tail",
         Value::from(i64::from(containers.logs_tail)),
+    );
+}
+
+fn apply_git(root: &mut Table, base: &Config, draft: &Config) {
+    if base.git == draft.git {
+        return;
+    }
+    let Some(table) = ensure_table(root, "git") else {
+        return;
+    };
+    let git = &draft.git;
+    set_value(table, "enabled", Value::from(git.enabled));
+    set_value(table, "binary", Value::from(git.binary.as_str()));
+    set_value(table, "pager", Value::from(git.pager.as_str()));
+    set_value(
+        table,
+        "explorer_decorations",
+        Value::from(git.explorer_decorations),
+    );
+    set_value(table, "sidebar_branch", Value::from(git.sidebar_branch));
+    set_value(
+        table,
+        "conventional_commits",
+        Value::from(git.conventional_commits),
+    );
+    set_value(
+        table,
+        "refresh_ms",
+        Value::from(i64::try_from(git.refresh_ms).unwrap_or(i64::MAX)),
     );
 }
 

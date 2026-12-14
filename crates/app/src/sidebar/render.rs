@@ -111,8 +111,17 @@ impl SidebarView {
                         model.request_close(CloseTarget::Tab(tab), window, cx)
                     });
                 };
+                let changes = self
+                    .model
+                    .read(cx)
+                    .agent_changes(tab)
+                    .map(|changes| (changes.total(), changes.files()));
+                let show_changes = self.model.clone();
                 match entry.agent.clone() {
                     Some(agent) => AgentCard::new(id, icon, entry.clone(), agent)
+                        .changes(changes, move |_, _, cx| {
+                            show_changes.update(cx, |model, cx| model.show_agent_changes(tab, cx));
+                        })
                         .selected(*active)
                         .focused(keyboard)
                         .on_click(on_click)
@@ -171,6 +180,14 @@ impl SidebarView {
                 .child(count.to_string())
                 .into_any_element(),
         };
+        // Rama git (si está activada) y distro WSL, en ese orden.
+        let branch = self.model.read(cx).git_branch(project);
+        let detail = match (&branch, host) {
+            (Some(branch), Some(host)) => Some(format!("{branch} · {host}")),
+            (Some(branch), None) => Some(branch.clone()),
+            (None, Some(host)) => Some(host.clone()),
+            (None, None) => None,
+        };
         ListRow::new(format!("project-{}", project.get()), name.clone())
             .disclosure((!empty).then_some(*expanded))
             .disclosure_lane(true)
@@ -180,8 +197,10 @@ impl SidebarView {
             } else {
                 icons::FOLDER
             })
-            .when_some(host.clone(), |row, host| row.detail(host))
-            .when(empty && host.is_none(), |row| row.detail("Sin terminales"))
+            .when_some(detail, |row, detail| row.detail(detail))
+            .when(empty && host.is_none() && branch.is_none(), |row| {
+                row.detail("Sin terminales")
+            })
             .focused(keyboard)
             .trailing(trailing)
             .actions(

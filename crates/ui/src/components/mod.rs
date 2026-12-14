@@ -39,7 +39,7 @@ pub use button::{Button, ButtonVariant};
 pub use empty::EmptyState;
 pub use icon::{Icon, IconSize, ProfileIcon, ProfileIconSource};
 pub use icon_button::IconButton;
-pub use input::TextField;
+pub use input::{TextArea, TextField};
 pub use kbd::Kbd;
 pub use launch_button::{LaunchButton, quota_tone};
 pub use list_row::ListRow;

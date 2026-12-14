@@ -11,7 +11,7 @@
 //! - `menu`: menú contextual (clic derecho y teclado).
 //! - `render`: cabecera, filas y estados vacíos.
 
-mod file_icons;
+pub(crate) mod file_icons;
 mod menu;
 mod render;
 pub(crate) mod tree;
@@ -63,6 +63,9 @@ pub(crate) struct ExplorerView {
     pending_reveal: Option<String>,
     watcher: Option<Task<()>>,
     menu: Option<KeyboardMenu>,
+    /// Revisión del estado git y decoraciones activas del último pintado:
+    /// si cambian, se repinta.
+    git_mark: Option<(u64, bool)>,
 }
 
 impl std::fmt::Debug for ExplorerView {
@@ -99,6 +102,7 @@ impl ExplorerView {
             pending_reveal: None,
             watcher: None,
             menu: None,
+            git_mark: None,
         };
         view.sync(cx);
         view
@@ -155,6 +159,11 @@ impl ExplorerView {
             .or_else(|| model.workspace.projects().first().map(|project| project.id));
         let location = project.and_then(|id| model.project_location(id));
         let options = model.list_options();
+        let git_mark = project
+            .and_then(|id| model.git(id))
+            .map(|git| (git.revision, model.config.git.explorer_decorations));
+        let repaint = git_mark != self.git_mark;
+        self.git_mark = git_mark;
         if project != self.project || location != self.location {
             let expanded = project
                 .and_then(|id| model.workspace.dock().expanded_dirs(id).cloned())
@@ -163,6 +172,9 @@ impl ExplorerView {
         } else if options != self.options {
             self.options = options;
             self.reload_all(cx);
+        }
+        if repaint {
+            cx.notify();
         }
     }
 

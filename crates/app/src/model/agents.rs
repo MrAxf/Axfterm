@@ -305,6 +305,7 @@ impl AppModel {
                 self.notify_info(text, Some(title), Some(tab), cx);
             }
         }
+        self.track_agent_git(tab, cx);
         outcome.changed
     }
 

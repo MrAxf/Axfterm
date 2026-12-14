@@ -12,6 +12,7 @@ mod close_dialog;
 mod containers;
 mod explorer;
 mod fuzzy;
+mod git;
 mod history;
 mod icon_ids;
 mod keymap;
@@ -45,9 +46,10 @@ use axf_ui::gpui::{
 };
 
 use actions::{
-    CONFIRM_CLOSE_CONTEXT, CONTAINERS_CONTEXT, EXPLORER_CONTEXT, NOTIFICATIONS_CONTEXT,
-    PALETTE_CONTEXT, PORTS_CONTEXT, RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT,
-    containers as containers_nav, explorer as explorer_nav, palette as palette_nav,
+    CONFIRM_CLOSE_CONTEXT, CONTAINERS_CONTEXT, EXPLORER_CONTEXT, GIT_BRANCHES_CONTEXT,
+    GIT_COMMIT_CONTEXT, GIT_CONTEXT, NOTIFICATIONS_CONTEXT, PALETTE_CONTEXT, PORTS_CONTEXT,
+    RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT, commit as commit_nav,
+    containers as containers_nav, explorer as explorer_nav, git as git_nav, palette as palette_nav,
     ports as ports_nav, settings as settings_nav, sidebar as nav, wsl as wsl_nav,
 };
 use keymap::{ActiveKeymap, Keymap};
@@ -68,6 +70,14 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("shift-tab", palette_nav::Previous, Some(PALETTE_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(PALETTE_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(WSL_CONTEXT)),
+        KeyBinding::new("down", palette_nav::Next, Some(GIT_BRANCHES_CONTEXT)),
+        KeyBinding::new("up", palette_nav::Previous, Some(GIT_BRANCHES_CONTEXT)),
+        KeyBinding::new("escape", palette_nav::Cancel, Some(GIT_BRANCHES_CONTEXT)),
+        KeyBinding::new("down", commit_nav::Next, Some(GIT_COMMIT_CONTEXT)),
+        KeyBinding::new("up", commit_nav::Previous, Some(GIT_COMMIT_CONTEXT)),
+        KeyBinding::new("enter", commit_nav::Advance, Some(GIT_COMMIT_CONTEXT)),
+        KeyBinding::new("escape", commit_nav::Back, Some(GIT_COMMIT_CONTEXT)),
+        KeyBinding::new("ctrl-enter", commit_nav::Confirm, Some(GIT_COMMIT_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(RENAME_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(CONFIRM_CLOSE_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(NOTIFICATIONS_CONTEXT)),
@@ -146,6 +156,19 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-c", containers_nav::CopyId, Some(CONTAINERS_CONTEXT)),
         KeyBinding::new("ctrl-o", containers_nav::OpenPort, Some(CONTAINERS_CONTEXT)),
         KeyBinding::new("escape", containers_nav::Escape, Some(CONTAINERS_CONTEXT)),
+        KeyBinding::new("down", git_nav::Next, Some(GIT_CONTEXT)),
+        KeyBinding::new("up", git_nav::Previous, Some(GIT_CONTEXT)),
+        KeyBinding::new("home", git_nav::First, Some(GIT_CONTEXT)),
+        KeyBinding::new("end", git_nav::Last, Some(GIT_CONTEXT)),
+        KeyBinding::new("enter", git_nav::Activate, Some(GIT_CONTEXT)),
+        KeyBinding::new("left", git_nav::Collapse, Some(GIT_CONTEXT)),
+        KeyBinding::new("right", git_nav::Expand, Some(GIT_CONTEXT)),
+        KeyBinding::new("shift-f10", git_nav::OpenMenu, Some(GIT_CONTEXT)),
+        KeyBinding::new("menu", git_nav::OpenMenu, Some(GIT_CONTEXT)),
+        KeyBinding::new("space", git_nav::ToggleStage, Some(GIT_CONTEXT)),
+        KeyBinding::new("delete", git_nav::Discard, Some(GIT_CONTEXT)),
+        KeyBinding::new("ctrl-o", git_nav::OpenFile, Some(GIT_CONTEXT)),
+        KeyBinding::new("escape", git_nav::Escape, Some(GIT_CONTEXT)),
         KeyBinding::new("down", ports_nav::Next, Some(PORTS_CONTEXT)),
         KeyBinding::new("up", ports_nav::Previous, Some(PORTS_CONTEXT)),
         KeyBinding::new("home", ports_nav::First, Some(PORTS_CONTEXT)),

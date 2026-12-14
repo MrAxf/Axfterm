@@ -2,6 +2,59 @@
 
 Lo más reciente arriba.
 
+- 2026-12-13: raíl del dock reordenable, ramas, sincronización y commit
+  guiado (Conventional Commits).
+  - **Raíl**: las secciones (archivos, contenedores, puertos, Git) se
+    arrastran para reordenarlas (línea de inserción como en la sidebar) o
+    se mueven con `dock.move_panel_up/down` (sin atajo por defecto: no
+    roba teclas al PTY). El orden se guarda en la sesión
+    (`DockState.order`, por id; desconocidos fuera, nuevos al final).
+  - **`axf_git`**: `branches` (`for-each-ref`, validación de nombres),
+    `sync` (`fetch --prune`, `pull --no-edit` si va por detrás, `push` si
+    va por delante, `push -u` sin upstream), `conventional` (composición y
+    validación según Conventional Commits 1.0.0), `GitError::Auth` y
+    `REMOTE_TIMEOUT` (120 s). Test de integración contra un remoto bare.
+  - **Panel Git**: la rama de la cabecera abre un selector (filtro,
+    locales, remotas sin rama local que crean la que las sigue con
+    `switch --track`, y «Crear rama» con el texto). Botón «Sincronizar» en
+    segundo plano con aviso del resultado; si el remoto pide credenciales
+    sugiere Pull/Push en pestaña, que siguen en el menú «⋯».
+  - **Commit guiado** en un modal (el panel solo tiene «Commit…», y
+    «Continuar commit…» con la cabecera si hay borrador): tipo → icono
+    (gitmoji, sugerido según el tipo, tras los dos puntos:
+    `feat(api): ✨ …`) → ámbito → descripción → cuerpo (multilínea) →
+    cambio incompatible → footers → vista previa con avisos. Enter avanza,
+    Esc retrocede, Ctrl+Enter confirma; cerrar conserva el borrador. `[git] conventional_commits`
+    (por defecto `true`; `false` vuelve al campo libre) y su interruptor en
+    Ajustes › Git.
+  - **Acciones**: `git.sync`, `git.switch_branch`, `git.create_branch`,
+    `dock.move_panel_up`, `dock.move_panel_down`. Componente `TextArea` en
+    `axf_ui`; iconos Lucide `refresh-cw` y `git-branch-plus`.
+
+- 2026-12-12: M14, panel Git en el dock.
+  - **`axf_git`** (crate nuevo, sin GPUI): `Repo` local o WSL
+    (`wsl.exe -e git`), `status --porcelain=v2 -z --branch`, `numstat`,
+    `worktree list`, `rev-parse` (raíz, prefijo y `.git`), órdenes con
+    pathspec `:(top,literal)` y `GitWatcher` sobre `.git` y el árbol
+    (respeta el `.gitignore` de la raíz). Todo con `--no-optional-locks`.
+  - **Modelo** (`app/model/git/`): estado por proyecto compartido por el
+    panel, el explorador y la sidebar. Watcher en local y sondeo en WSL,
+    con espera creciente si git falla.
+  - **Panel** (`app/git/`, `GitView`): rama, upstream y ↑↓; grupos
+    Conflictos/Preparados/Cambios/Sin seguimiento plegables con `+/−` por
+    archivo; preparar, quitar y descartar en segundo plano; diff, push,
+    pull y fetch en pestaña (`[git] pager`); commit desde el campo.
+  - **Fuera del panel**: color y letra en el explorador (tokens
+    `git_added`/`git_modified`/`git_deleted`/`git_conflict`), rama en la
+    fila del proyecto y «+N −M en K archivos» en la tarjeta del agente, que
+    abre el panel filtrado (foto con `git stash create`).
+  - **Config y acciones**: `[git]` (`enabled`, `binary`, `pager`,
+    `explorer_decorations`, `sidebar_branch`, `refresh_ms`), Ajustes › Git y
+    `git.focus` (`ctrl-alt-shift-g`), `git.refresh`, `git.stage_all`,
+    `git.commit`, `git.open_diff`, `git.push`, `git.pull`, `git.fetch`.
+  - **Studio**: escenas `dock-git` y `dock-explorer` sobre un repo de demo.
+  - `axf_files::wsl::run_with_input` (stdin) y `ListRow::label_color`.
+
 - 2026-12-12: M13, ligaduras de fuente.
   - **Spike**: DirectWrite (gpui-pre 0.3.12) activa `liga`/`clig`/`calt` por
     defecto, así que las ligaduras ya se veían. Studio lo confirma con las

@@ -1,14 +1,19 @@
 //! Raíl de iconos del panel derecho, siempre visible en el borde de la
-//! ventana: el toggle del panel arriba, una entrada por sección de
-//! [`super::PANELS`] debajo y los ajustes al pie.
+//! ventana: el toggle del panel arriba, una entrada por sección (en el orden
+//! del usuario, reordenable arrastrando) debajo y los ajustes al pie.
 
 use axf_ui::components::{IconButton, IconSize, Tone};
 use axf_ui::gpui::prelude::FluentBuilder as _;
-use axf_ui::gpui::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div};
+use axf_ui::gpui::{
+    AnyElement, AppContext as _, Context, DragMoveEvent, InteractiveElement as _, IntoElement,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+};
 use axf_ui::{icons, theme};
 
-use super::{PANELS, RightDockView};
+use super::RightDockView;
+use super::reorder::DockPanelDrag;
 use crate::actions::{OpenSettings, ToggleDock};
+use crate::panes::drag::DragGhost;
 use crate::titlebar;
 
 impl RightDockView {
@@ -45,11 +50,33 @@ impl RightDockView {
         )
         .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleDock), cx));
 
-        let sections = PANELS.iter().map(|(panel, id, icon, label, command)| {
-            let panel = *panel;
+        let order = self.model.read(cx).dock_order();
+        let dragging = cx.has_active_drag();
+        let sections = order.into_iter().enumerate().map(|(index, panel)| {
+            let &(_, id, icon, label, command) = panel.entry();
             let is_active = active == Some(panel);
             let this = cx.entity().downgrade();
+            let marker = self
+                .rail_drop
+                .filter(|target| target.anchor == panel && dragging)
+                .map(|target| {
+                    div()
+                        .absolute()
+                        .left(metrics.spacing_xs())
+                        .right(metrics.spacing_xs())
+                        .h(metrics.tab_insert_width())
+                        .rounded(metrics.radius_full())
+                        .bg(ui.accent)
+                        .when(target.after, |this| this.bottom_0())
+                        .when(!target.after, |this| this.top_0())
+                });
+            let drag = DockPanelDrag {
+                panel,
+                label: label.into(),
+                icon,
+            };
             div()
+                .id(("dock-rail", index))
                 .relative()
                 .flex()
                 .justify_center()
@@ -74,6 +101,15 @@ impl RightDockView {
                             .bg(ui.accent),
                     )
                 })
+                .children(marker)
+                .on_drag(drag, |drag, _, _, cx| {
+                    cx.new(|_| DragGhost::new(drag.label.clone(), drag.icon))
+                })
+                .on_drag_move(cx.listener(
+                    move |this, event: &DragMoveEvent<DockPanelDrag>, _, cx| {
+                        this.hover_rail(event, panel, cx);
+                    },
+                ))
         });
 
         let settings = button(
@@ -101,7 +137,24 @@ impl RightDockView {
                     .my(metrics.spacing_xxs())
                     .bg(ui.divider),
             )
-            .children(sections)
+            .child(
+                div()
+                    .id("dock-rail-sections")
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .w_full()
+                    .gap(metrics.spacing_xxs())
+                    .on_drag_move(cx.listener(
+                        |this, event: &DragMoveEvent<DockPanelDrag>, _, cx| {
+                            this.leave_rail(event, cx);
+                        },
+                    ))
+                    .on_drop(cx.listener(|this, drag: &DockPanelDrag, _, cx| {
+                        this.drop_rail(drag.panel, cx);
+                    }))
+                    .children(sections),
+            )
             .child(div().flex_1())
             .child(settings)
             .into_any_element()

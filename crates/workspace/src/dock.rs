@@ -22,6 +22,10 @@ pub struct DockState {
     /// Dock entero oculto (activity bar incluida), como la sidebar izquierda.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Orden de las secciones en el raíl (ids); vacío usa el predeterminado.
+    /// Los ids desconocidos se ignoran y los que falten van al final.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
     /// Carpetas desplegadas del explorador por proyecto (rutas relativas con
     /// `/`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -113,6 +117,7 @@ mod tests {
         let mut dock = DockState {
             panel: Some("explorer".into()),
             hidden: true,
+            order: vec!["git".into(), "explorer".into()],
             ..DockState::default()
         };
         dock.set_expanded_dirs(ProjectId::new(7), ["a/b".to_owned()].into());
@@ -121,6 +126,12 @@ mod tests {
         assert_eq!(back, dock);
         dock.retain_projects(&[]);
         assert!(dock.expanded.is_empty());
+    }
+
+    #[test]
+    fn old_sessions_without_order_still_load() {
+        let back: DockState = serde_json::from_str(r#"{"panel":"git"}"#).expect("deserializa");
+        assert!(back.order.is_empty());
     }
 
     #[test]

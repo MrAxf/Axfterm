@@ -1,0 +1,21 @@
+[package]
+name = "axf_git"
+description = "Git sin GPUI: CLI local o WSL, estado porcelain, numstat, worktrees, instantáneas de agente y vigilancia de .git"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-channel.workspace = true
+# `wsl::run` (sin ventana, con timeout) y `ProjectLocation`.
+axf_files.workspace = true
+# `.gitignore` de la raíz para no refrescar por cambios en carpetas ignoradas.
+ignore = "=0.4.30"
+notify.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

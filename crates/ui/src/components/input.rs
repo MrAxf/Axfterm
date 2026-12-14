@@ -1,7 +1,7 @@
 //! Campo de texto: envoltorio de `Input` de gpui-kit con tamaños del sistema.
 
 use crate::gpui::component::Sizable as _;
-use crate::gpui::component::input::{Input, InputState};
+use crate::gpui::component::input::{Input, InputState, Textarea, TextareaState};
 use crate::gpui::prelude::FluentBuilder as _;
 use crate::gpui::{App, Entity, IntoElement, RenderOnce, Styled as _, Window};
 use crate::theme;
@@ -84,5 +84,47 @@ impl RenderOnce for TextField {
             .when_some(self.prefix_icon, |input, path| {
                 input.prefix(Icon::new(path).size(IconSize::Sm).color(ui.muted))
             })
+    }
+}
+
+/// Campo de varias líneas: envoltorio de `Textarea` de gpui-kit con los
+/// tamaños del sistema. Crea el estado con
+/// `TextareaState::new(window, cx).auto_grow(min, max)`.
+#[derive(Debug, IntoElement)]
+pub struct TextArea {
+    state: Entity<TextareaState>,
+    size: ControlSize,
+    aria_label: Option<&'static str>,
+}
+
+impl TextArea {
+    /// Crea un campo para un `TextareaState`.
+    pub fn new(state: Entity<TextareaState>) -> Self {
+        Self {
+            state,
+            size: ControlSize::Sm,
+            aria_label: None,
+        }
+    }
+
+    /// Tamaño del texto del control.
+    pub fn size(mut self, size: ControlSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// Nombre accesible del campo.
+    pub fn aria_label(mut self, label: &'static str) -> Self {
+        self.aria_label = Some(label);
+        self
+    }
+}
+
+impl RenderOnce for TextArea {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        Textarea::new(&self.state)
+            .with_size(self.size.kit_size())
+            .w_full()
+            .when_some(self.aria_label, |input, label| input.aria_label(label))
     }
 }

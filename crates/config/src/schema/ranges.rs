@@ -19,5 +19,7 @@ pub const SCAN_INTERVAL_MS: RangeInclusive<u64> = 500..=5000;
 pub const CONTAINERS_REFRESH_MS: RangeInclusive<u64> = 1000..=60_000;
 /// `containers.logs_tail`.
 pub const CONTAINERS_LOGS_TAIL: RangeInclusive<u32> = 0..=100_000;
+/// `git.refresh_ms`.
+pub const GIT_REFRESH_MS: RangeInclusive<u64> = 1000..=60_000;
 /// `ports.refresh_ms`.
 pub const PORTS_REFRESH_MS: RangeInclusive<u64> = 1000..=60_000;

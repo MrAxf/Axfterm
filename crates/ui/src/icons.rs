@@ -190,6 +190,20 @@ icons! {
     CONTAINER = "ui/container" => "icons/lucide/container.svg";
     /// Manifiesto de paquete. Lucide.
     PACKAGE = "ui/package" => "icons/lucide/package.svg";
+    /// Git: rama (sección Git del dock). Lucide.
+    GIT_BRANCH = "ui/git-branch" => "icons/lucide/git-branch.svg";
+    /// Git: commit. Lucide.
+    GIT_COMMIT = "ui/git-commit-horizontal" => "icons/lucide/git-commit-horizontal.svg";
+    /// Git: conflicto de fusión. Lucide.
+    GIT_CONFLICT = "ui/git-merge-conflict" => "icons/lucide/git-merge-conflict.svg";
+    /// Ver un diff. Lucide.
+    FILE_DIFF = "ui/file-diff" => "icons/lucide/file-diff.svg";
+    /// Deshacer / descartar cambios. Lucide.
+    UNDO = "ui/undo-2" => "icons/lucide/undo-2.svg";
+    /// Git: sincronizar con el remoto. Lucide.
+    GIT_SYNC = "ui/refresh-cw" => "icons/lucide/refresh-cw.svg";
+    /// Git: crear rama. Lucide.
+    GIT_BRANCH_PLUS = "ui/git-branch-plus" => "icons/lucide/git-branch-plus.svg";
     /// Stack de Docker Compose.
     STACK = "ui/stack" => "icons/tabler/stack-2.svg";
     /// Eliminar.

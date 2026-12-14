@@ -42,11 +42,13 @@ pub(crate) enum SettingsSection {
     Containers,
     /// Puertos en escucha del panel derecho.
     Ports,
+    /// Git del panel derecho, explorador y sidebar.
+    Git,
 }
 
 impl SettingsSection {
     /// Todas, en el orden del raíl.
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Appearance,
         Self::Terminal,
         Self::Profiles,
@@ -55,6 +57,7 @@ impl SettingsSection {
         Self::Files,
         Self::Containers,
         Self::Ports,
+        Self::Git,
     ];
 
     /// Título visible.
@@ -68,6 +71,7 @@ impl SettingsSection {
             Self::Files => "Archivos",
             Self::Containers => "Contenedores",
             Self::Ports => "Puertos",
+            Self::Git => "Git",
         }
     }
 
@@ -269,6 +273,22 @@ impl SettingsDraft {
 
     pub(crate) fn set_ports_show_system(&mut self, show: bool) {
         self.edit(|config| config.ports.show_system = show);
+    }
+
+    pub(crate) fn set_git_enabled(&mut self, enabled: bool) {
+        self.edit(|config| config.git.enabled = enabled);
+    }
+
+    pub(crate) fn set_git_explorer_decorations(&mut self, enabled: bool) {
+        self.edit(|config| config.git.explorer_decorations = enabled);
+    }
+
+    pub(crate) fn set_git_sidebar_branch(&mut self, enabled: bool) {
+        self.edit(|config| config.git.sidebar_branch = enabled);
+    }
+
+    pub(crate) fn set_git_conventional_commits(&mut self, enabled: bool) {
+        self.edit(|config| config.git.conventional_commits = enabled);
     }
 
     pub(crate) fn set_show_quota(&mut self, show: bool) {

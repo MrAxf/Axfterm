@@ -1,5 +1,5 @@
 //! Acciones del panel derecho: mostrar/plegar, enfocar el explorador, los
-//! contenedores o los puertos, refrescarlos, Compose up/down y revelar en el
+//! contenedores, los puertos o Git, refrescarlos, Compose up/down y revelar en el
 //! explorador la carpeta de la terminal enfocada.
 
 use axf_ui::gpui::{Context, InteractiveElement};
@@ -18,6 +18,14 @@ impl WorkspaceView {
                 // Al plegarse, el dock emite `Dismiss` y la terminal recupera
                 // el foco.
                 this.right_dock.update(cx, |dock, cx| dock.toggle(cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::MoveDockPanelUp, _, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.move_active_panel(false, cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::MoveDockPanelDown, _, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.move_active_panel(true, cx));
             }))
             .on_action(cx.listener(|this, _: &actions::FocusExplorer, window, cx| {
                 this.right_dock
@@ -55,6 +63,55 @@ impl WorkspaceView {
                 this.right_dock
                     .update(cx, |dock, cx| dock.toggle_all_ports(cx));
             }))
+            .on_action(cx.listener(|this, _: &actions::FocusGit, window, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.focus_git(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::RefreshGit, _, cx| {
+                this.right_dock.update(cx, |dock, cx| dock.refresh_git(cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::GitStageAll, _, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.git_stage_all(cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::GitCommit, window, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.git_commit(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::GitOpenDiff, window, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.git_open_diff(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::GitPush, window, cx| {
+                this.right_dock.update(cx, |dock, cx| {
+                    dock.git_remote(axf_git::Remote::Push, window, cx)
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::GitPull, window, cx| {
+                this.right_dock.update(cx, |dock, cx| {
+                    dock.git_remote(axf_git::Remote::Pull, window, cx)
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::GitFetch, window, cx| {
+                this.right_dock.update(cx, |dock, cx| {
+                    dock.git_remote(axf_git::Remote::Fetch, window, cx)
+                });
+            }))
+            .on_action(cx.listener(|this, _: &actions::GitSync, _, cx| {
+                this.right_dock.update(cx, |dock, cx| dock.git_sync(cx));
+            }))
+            .on_action(
+                cx.listener(|this, _: &actions::GitSwitchBranch, window, cx| {
+                    this.right_dock
+                        .update(cx, |dock, cx| dock.git_branches(false, window, cx));
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::GitCreateBranch, window, cx| {
+                    this.right_dock
+                        .update(cx, |dock, cx| dock.git_branches(true, window, cx));
+                }),
+            )
             .on_action(cx.listener(|this, _: &actions::ComposeUp, window, cx| {
                 this.right_dock
                     .update(cx, |dock, cx| dock.compose_up(window, cx));

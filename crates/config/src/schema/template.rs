@@ -129,6 +129,23 @@ refresh_ms = 3000
 # Mostrar también los puertos de procesos del sistema en «todos».
 show_system = false
 
+[git]
+# Panel Git del dock, decoraciones del explorador y rama en la sidebar. git
+# se ejecuta en local o, en proyectos WSL, dentro de la distro. Las consultas
+# de fondo nunca usan la red salvo «Sincronizar» (fetch, pull y push sin
+# pedir credenciales); push, pull y fetch sueltos se abren en una pestaña.
+enabled = true
+# Ejecutable: "git" o una ruta sin espacios.
+binary = "git"
+# Paginador de los diffs en pestaña, p. ej. "delta"; vacío, sin paginador.
+pager = ""
+explorer_decorations = true
+sidebar_branch = true
+# Commit guiado paso a paso según Conventional Commits 1.0.0; false, mensaje libre.
+conventional_commits = true
+# Sondeo sin watcher (WSL) o de respaldo (1000–60000 ms).
+refresh_ms = 2000
+
 [keymap]
 # Atajos por acción: `"accion" = "atajo"` o una lista de atajos.
 # "tab.new" = "ctrl-shift-t"

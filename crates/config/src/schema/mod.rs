@@ -7,6 +7,7 @@
 mod containers;
 mod files;
 mod font_features;
+mod git;
 mod keymap;
 mod load;
 mod ports;
@@ -20,6 +21,7 @@ pub use files::{
     MAX_FILE_RULES, MAX_PATTERN_CHARS, MAX_RULE_ACTIONS,
 };
 pub use font_features::{MAX_FONT_FEATURES, parse_font_feature};
+pub use git::{GitConfig, MAX_GIT_BINARY_CHARS, MAX_GIT_PAGER_CHARS};
 pub use keymap::{KeyChords, KeymapConfig, MAX_KEYMAP_ENTRIES};
 pub(crate) use load::read_source;
 pub use load::{LoadedConfig, load, load_or_create, load_or_create_with, parse_str};
@@ -69,6 +71,9 @@ pub struct Config {
     /// Puertos en escucha del panel derecho.
     #[serde(default)]
     pub ports: PortsConfig,
+    /// Git del panel derecho, explorador y sidebar.
+    #[serde(default)]
+    pub git: GitConfig,
 }
 
 fn schema_version() -> u32 {
@@ -102,6 +107,7 @@ impl Config {
             files: FilesConfig::default(),
             containers: ContainersConfig::default(),
             ports: PortsConfig::default(),
+            git: GitConfig::default(),
         }
     }
 

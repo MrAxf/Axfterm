@@ -96,6 +96,14 @@ pub struct UiTokens {
     pub warning_soft: Hsla,
     /// Error translúcido: barras de confirmación destructiva.
     pub danger_soft: Hsla,
+    /// Git: archivo añadido o sin seguimiento (de `success`).
+    pub git_added: Hsla,
+    /// Git: archivo modificado o renombrado (de `warning`).
+    pub git_modified: Hsla,
+    /// Git: archivo borrado (de `danger`).
+    pub git_deleted: Hsla,
+    /// Git: archivo en conflicto (`danger` hacia `warning`).
+    pub git_conflict: Hsla,
 }
 
 /// Colores de UI tal como los declara un tema: obligatorios y opcionales.
@@ -126,6 +134,10 @@ pub(crate) struct UiSource {
     pub(crate) focus: Option<Rgb>,
     pub(crate) chrome: Option<Rgb>,
     pub(crate) sidebar: Option<Rgb>,
+    pub(crate) git_added: Option<Rgb>,
+    pub(crate) git_modified: Option<Rgb>,
+    pub(crate) git_deleted: Option<Rgb>,
+    pub(crate) git_conflict: Option<Rgb>,
 }
 
 impl UiSource {
@@ -169,6 +181,10 @@ impl UiSource {
             focus: None,
             chrome: None,
             sidebar: None,
+            git_added: None,
+            git_modified: None,
+            git_deleted: None,
+            git_conflict: None,
         }
     }
 }
@@ -193,6 +209,8 @@ const WARNING_SOFT_ALPHA: u8 = 38;
 const DANGER_SOFT_ALPHA: u8 = 20;
 /// Contraste mínimo del texto sutil (WCAG AA para texto pequeño).
 const SUBTLE_MIN_CONTRAST: f64 = 4.5;
+/// Contraste mínimo de las decoraciones git derivadas.
+const GIT_MIN_CONTRAST: f64 = 3.0;
 /// Alfa de la sombra en temas oscuros y claros.
 const SHADOW_ALPHA_DARK: u8 = 120;
 const SHADOW_ALPHA_LIGHT: u8 = 30;
@@ -290,6 +308,10 @@ impl UiTokens {
             ghost_active: color,
             warning_soft: color,
             danger_soft: color,
+            git_added: color,
+            git_modified: color,
+            git_deleted: color,
+            git_conflict: color,
         }
     }
 
@@ -318,6 +340,16 @@ impl UiTokens {
             text,
             SUBTLE_MIN_CONTRAST,
         );
+        // Las decoraciones git tiñen nombres en los laterales y el lienzo:
+        // derivadas, se acercan al texto hasta ser legibles; declaradas, se
+        // respetan.
+        let git = |declared: Option<Rgb>, base: Rgb| {
+            declared
+                .unwrap_or_else(|| {
+                    readable_on(base, &[source.background, sidebar], text, GIT_MIN_CONTRAST)
+                })
+                .to_hsla()
+        };
         let shadow_alpha = if dark {
             SHADOW_ALPHA_DARK
         } else {
@@ -390,6 +422,10 @@ impl UiTokens {
             ghost_active: with_alpha(text, GHOST_ACTIVE_ALPHA).to_hsla(),
             warning_soft: with_alpha(source.warning, WARNING_SOFT_ALPHA).to_hsla(),
             danger_soft: with_alpha(source.danger, DANGER_SOFT_ALPHA).to_hsla(),
+            git_added: git(source.git_added, source.success),
+            git_modified: git(source.git_modified, source.warning),
+            git_deleted: git(source.git_deleted, source.danger),
+            git_conflict: git(source.git_conflict, source.danger.mix(source.warning, 0.35)),
         }
     }
 }
@@ -437,6 +473,29 @@ mod tests {
         ] {
             assert!(Rgb::from(text).contrast(Rgb::from(fill)) >= 4.5);
         }
+    }
+
+    #[test]
+    fn git_tokens_are_readable_and_distinct() {
+        let tokens = UiTokens::derive(&source());
+        let colors = [
+            tokens.git_added,
+            tokens.git_modified,
+            tokens.git_deleted,
+            tokens.git_conflict,
+        ];
+        for color in colors {
+            for surface in [tokens.background, tokens.sidebar] {
+                assert!(Rgb::from(color).contrast(Rgb::from(surface)) >= GIT_MIN_CONTRAST);
+            }
+        }
+        assert_ne!(tokens.git_conflict, tokens.git_deleted);
+        let mut declared = source();
+        declared.git_added = Some(Rgb::from_u32(0x00ff00));
+        assert_eq!(
+            UiTokens::derive(&declared).git_added,
+            Rgb::from_u32(0x00ff00).to_hsla()
+        );
     }
 
     #[test]

@@ -2,9 +2,13 @@
 //! ventana, un raíl de iconos siempre visible (`rail`) con el toggle del
 //! panel, una entrada por sección de [`DockPanel`] y los ajustes al pie.
 //! Cerrado, solo queda el raíl. Pulsar la sección activa cierra el panel;
-//! otra, la muestra. La sección y la visibilidad se guardan en la sesión.
+//! otra, la muestra. La sección, la visibilidad y el orden del raíl
+//! (`reorder`) se guardan en la sesión.
 
 mod rail;
+mod reorder;
+
+pub(crate) use reorder::normalize_order;
 
 use axf_ui::components::SurfaceExt as _;
 use axf_ui::gpui::prelude::FluentBuilder as _;
@@ -18,6 +22,7 @@ use axf_workspace::ProjectId;
 
 use crate::containers::{ContainersEvent, ContainersView};
 use crate::explorer::{ExplorerEvent, ExplorerView};
+use crate::git::{CommitWizard, GitEvent, GitView};
 use crate::model::AppModel;
 use crate::ports::{PortsEvent, PortsView};
 
@@ -40,6 +45,8 @@ pub(crate) enum DockPanel {
     Containers,
     /// Puertos en escucha del proyecto actual (o de todo el sistema).
     Ports,
+    /// Cambios git del proyecto actual.
+    Git,
 }
 
 /// `(vista, id en sesión, icono, etiqueta, id de acción para el atajo)`.
@@ -65,6 +72,7 @@ const PANELS: &[(DockPanel, &str, &str, &str, &str)] = &[
         "Puertos",
         "ports.focus",
     ),
+    (DockPanel::Git, "git", icons::GIT_BRANCH, "Git", "git.focus"),
 ];
 
 impl DockPanel {
@@ -98,10 +106,12 @@ impl DockPanel {
 }
 
 /// Eventos hacia la ventana.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RightDockEvent {
     /// La vista suelta el foco: volver a la terminal.
     Dismiss,
+    /// Abrir el asistente de commit en un modal.
+    OpenCommit(Entity<CommitWizard>),
 }
 
 /// Vista del panel derecho.
@@ -110,6 +120,9 @@ pub(crate) struct RightDockView {
     explorer: Entity<ExplorerView>,
     containers: Entity<ContainersView>,
     ports: Entity<PortsView>,
+    git: Entity<GitView>,
+    /// Destino de la sección del raíl que se arrastra.
+    rail_drop: Option<reorder::RailDrop>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -126,6 +139,7 @@ impl RightDockView {
         let explorer = cx.new(|cx| ExplorerView::new(model.clone(), cx));
         let containers = cx.new(|cx| ContainersView::new(model.clone(), cx));
         let ports = cx.new(|cx| PortsView::new(model.clone(), cx));
+        let git = cx.new(|cx| GitView::new(model.clone(), cx));
         let subscriptions = vec![
             cx.observe(&model, |_, _, cx| cx.notify()),
             cx.subscribe(&explorer, |_, _, event, cx| match event {
@@ -137,12 +151,20 @@ impl RightDockView {
             cx.subscribe(&ports, |_, _, event, cx| match event {
                 PortsEvent::Dismiss => cx.emit(RightDockEvent::Dismiss),
             }),
+            cx.subscribe(&git, |_, _, event, cx| match event {
+                GitEvent::Dismiss => cx.emit(RightDockEvent::Dismiss),
+                GitEvent::OpenCommit(wizard) => {
+                    cx.emit(RightDockEvent::OpenCommit(wizard.clone()));
+                }
+            }),
         ];
         Self {
             model,
             explorer,
             containers,
             ports,
+            git,
+            rail_drop: None,
             _subscriptions: subscriptions,
         }
     }
@@ -197,6 +219,85 @@ impl RightDockView {
     pub(crate) fn toggle_all_ports(&mut self, cx: &mut Context<'_, Self>) {
         self.show(DockPanel::Ports, cx);
         self.ports.update(cx, |ports, cx| ports.toggle_all(cx));
+    }
+
+    /// Abre la sección Git y le da el foco de teclado.
+    pub(crate) fn focus_git(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.show(DockPanel::Git, cx);
+        self.git.update(cx, |git, cx| git.focus_list(window, cx));
+    }
+
+    /// Relee el estado git del proyecto actual.
+    pub(crate) fn refresh_git(&mut self, cx: &mut Context<'_, Self>) {
+        self.git.update(cx, |git, cx| git.refresh(cx));
+    }
+
+    /// `git add -A` del proyecto actual.
+    pub(crate) fn git_stage_all(&mut self, cx: &mut Context<'_, Self>) {
+        self.git.update(cx, |git, cx| git.stage_all(cx));
+    }
+
+    /// Abre Git y enfoca el mensaje; si ya tiene texto, confirma.
+    pub(crate) fn git_commit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let visible = {
+            let model = self.model.read(cx);
+            model.dock_visible() && model.dock_panel() == DockPanel::Git
+        };
+        self.show(DockPanel::Git, cx);
+        self.git.update(cx, |git, cx| {
+            if visible && git.has_message(cx) {
+                git.commit(window, cx);
+            } else {
+                git.focus_commit(window, cx);
+            }
+        });
+    }
+
+    /// Diff del archivo seleccionado en Git.
+    pub(crate) fn git_open_diff(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.git.update(cx, |git, cx| git.open_diff(window, cx));
+    }
+
+    /// `git push|pull|fetch` del proyecto actual en una pestaña.
+    pub(crate) fn git_remote(
+        &mut self,
+        remote: axf_git::Remote,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.git
+            .update(cx, |git, cx| git.remote(remote, window, cx));
+    }
+
+    /// Sincroniza la rama actual con el remoto, en segundo plano.
+    pub(crate) fn git_sync(&mut self, cx: &mut Context<'_, Self>) {
+        self.git.update(cx, |git, cx| git.sync_remote(cx));
+    }
+
+    /// Abre Git con el selector de ramas; `create` lo abre listo para
+    /// escribir el nombre de una rama nueva.
+    pub(crate) fn git_branches(
+        &mut self,
+        create: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.show(DockPanel::Git, cx);
+        self.git
+            .update(cx, |git, cx| git.open_branches(create, window, cx));
+    }
+
+    /// Abre Git filtrado a las rutas que tocó un agente.
+    pub(crate) fn show_git_filtered(
+        &mut self,
+        project: ProjectId,
+        paths: std::collections::BTreeSet<String>,
+        label: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.show(DockPanel::Git, cx);
+        self.git
+            .update(cx, |git, cx| git.set_filter(project, paths, label, cx));
     }
 
     /// Abre el panel (si estaba cerrado) en la sección `panel`.
@@ -260,6 +361,7 @@ impl Render for RightDockView {
             DockPanel::Explorer => self.explorer.clone().into_any_element(),
             DockPanel::Containers => self.containers.clone().into_any_element(),
             DockPanel::Ports => self.ports.clone().into_any_element(),
+            DockPanel::Git => self.git.clone().into_any_element(),
         });
         // La vista activa es una tarjeta como los paneles; el raíl queda
         // sobre el chrome, pegado al borde de la ventana.
