@@ -2,6 +2,10 @@
 
 Lo más reciente arriba.
 
+- 2026-12-14: release 0.9.0: panel Git (M14) con selector de ramas,
+  sincronización y commit guiado (Conventional Commits + gitmoji), raíl del
+  dock reordenable, enlaces clicables (M12) y ligaduras de fuente (M13).
+
 - 2026-12-13: raíl del dock reordenable, ramas, sincronización y commit
   guiado (Conventional Commits).
   - **Raíl**: las secciones (archivos, contenedores, puertos, Git) se
