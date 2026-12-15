@@ -2,6 +2,10 @@
 
 Lo más reciente arriba.
 
+- 2026-12-15: release 0.10.0: grafo de commits con tarjeta al pasar el
+  ratón, vista en árbol, secciones redimensionables en el panel Git y
+  arreglo del paso de cambio incompatible del asistente de commit.
+
 - 2026-12-15: grafo de commits y secciones redimensionables en el panel Git.
   El panel se divide en «Cambios» y «Grafo», con cabeceras plegables y un
   divisor arrastrable (doble clic restablece); pesos y plegado se guardan en
