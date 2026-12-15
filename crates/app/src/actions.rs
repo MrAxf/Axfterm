@@ -40,6 +40,9 @@ actions!(
         GitSync,
         GitSwitchBranch,
         GitCreateBranch,
+        GitToggleTreeView,
+        GitFocusGraph,
+        GitToggleGraphScope,
         OpenPalette,
         AddProject,
         AddWslProject,
@@ -224,6 +227,8 @@ pub(crate) const CONTAINERS_CONTEXT: &str = "Containers";
 pub(crate) const PORTS_CONTEXT: &str = "Ports";
 /// Contexto de la lista de la sección Git (no incluye el campo de commit).
 pub(crate) const GIT_CONTEXT: &str = "GitList";
+/// Contexto del grafo de commits de Git.
+pub(crate) const GIT_GRAPH_CONTEXT: &str = "GitGraph";
 /// Contexto del selector de ramas de Git.
 pub(crate) const GIT_BRANCHES_CONTEXT: &str = "GitBranches";
 /// Contexto del asistente de commit de Git.
@@ -524,6 +529,24 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
     ),
     spec!("git.create_branch", "Git: crear rama…", [], GitCreateBranch),
     spec!(
+        "git.toggle_tree_view",
+        "Git: ver archivos en árbol o en lista",
+        [],
+        GitToggleTreeView
+    ),
+    spec!(
+        "git.focus_graph",
+        "Git: ir al grafo de commits",
+        [],
+        GitFocusGraph
+    ),
+    spec!(
+        "git.graph_scope",
+        "Git: grafo de todas las ramas o automático",
+        [],
+        GitToggleGraphScope
+    ),
+    spec!(
         "sidebar.show_all",
         "Ver todas las terminales",
         ["alt-1"],
@@ -621,6 +644,9 @@ const ACTION_ICONS: &[(&str, &str)] = &[
     ("git.commit", icons::GIT_COMMIT),
     ("git.sync", icons::GIT_SYNC),
     ("git.create_branch", icons::GIT_BRANCH_PLUS),
+    ("git.toggle_tree_view", icons::FILE_TREE),
+    ("git.focus_graph", icons::GIT_COMMIT),
+    ("git.graph_scope", icons::STACK),
     ("git.open_diff", icons::FILE_DIFF),
     ("git.push", icons::ARROW_BAR_UP),
     ("git.pull", icons::ARROW_BAR_DOWN),

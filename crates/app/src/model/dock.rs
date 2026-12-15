@@ -1,7 +1,7 @@
 //! Estado persistente del panel derecho: vista abierta y carpetas desplegadas
 //! del explorador.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axf_ui::gpui::Context;
 use axf_workspace::ProjectId;
@@ -39,6 +39,72 @@ impl AppModel {
         let ids: Vec<String> = order.iter().map(|panel| panel.id().to_owned()).collect();
         if self.workspace.dock().order != ids {
             self.workspace.dock_mut().order = ids;
+            self.changed(cx);
+        }
+    }
+
+    /// ¿Archivos de Git en árbol?
+    pub(crate) fn git_tree_view(&self) -> bool {
+        self.workspace.dock().git_tree
+    }
+
+    /// Cambia entre lista y árbol en Git.
+    pub(crate) fn set_git_tree_view(&mut self, tree: bool, cx: &mut Context<'_, Self>) {
+        if self.workspace.dock().git_tree != tree {
+            self.workspace.dock_mut().git_tree = tree;
+            self.changed(cx);
+        }
+    }
+
+    /// Pesos (por mil) de las secciones del panel Git.
+    pub(crate) fn git_section_weights(&self) -> &BTreeMap<String, u16> {
+        &self.workspace.dock().git_sections
+    }
+
+    /// Guarda los pesos de las secciones del panel Git.
+    pub(crate) fn set_git_section_weights(
+        &mut self,
+        weights: BTreeMap<String, u16>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.workspace.dock().git_sections != weights {
+            self.workspace.dock_mut().git_sections = weights;
+            self.changed(cx);
+        }
+    }
+
+    /// Secciones plegadas del panel Git.
+    pub(crate) fn git_collapsed_sections(&self) -> &BTreeSet<String> {
+        &self.workspace.dock().git_collapsed_sections
+    }
+
+    /// Pliega o despliega una sección del panel Git.
+    pub(crate) fn set_git_section_collapsed(
+        &mut self,
+        id: &str,
+        collapsed: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let sections = &mut self.workspace.dock_mut().git_collapsed_sections;
+        let changed = if collapsed {
+            sections.insert(id.to_owned())
+        } else {
+            sections.remove(id)
+        };
+        if changed {
+            self.changed(cx);
+        }
+    }
+
+    /// ¿El grafo de Git muestra todas las ramas?
+    pub(crate) fn git_graph_all(&self) -> bool {
+        self.workspace.dock().git_graph_all
+    }
+
+    /// Cambia el alcance del grafo de Git.
+    pub(crate) fn set_git_graph_all(&mut self, all: bool, cx: &mut Context<'_, Self>) {
+        if self.workspace.dock().git_graph_all != all {
+            self.workspace.dock_mut().git_graph_all = all;
             self.changed(cx);
         }
     }

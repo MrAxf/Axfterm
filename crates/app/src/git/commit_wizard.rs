@@ -1,6 +1,6 @@
 //! Asistente de commit según Conventional Commits 1.0.0, en un modal: tipo
 //! → icono (gitmoji) → ámbito → descripción → cuerpo → cambio incompatible
-//! → footers → vista previa.
+//! (→ nota, solo si lo es) → footers → vista previa.
 //!
 //! Teclado: ↑/↓ eligen en las listas, Enter avanza, Esc retrocede (en el
 //! primer paso cierra el modal) y Ctrl+Enter confirma desde cualquier paso
@@ -39,32 +39,50 @@ pub(super) enum Step {
     Description,
     Body,
     Breaking,
+    /// Qué deja de funcionar (solo con cambio incompatible).
+    BreakingNote,
     Footers,
     Preview,
 }
 
 impl Step {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Type,
         Self::Icon,
         Self::Scope,
         Self::Description,
         Self::Body,
         Self::Breaking,
+        Self::BreakingNote,
         Self::Footers,
         Self::Preview,
     ];
 
-    fn index(self) -> usize {
-        Self::ALL.iter().position(|step| *step == self).unwrap_or(0)
+    /// Pasos que se recorren: sin cambio incompatible no hay nota.
+    fn path(breaking: bool) -> impl Iterator<Item = Self> {
+        Self::ALL
+            .into_iter()
+            .filter(move |step| breaking || *step != Self::BreakingNote)
     }
 
-    fn next(self) -> Option<Self> {
-        Self::ALL.get(self.index() + 1).copied()
+    /// Posición del paso en el recorrido (0 si no está en él).
+    fn index(self, breaking: bool) -> usize {
+        Self::path(breaking)
+            .position(|step| step == self)
+            .unwrap_or(0)
     }
 
-    fn previous(self) -> Option<Self> {
-        Self::ALL.get(self.index().checked_sub(1)?).copied()
+    /// Pasos del recorrido.
+    fn count(breaking: bool) -> usize {
+        Self::path(breaking).count()
+    }
+
+    fn next(self, breaking: bool) -> Option<Self> {
+        Self::path(breaking).nth(self.index(breaking) + 1)
+    }
+
+    fn previous(self, breaking: bool) -> Option<Self> {
+        Self::path(breaking).nth(self.index(breaking).checked_sub(1)?)
     }
 
     fn title(self) -> &'static str {
@@ -75,6 +93,7 @@ impl Step {
             Self::Description => "Descripción",
             Self::Body => "Cuerpo (opcional)",
             Self::Breaking => "¿Cambio incompatible?",
+            Self::BreakingNote => "Qué deja de funcionar (opcional)",
             Self::Footers => "Footers (opcional)",
             Self::Preview => "Vista previa",
         }
@@ -88,6 +107,7 @@ impl Step {
             Self::Description => "Resumen en imperativo y sin punto final",
             Self::Body => "Motivo y contexto; Ctrl+Enter sigue",
             Self::Breaking => "Añade ! a la cabecera y el footer BREAKING CHANGE",
+            Self::BreakingNote => "Va en el footer BREAKING CHANGE; Enter sigue aunque esté vacío",
             Self::Footers => "Token y valor, p. ej. Refs · #123; Enter vacío sigue",
             Self::Preview => "Enter confirma · Esc vuelve",
         }
@@ -224,6 +244,11 @@ impl CommitWizard {
         }
     }
 
+    /// Se eligió «Sí» en el cambio incompatible.
+    fn breaking(&self) -> bool {
+        self.breaking_cursor == 1
+    }
+
     /// Borrador con lo escrito hasta ahora.
     fn draft(&self, cx: &App) -> ConventionalCommit {
         let value = |input: &Entity<InputState>| input.read(cx).value().to_string();
@@ -296,6 +321,7 @@ impl CommitWizard {
             Step::Scope => focus(&self.scope, window, cx),
             Step::Description => focus(&self.description, window, cx),
             Step::Body => self.body.update(cx, |input, cx| input.focus(window, cx)),
+            Step::BreakingNote => focus(&self.breaking_note, window, cx),
             Step::Footers => focus(&self.footer_token, window, cx),
             Step::Type | Step::Icon | Step::Breaking | Step::Preview => {
                 window.focus(&self.focus, cx)
@@ -326,33 +352,20 @@ impl CommitWizard {
             }
             Step::Icon => self.emoji_chosen = true,
             Step::Description if self.description.read(cx).value().trim().is_empty() => return,
-            Step::Breaking if self.breaking_cursor == 1 => {
-                let note_focused = self
-                    .breaking_note
-                    .read(cx)
-                    .focus_handle(cx)
-                    .is_focused(window);
-                if !note_focused {
-                    self.breaking_note
-                        .update(cx, |input, cx| input.focus(window, cx));
-                    cx.notify();
-                    return;
-                }
-            }
             Step::Preview => {
                 self.confirm(window, cx);
                 return;
             }
             _ => {}
         }
-        if let Some(next) = self.step.next() {
+        if let Some(next) = self.step.next(self.breaking()) {
             self.go(next, window, cx);
         }
     }
 
     /// Esc: paso anterior; en el primero, suelta el foco.
     fn back(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        match self.step.previous() {
+        match self.step.previous(self.breaking()) {
             Some(previous) => self.go(previous, window, cx),
             None => cx.emit(CommitWizardEvent::Dismiss),
         }
@@ -630,26 +643,12 @@ impl Render for CommitWizard {
         let header_len = header.chars().count();
         let step = self.step;
         let content = match step {
-            Step::Type | Step::Icon | Step::Breaking => {
-                let choices = self.render_choices(cx);
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(metrics.spacing_xs())
-                    .child(choices)
-                    .when(
-                        step == Step::Breaking && self.breaking_cursor == 1,
-                        |this| {
-                            this.child(
-                                TextField::new(self.breaking_note.clone())
-                                    .size(ControlSize::Md)
-                                    .aria_label("Nota del cambio incompatible")
-                                    .full_width(),
-                            )
-                        },
-                    )
-                    .into_any_element()
-            }
+            Step::Type | Step::Icon | Step::Breaking => self.render_choices(cx),
+            Step::BreakingNote => TextField::new(self.breaking_note.clone())
+                .size(ControlSize::Md)
+                .aria_label("Nota del cambio incompatible")
+                .full_width()
+                .into_any_element(),
             Step::Scope => TextField::new(self.scope.clone())
                 .size(ControlSize::Md)
                 .aria_label("Ámbito")
@@ -672,19 +671,21 @@ impl Render for CommitWizard {
         let next = this.clone();
         let commit = this;
         let commit_disabled = !valid || !self.can_commit || self.busy;
-        let total = Step::ALL.len() - 1;
+        let breaking = self.breaking();
+        let total = Step::count(breaking) - 1;
+        let current = step.index(breaking);
         let progress = if step == Step::Preview {
             "Vista previa".to_owned()
         } else {
-            format!("Paso {}/{total} · {}", step.index() + 1, step.title())
+            format!("Paso {}/{total} · {}", current + 1, step.title())
         };
         // Barra de pasos: hechos y actual en acento, pendientes en borde.
-        let strip = Step::ALL.iter().map(|item| {
+        let strip = Step::path(breaking).enumerate().map(|(index, _)| {
             div()
                 .flex_1()
                 .h(metrics.hairline() * 3.0)
                 .rounded(metrics.radius_full())
-                .bg(if item.index() <= step.index() {
+                .bg(if index <= current {
                     ui.accent
                 } else {
                     ui.border
@@ -859,11 +860,24 @@ mod tests {
 
     #[test]
     fn steps_walk_in_order() {
-        assert_eq!(Step::Type.previous(), None);
-        assert_eq!(Step::Type.next(), Some(Step::Icon));
-        assert_eq!(Step::Icon.next(), Some(Step::Scope));
-        assert_eq!(Step::Footers.next(), Some(Step::Preview));
-        assert_eq!(Step::Preview.next(), None);
-        assert_eq!(Step::Preview.index(), 7);
+        assert_eq!(Step::Type.previous(false), None);
+        assert_eq!(Step::Type.next(false), Some(Step::Icon));
+        assert_eq!(Step::Icon.next(false), Some(Step::Scope));
+        assert_eq!(Step::Footers.next(false), Some(Step::Preview));
+        assert_eq!(Step::Preview.next(false), None);
+        assert_eq!(Step::Preview.index(false), 7);
+        assert_eq!(Step::count(false), 8);
+    }
+
+    #[test]
+    fn breaking_note_only_when_breaking() {
+        assert_eq!(Step::Breaking.next(false), Some(Step::Footers));
+        assert_eq!(Step::Footers.previous(false), Some(Step::Breaking));
+        assert_eq!(Step::Breaking.next(true), Some(Step::BreakingNote));
+        assert_eq!(Step::BreakingNote.next(true), Some(Step::Footers));
+        assert_eq!(Step::Footers.previous(true), Some(Step::BreakingNote));
+        assert_eq!(Step::BreakingNote.previous(true), Some(Step::Breaking));
+        assert_eq!(Step::Preview.index(true), 8);
+        assert_eq!(Step::count(true), 9);
     }
 }

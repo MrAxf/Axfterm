@@ -269,6 +269,24 @@ impl RightDockView {
             .update(cx, |git, cx| git.remote(remote, window, cx));
     }
 
+    /// Alterna la vista de archivos de Git entre lista y árbol.
+    pub(crate) fn git_toggle_tree(&mut self, cx: &mut Context<'_, Self>) {
+        self.show(DockPanel::Git, cx);
+        self.git.update(cx, |git, cx| git.toggle_tree(cx));
+    }
+
+    /// Abre Git con el grafo desplegado y le da el foco de teclado.
+    pub(crate) fn focus_git_graph(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.show(DockPanel::Git, cx);
+        self.git.update(cx, |git, cx| git.focus_graph(window, cx));
+    }
+
+    /// Alterna el grafo de Git entre todas las ramas y la actual.
+    pub(crate) fn git_toggle_graph_scope(&mut self, cx: &mut Context<'_, Self>) {
+        self.show(DockPanel::Git, cx);
+        self.git.update(cx, |git, cx| git.toggle_graph_scope(cx));
+    }
+
     /// Sincroniza la rama actual con el remoto, en segundo plano.
     pub(crate) fn git_sync(&mut self, cx: &mut Context<'_, Self>) {
         self.git.update(cx, |git, cx| git.sync_remote(cx));

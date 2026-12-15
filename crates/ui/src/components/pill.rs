@@ -43,10 +43,13 @@ impl RenderOnce for Pill {
         let ui = state.theme.ui;
         let metrics = state.metrics;
         let color = self.tone.color(ui);
+        // Si el contenedor la estrecha, la etiqueta se recorta con «…».
         div()
             .flex()
             .items_center()
             .gap(metrics.spacing_xxs())
+            .min_w_0()
+            .max_w_full()
             .h(metrics.control_height_xs())
             .px(metrics.spacing_xs())
             .rounded(metrics.radius_full())
@@ -54,9 +57,20 @@ impl RenderOnce for Pill {
             .text_color(ui.text)
             .text_size(metrics.text_xs())
             .when_some(self.icon, |this, icon| {
-                this.child(Icon::new(icon).size(IconSize::Xs).color(color))
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .child(Icon::new(icon).size(IconSize::Xs).color(color)),
+                )
             })
-            .child(self.label.clone())
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(self.label.clone()),
+            )
     }
 }
 

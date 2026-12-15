@@ -49,7 +49,7 @@ pub enum Change {
 }
 
 impl Change {
-    fn from_char(c: char) -> Self {
+    pub(crate) fn from_char(c: char) -> Self {
         match c {
             'M' => Self::Modified,
             'T' => Self::TypeChanged,

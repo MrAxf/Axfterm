@@ -47,10 +47,11 @@ use axf_ui::gpui::{
 
 use actions::{
     CONFIRM_CLOSE_CONTEXT, CONTAINERS_CONTEXT, EXPLORER_CONTEXT, GIT_BRANCHES_CONTEXT,
-    GIT_COMMIT_CONTEXT, GIT_CONTEXT, NOTIFICATIONS_CONTEXT, PALETTE_CONTEXT, PORTS_CONTEXT,
-    RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT, commit as commit_nav,
-    containers as containers_nav, explorer as explorer_nav, git as git_nav, palette as palette_nav,
-    ports as ports_nav, settings as settings_nav, sidebar as nav, wsl as wsl_nav,
+    GIT_COMMIT_CONTEXT, GIT_CONTEXT, GIT_GRAPH_CONTEXT, NOTIFICATIONS_CONTEXT, PALETTE_CONTEXT,
+    PORTS_CONTEXT, RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT,
+    commit as commit_nav, containers as containers_nav, explorer as explorer_nav, git as git_nav,
+    palette as palette_nav, ports as ports_nav, settings as settings_nav, sidebar as nav,
+    wsl as wsl_nav,
 };
 use keymap::{ActiveKeymap, Keymap};
 use model::{AppModel, Startup};
@@ -169,6 +170,17 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("delete", git_nav::Discard, Some(GIT_CONTEXT)),
         KeyBinding::new("ctrl-o", git_nav::OpenFile, Some(GIT_CONTEXT)),
         KeyBinding::new("escape", git_nav::Escape, Some(GIT_CONTEXT)),
+        KeyBinding::new("down", git_nav::Next, Some(GIT_GRAPH_CONTEXT)),
+        KeyBinding::new("up", git_nav::Previous, Some(GIT_GRAPH_CONTEXT)),
+        KeyBinding::new("home", git_nav::First, Some(GIT_GRAPH_CONTEXT)),
+        KeyBinding::new("end", git_nav::Last, Some(GIT_GRAPH_CONTEXT)),
+        KeyBinding::new("enter", git_nav::Activate, Some(GIT_GRAPH_CONTEXT)),
+        KeyBinding::new("left", git_nav::Collapse, Some(GIT_GRAPH_CONTEXT)),
+        KeyBinding::new("right", git_nav::Expand, Some(GIT_GRAPH_CONTEXT)),
+        KeyBinding::new("shift-f10", git_nav::OpenMenu, Some(GIT_GRAPH_CONTEXT)),
+        KeyBinding::new("menu", git_nav::OpenMenu, Some(GIT_GRAPH_CONTEXT)),
+        KeyBinding::new("ctrl-o", git_nav::OpenFile, Some(GIT_GRAPH_CONTEXT)),
+        KeyBinding::new("escape", git_nav::Escape, Some(GIT_GRAPH_CONTEXT)),
         KeyBinding::new("down", ports_nav::Next, Some(PORTS_CONTEXT)),
         KeyBinding::new("up", ports_nav::Previous, Some(PORTS_CONTEXT)),
         KeyBinding::new("home", ports_nav::First, Some(PORTS_CONTEXT)),

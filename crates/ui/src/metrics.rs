@@ -484,6 +484,21 @@ impl UiMetrics {
         px(self.unit())
     }
 
+    /// Ancho de un carril del grafo de git.
+    pub fn graph_lane(self) -> Pixels {
+        px(self.unit() * 0.875)
+    }
+
+    /// Radio del nodo de un commit en el grafo de git.
+    pub fn graph_node(self) -> Pixels {
+        px(self.unit() * 0.25)
+    }
+
+    /// Grosor de las líneas del grafo de git.
+    pub fn graph_stroke(self) -> Pixels {
+        self.phys((self.unit() / 8.0).max(1.0))
+    }
+
     /// Ancho y alto de la pista de un switch.
     pub fn switch_track(self) -> (Pixels, Pixels) {
         (px(self.unit() * 2.0), px(self.unit() * 1.125))

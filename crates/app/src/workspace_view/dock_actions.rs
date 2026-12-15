@@ -97,6 +97,20 @@ impl WorkspaceView {
                     dock.git_remote(axf_git::Remote::Fetch, window, cx)
                 });
             }))
+            .on_action(cx.listener(|this, _: &actions::GitToggleTreeView, _, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.git_toggle_tree(cx));
+            }))
+            .on_action(cx.listener(|this, _: &actions::GitFocusGraph, window, cx| {
+                this.right_dock
+                    .update(cx, |dock, cx| dock.focus_git_graph(window, cx));
+            }))
+            .on_action(
+                cx.listener(|this, _: &actions::GitToggleGraphScope, _, cx| {
+                    this.right_dock
+                        .update(cx, |dock, cx| dock.git_toggle_graph_scope(cx));
+                }),
+            )
             .on_action(cx.listener(|this, _: &actions::GitSync, _, cx| {
                 this.right_dock.update(cx, |dock, cx| dock.git_sync(cx));
             }))

@@ -10,16 +10,23 @@
 //! - `menu`: menú contextual (clic derecho y teclado).
 //! - `branch_picker`: selector de ramas (cambiar, seguir una remota, crear).
 //! - `commit_wizard`: commit paso a paso según Conventional Commits.
-//! - `render`: cabecera, commit, confirmación, filas y estados vacíos.
+//! - `graph`: grafo de commits (vista propia).
+//! - `sections`: reparto del alto entre «Cambios» y «Grafo».
+//! - `render`: cabecera, secciones, commit, confirmación, filas y estados
+//!   vacíos.
 
 mod actions;
 mod branch_picker;
 mod commit_wizard;
+mod graph;
 mod menu;
 mod render;
 mod rows;
+mod sections;
 
-use std::collections::{BTreeSet, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use axf_git::cli::QUERY_TIMEOUT;
@@ -27,8 +34,8 @@ use axf_git::{GitError, Group, NumStat, Status, numstat};
 use axf_ui::gpui::component::input::{InputEvent, InputState};
 use axf_ui::gpui::component::menu::PopupMenu;
 use axf_ui::gpui::{
-    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Point,
-    ScrollStrategy, Subscription, Task, UniformListScrollHandle, Window,
+    App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels,
+    Point, ScrollStrategy, Subscription, Task, UniformListScrollHandle, Window,
 };
 use axf_workspace::ProjectId;
 
@@ -36,10 +43,12 @@ use crate::model::{AppModel, GitLoad};
 use crate::right_dock::DockPanel;
 use branch_picker::{BranchPicker, BranchPickerEvent};
 pub(crate) use commit_wizard::{CommitWizard, CommitWizardEvent};
+use graph::{GitGraphEvent, GitGraphView};
+use sections::Section;
 
 pub(crate) use actions::RowAction;
 pub(crate) use render::badge_color;
-use rows::{PathFilter, Row};
+use rows::{CollapsedDirs, DirEntry, PathFilter, Row};
 
 /// Eventos hacia la ventana.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +93,13 @@ pub(crate) struct GitView {
     worktree_stats: NumStat,
     stats_task: Option<Task<()>>,
     rows: Vec<Row>,
+    /// Carpetas a las que apuntan las filas `Row::Dir`.
+    dirs: Vec<DirEntry>,
     collapsed: HashSet<Group>,
+    /// Carpetas plegadas en la vista en árbol.
+    collapsed_dirs: CollapsedDirs,
+    /// Vista en árbol (se guarda en la sesión).
+    tree: bool,
     /// Clave de la fila seleccionada (`Row::key`).
     cursor: Option<String>,
     filter: Option<PathFilter>,
@@ -102,6 +117,18 @@ pub(crate) struct GitView {
     wizard: Option<Entity<CommitWizard>>,
     /// Selector de ramas abierto.
     branches: Option<Entity<BranchPicker>>,
+    /// Grafo de commits (sección «Grafo»).
+    graph: Entity<GitGraphView>,
+    /// Límites de cada sección abierta en el último pintado (para el
+    /// divisor arrastrable).
+    section_bounds: Rc<RefCell<HashMap<Section, Bounds<Pixels>>>>,
+}
+
+/// Divisor entre secciones en arrastre: va encima de la sección abierta
+/// `divider + 1`.
+#[derive(Clone, Copy, Debug)]
+struct SectionDrag {
+    divider: usize,
 }
 
 impl std::fmt::Debug for GitView {
@@ -124,6 +151,11 @@ impl Focusable for GitView {
 impl GitView {
     pub(crate) fn new(model: Entity<AppModel>, cx: &mut Context<'_, Self>) -> Self {
         cx.observe(&model, |this, _, cx| this.sync(cx)).detach();
+        let graph = cx.new(|cx| GitGraphView::new(model.clone(), cx));
+        cx.subscribe(&graph, |_, _, event, cx| match event {
+            GitGraphEvent::Dismiss => cx.emit(GitEvent::Dismiss),
+        })
+        .detach();
         let mut view = Self {
             model,
             focus: cx.focus_handle(),
@@ -137,6 +169,9 @@ impl GitView {
             worktree_stats: NumStat::new(),
             stats_task: None,
             rows: Vec::new(),
+            dirs: Vec::new(),
+            collapsed_dirs: CollapsedDirs::new(),
+            tree: false,
             collapsed: HashSet::new(),
             cursor: None,
             filter: None,
@@ -148,6 +183,8 @@ impl GitView {
             clear_message: false,
             wizard: None,
             branches: None,
+            graph,
+            section_bounds: Rc::default(),
         };
         view.sync(cx);
         view
@@ -155,6 +192,7 @@ impl GitView {
 
     /// Enfoca la lista para navegar con el teclado.
     pub(crate) fn focus_list(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.set_section_collapsed(Section::Changes, false, cx);
         if self.cursor.is_none() {
             self.cursor = self.first_file_key();
         }
@@ -237,6 +275,8 @@ impl GitView {
         let load = state.map(|state| state.load.clone());
         let status = state.and_then(|state| state.status.clone());
         let revision = state.map(|state| state.revision);
+        let tree = model.git_tree_view();
+        let graph_active = active && !model.git_collapsed_sections().contains(Section::Graph.id());
 
         if project != self.project {
             self.project = project;
@@ -248,18 +288,21 @@ impl GitView {
             self.staged_stats.clear();
             self.worktree_stats.clear();
             self.busy.clear();
+            self.collapsed_dirs.clear();
         }
         if self.filter.is_some() && self.filter_project != project {
             self.filter = None;
         }
         self.active = active;
         let changed = self.load != load
+            || self.tree != tree
             || match (&self.status, &status) {
                 (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
                 (None, None) => false,
                 _ => true,
             };
         if changed {
+            self.tree = tree;
             self.load = load;
             self.status = status;
             self.rebuild();
@@ -269,6 +312,84 @@ impl GitView {
             self.stats_revision = revision;
             self.read_stats(cx);
         }
+        self.graph
+            .update(cx, |graph, cx| graph.set_context(project, graph_active, cx));
+    }
+
+    /// Enfoca el grafo (desplegándolo si hace falta).
+    pub(crate) fn focus_graph(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.set_section_collapsed(Section::Graph, false, cx);
+        self.graph
+            .update(cx, |graph, cx| graph.focus_list(window, cx));
+    }
+
+    /// Alterna el grafo entre todas las ramas y «Automático».
+    pub(crate) fn toggle_graph_scope(&mut self, cx: &mut Context<'_, Self>) {
+        self.graph.update(cx, |graph, cx| graph.toggle_scope(cx));
+    }
+
+    /// ¿Está plegada la sección?
+    fn section_collapsed(&self, section: Section, cx: &App) -> bool {
+        self.model
+            .read(cx)
+            .git_collapsed_sections()
+            .contains(section.id())
+    }
+
+    /// Pliega o despliega una sección (se guarda en la sesión).
+    fn set_section_collapsed(
+        &mut self,
+        section: Section,
+        collapsed: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.model.update(cx, |model, cx| {
+            model.set_git_section_collapsed(section.id(), collapsed, cx)
+        });
+        cx.notify();
+    }
+
+    fn toggle_section(&mut self, section: Section, cx: &mut Context<'_, Self>) {
+        let collapsed = self.section_collapsed(section, cx);
+        self.set_section_collapsed(section, !collapsed, cx);
+    }
+
+    /// Mueve el divisor `divider` a la altura `y` (coordenadas de ventana).
+    fn drag_section(&mut self, divider: usize, y: Pixels, cx: &mut Context<'_, Self>) {
+        let model = self.model.read(cx);
+        let open = sections::open_sections(model.git_collapsed_sections());
+        let weights = model.git_section_weights().clone();
+        let (Some(above), Some(below)) = (open.get(divider), open.get(divider + 1)) else {
+            return;
+        };
+        let bounds = self.section_bounds.borrow();
+        let (Some(first), Some(second)) = (bounds.get(above), bounds.get(below)) else {
+            return;
+        };
+        let pair_height = first.size.height + second.size.height;
+        if pair_height <= Pixels::ZERO {
+            return;
+        }
+        let fractions = sections::fractions(&weights, &open);
+        let start: f32 = fractions[..divider].iter().sum();
+        let pair = fractions[divider] + fractions[divider + 1];
+        let ratio = (y - first.top()) / pair_height;
+        let next = sections::drag(&fractions, divider, start + ratio * pair);
+        let weights = sections::to_weights(&weights, &open, &next);
+        drop(bounds);
+        self.model
+            .update(cx, |model, cx| model.set_git_section_weights(weights, cx));
+        cx.notify();
+    }
+
+    /// Doble clic en un divisor: reparto predeterminado.
+    fn reset_sections(&mut self, cx: &mut Context<'_, Self>) {
+        let model = self.model.read(cx);
+        let open = sections::open_sections(model.git_collapsed_sections());
+        let weights = sections::reset_weights(model.git_section_weights(), &open);
+        self.model
+            .update(cx, |model, cx| model.set_git_section_weights(weights, cx));
+        cx.notify();
     }
 
     /// Lee las líneas `+/−` del índice y del árbol en segundo plano.
@@ -312,25 +433,53 @@ impl GitView {
 
     /// Recalcula las filas.
     fn rebuild(&mut self) {
-        self.rows = match &self.status {
-            Some(status) => rows::build(status, &self.collapsed, self.filter.as_ref()),
-            None => Vec::new(),
+        let set = match &self.status {
+            Some(status) => rows::build(
+                status,
+                &self.collapsed,
+                &self.collapsed_dirs,
+                self.filter.as_ref(),
+                self.tree,
+            ),
+            None => rows::RowSet::default(),
         };
+        self.rows = set.rows;
+        self.dirs = set.dirs;
         // El cursor sobrevive si su fila sigue visible.
         if let (Some(cursor), Some(status)) = (&self.cursor, &self.status)
-            && !self.rows.iter().any(|row| &row.key(status) == cursor)
+            && !self
+                .rows
+                .iter()
+                .any(|row| &row.key(status, &self.dirs) == cursor)
         {
             self.cursor = None;
         }
     }
 
+    /// Clave de una fila.
+    fn row_key(&self, row: &Row) -> Option<String> {
+        Some(row.key(self.status.as_ref()?, &self.dirs))
+    }
+
+    /// Ruta de la carpeta `dir` (de `Row::Dir`).
+    pub(super) fn dir_path(&self, dir: usize) -> Option<&str> {
+        self.dirs.get(dir).map(|dir| dir.path.as_str())
+    }
+
+    /// Alterna entre lista y árbol (se guarda en la sesión).
+    pub(crate) fn toggle_tree(&mut self, cx: &mut Context<'_, Self>) {
+        let tree = !self.tree;
+        self.model
+            .update(cx, |model, cx| model.set_git_tree_view(tree, cx));
+    }
+
     fn first_file_key(&self) -> Option<String> {
-        let status = self.status.as_ref()?;
-        self.rows
+        let row = self
+            .rows
             .iter()
             .find(|row| matches!(row, Row::File { .. }))
-            .or_else(|| self.rows.first())
-            .map(|row| row.key(status))
+            .or_else(|| self.rows.first())?;
+        self.row_key(row)
     }
 
     fn cursor_row(&self) -> Option<(usize, Row)> {
@@ -338,8 +487,19 @@ impl GitView {
         let status = self.status.as_ref()?;
         self.rows
             .iter()
-            .position(|row| row.key(status) == cursor)
+            .position(|row| row.key(status, &self.dirs) == cursor)
             .map(|index| (index, self.rows[index]))
+    }
+
+    /// Fila padre de `index` (carpeta o grupo): la anterior con menos
+    /// sangría.
+    fn parent_row(&self, index: usize) -> Option<Row> {
+        let depth = row_depth(self.rows.get(index)?);
+        self.rows[..index]
+            .iter()
+            .rev()
+            .find(|row| row_depth(row) < depth)
+            .copied()
     }
 
     fn select(&mut self, key: String, cx: &mut Context<'_, Self>) {
@@ -362,7 +522,7 @@ impl GitView {
             (Some(index), delta) => (index as isize + delta).clamp(0, last as isize) as usize,
             (None, _) => 0,
         };
-        self.cursor = Some(self.rows[next].key(&status));
+        self.cursor = Some(self.rows[next].key(&status, &self.dirs));
         self.scroll.scroll_to_item(next, ScrollStrategy::Center);
         cx.notify();
     }
@@ -379,14 +539,42 @@ impl GitView {
         }
     }
 
+    fn set_dir_collapsed(
+        &mut self,
+        group: Group,
+        dir: usize,
+        collapsed: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(path) = self.dir_path(dir).map(str::to_owned) else {
+            return;
+        };
+        let changed = if collapsed {
+            self.collapsed_dirs.insert((group, path))
+        } else {
+            self.collapsed_dirs.remove(&(group, path))
+        };
+        if changed {
+            self.rebuild();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn toggle_dir(&mut self, group: Group, dir: usize, cx: &mut Context<'_, Self>) {
+        let collapsed = self
+            .dir_path(dir)
+            .is_some_and(|path| self.collapsed_dirs.contains(&(group, path.to_owned())));
+        self.set_dir_collapsed(group, dir, !collapsed, cx);
+    }
+
     fn toggle_group(&mut self, group: Group, cx: &mut Context<'_, Self>) {
         let collapsed = self.collapsed.contains(&group);
         self.set_collapsed(group, !collapsed, cx);
     }
 
-    /// ←: pliega el grupo o sube a él desde un archivo.
+    /// ←: pliega el grupo o la carpeta, o sube a la fila padre.
     fn collapse_cursor(&mut self, cx: &mut Context<'_, Self>) {
-        let Some((_, row)) = self.cursor_row() else {
+        let Some((index, row)) = self.cursor_row() else {
             return;
         };
         match row {
@@ -395,25 +583,30 @@ impl GitView {
                 expanded: true,
                 ..
             } => self.set_collapsed(group, true, cx),
-            Row::File { group, .. } => self.select(format!("g:{}", group.id()), cx),
+            Row::Dir {
+                group,
+                dir,
+                expanded: true,
+                ..
+            } => self.set_dir_collapsed(group, dir, true, cx),
+            Row::Dir { .. } | Row::File { .. } => {
+                if let Some(key) = self.parent_row(index).and_then(|row| self.row_key(&row)) {
+                    self.select(key, cx);
+                }
+            }
             Row::Group { .. } => {}
         }
     }
 
-    /// →: despliega el grupo o baja a su primer archivo.
+    /// →: despliega el grupo o la carpeta, o baja a su primer hijo.
     fn expand_cursor(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some((
-            _,
-            Row::Group {
-                group, expanded, ..
-            },
-        )) = self.cursor_row()
-        {
-            if expanded {
+        match self.cursor_row() {
+            Some((_, Row::Group { expanded: true, .. } | Row::Dir { expanded: true, .. })) => {
                 self.move_cursor(1, cx);
-            } else {
-                self.set_collapsed(group, false, cx);
             }
+            Some((_, Row::Group { group, .. })) => self.set_collapsed(group, false, cx),
+            Some((_, Row::Dir { group, dir, .. })) => self.set_dir_collapsed(group, dir, false, cx),
+            Some((_, Row::File { .. })) | None => {}
         }
     }
 
@@ -426,6 +619,7 @@ impl GitView {
         }
         match self.cursor_row() {
             Some((_, Row::Group { group, .. })) => self.toggle_group(group, cx),
+            Some((_, Row::Dir { group, dir, .. })) => self.toggle_dir(group, dir, cx),
             Some((_, row @ Row::File { .. })) => self.run(row, RowAction::OpenDiff, window, cx),
             None => {}
         }
@@ -517,5 +711,13 @@ impl GitView {
             window.focus(&self.focus, cx);
             cx.notify();
         }
+    }
+}
+
+/// Sangría de una fila (0 en los grupos).
+fn row_depth(row: &Row) -> u16 {
+    match row {
+        Row::Group { .. } => 0,
+        Row::Dir { depth, .. } | Row::File { depth, .. } => *depth,
     }
 }

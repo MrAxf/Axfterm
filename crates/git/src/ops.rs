@@ -115,6 +115,34 @@ pub fn diff_args(file: &FileStatus, group: Group, info: &RepoInfo, pager: &str) 
     args
 }
 
+/// Argumentos de `git` para ver en una pestaña lo que cambió `commit`:
+/// entero (`path` vacío) o solo un archivo (con su ruta anterior si se
+/// renombró). `pager` vacío desactiva el paginador.
+pub fn show_args(commit: &str, path: Option<(&str, Option<&str>)>, pager: &str) -> Vec<String> {
+    let mut args: Vec<String> = Vec::new();
+    let pager = pager.trim();
+    if pager.is_empty() {
+        args.push("--no-pager".into());
+    } else {
+        args.extend(["-c".into(), format!("core.pager={pager}")]);
+    }
+    args.extend([
+        "show".into(),
+        "--color=always".into(),
+        "-M".into(),
+        "--first-parent".into(),
+        commit.to_owned(),
+    ]);
+    if let Some((path, orig)) = path {
+        args.push("--".into());
+        if let Some(orig) = orig {
+            args.push(pathspec(orig));
+        }
+        args.push(pathspec(path));
+    }
+    args
+}
+
 /// Argumentos de las órdenes de red, que se ven en una pestaña.
 pub fn remote_args(kind: Remote) -> Vec<String> {
     match kind {

@@ -26,6 +26,20 @@ pub struct DockState {
     /// Los ids desconocidos se ignoran y los que falten van al final.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub order: Vec<String>,
+    /// Archivos de la sección Git en árbol (si no, en lista).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub git_tree: bool,
+    /// Peso (por mil) de cada sección del panel Git por id (`"changes"`,
+    /// `"graph"`); las que falten usan el predeterminado.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub git_sections: BTreeMap<String, u16>,
+    /// Secciones plegadas del panel Git (ids).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub git_collapsed_sections: BTreeSet<String>,
+    /// El grafo de Git muestra todas las ramas (si no, la actual y su
+    /// upstream).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub git_graph_all: bool,
     /// Carpetas desplegadas del explorador por proyecto (rutas relativas con
     /// `/`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

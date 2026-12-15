@@ -32,6 +32,26 @@ fn entries(row: Row) -> Vec<Option<(&'static str, RowAction)>> {
             }
             list
         }
+        Row::Dir { group, .. } => {
+            let mut list = Vec::new();
+            if RowAction::Stage.applies(group) {
+                list.push(item("Preparar carpeta  (Espacio)", RowAction::Stage));
+            }
+            if RowAction::Unstage.applies(group) {
+                list.push(item(
+                    "Quitar carpeta del índice  (Espacio)",
+                    RowAction::Unstage,
+                ));
+            }
+            list.push(None);
+            list.push(item("Mostrar en el explorador", RowAction::Reveal));
+            list.push(item("Copiar ruta", RowAction::CopyPath));
+            if RowAction::Discard.applies(group) {
+                list.push(None);
+                list.push(item("Descartar carpeta…  (Supr)", RowAction::Discard));
+            }
+            list
+        }
         Row::File { group, .. } => {
             let mut list = vec![item("Ver diff  (Enter)", RowAction::OpenDiff)];
             if group == Group::Conflicts {
@@ -78,7 +98,7 @@ impl GitView {
         let Some((index, row)) = self.cursor_row() else {
             return;
         };
-        let depth = usize::from(matches!(row, Row::File { .. }));
+        let depth = usize::from(super::row_depth(&row));
         let position = self.row_position(index, depth, cx);
         let weak = cx.entity().downgrade();
         let view = PopupMenu::build(window, cx, |menu, _, _| build(menu, weak.clone(), row));
@@ -127,6 +147,7 @@ mod tests {
         let labels = labels(Row::File {
             group: Group::Staged,
             index: 0,
+            depth: 1,
         });
         assert!(
             labels
@@ -141,6 +162,7 @@ mod tests {
         let labels = labels(Row::File {
             group: Group::Conflicts,
             index: 0,
+            depth: 1,
         });
         assert!(
             labels

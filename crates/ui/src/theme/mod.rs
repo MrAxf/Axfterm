@@ -28,5 +28,8 @@ pub use document::{ThemeDocument, ThemeError, ThemeUiDocument, parse_str};
 pub use kit::apply_gpui;
 pub use palette::TerminalPalette;
 pub use resolved::{Theme, ThemeMeta, ThemeVariant};
-pub use state::{ThemeState, install, metrics, set_theme, state, terminal_palette, tokens, update};
+pub use state::{
+    ThemeState, graph_lane, graph_lane_color, install, metrics, set_theme, state, terminal_palette,
+    tokens, update,
+};
 pub use tokens::UiTokens;

@@ -7,25 +7,29 @@ use axf_ui::components::{
     Button, ControlSize, EmptyState, Icon, IconButton, IconSize, ListRow, Pill, SectionHeader,
     StatusDot, TabStatus, TextField, Tone,
 };
+use axf_ui::gpui::base::ElementExt as _;
 use axf_ui::gpui::component::button::{Button as KitButton, ButtonVariants as _};
 use axf_ui::gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 use axf_ui::gpui::component::{Icon as KitIcon, Sizable as _};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, ClickEvent, Context, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    anchored, deferred, div, uniform_list,
+    AnyElement, AppContext as _, ClickEvent, Context, DragMoveEvent, Hsla, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div, relative,
+    uniform_list,
 };
 use axf_ui::theme::UiTokens;
 use axf_ui::{icons, theme};
 
 use super::rows::Row;
-use super::{GitView, RowAction, menu};
+use super::sections::{self, Section};
+use super::{GitView, RowAction, SectionDrag, menu};
 use crate::actions::{
     GIT_CONTEXT, GitCommit, GitCreateBranch, GitFetch, GitPull, GitPush, GitSwitchBranch,
     RefreshGit, git as nav,
 };
 use crate::model::GitLoad;
+use crate::panes::drag::DragGhost;
 
 /// Color de una decoración git (también lo usa el explorador).
 pub(crate) fn badge_color(badge: Badge, ui: &UiTokens) -> Hsla {
@@ -214,6 +218,27 @@ impl GitView {
                                 }),
                             )
                             .child(remote_menu())
+                    })
+                    .when(ready, |header| {
+                        let toggle = cx.entity().downgrade();
+                        header.child(
+                            button(
+                                "git-tree",
+                                if self.tree {
+                                    icons::MENU
+                                } else {
+                                    icons::FILE_TREE
+                                },
+                                if self.tree {
+                                    "Ver como lista"
+                                } else {
+                                    "Ver como árbol"
+                                },
+                            )
+                            .on_click(move |_, _, cx| {
+                                toggle.update(cx, |this, cx| this.toggle_tree(cx)).ok();
+                            }),
+                        )
                     })
                     .child(button("git-refresh", icons::RESTART, "Refrescar").on_click(
                         |_, window, cx| window.dispatch_action(Box::new(RefreshGit), cx),
@@ -502,7 +527,7 @@ impl GitView {
         let (Some(row), Some(status)) = (self.rows.get(index).copied(), self.status.clone()) else {
             return div().into_any_element();
         };
-        let key = row.key(&status);
+        let key = row.key(&status, &self.dirs);
         let selected = self.cursor.as_deref() == Some(key.as_str());
         let busy = self.busy.contains(&key);
         let id = SharedString::from(format!("git-row-{index}"));
@@ -542,9 +567,52 @@ impl GitView {
                             .ok();
                     })
             }
+            Row::Dir {
+                group,
+                dir,
+                depth,
+                count,
+                expanded,
+            } => {
+                let label = self
+                    .dirs
+                    .get(dir)
+                    .map(|dir| dir.label.clone())
+                    .unwrap_or_default();
+                let toggle = this.clone();
+                let click = this.clone();
+                let click_key = key.clone();
+                ListRow::new(id, label)
+                    .indent(usize::from(depth))
+                    .disclosure(Some(expanded))
+                    .disclosure_lane(true)
+                    .icon(crate::explorer::file_icons::for_dir(expanded))
+                    .selected(selected)
+                    .focused(selected && focused)
+                    .trailing(if busy {
+                        StatusDot::new(TabStatus::Working).into_any_element()
+                    } else {
+                        Pill::new(count.to_string(), Tone::Neutral).into_any_element()
+                    })
+                    .actions(self.render_row_actions(index, row, cx))
+                    .on_toggle(move |_, _, cx| {
+                        toggle
+                            .update(cx, |this, cx| this.toggle_dir(group, dir, cx))
+                            .ok();
+                    })
+                    .on_click(move |_, _, cx| {
+                        click
+                            .update(cx, |this, cx| {
+                                this.select(click_key.clone(), cx);
+                                this.toggle_dir(group, dir, cx);
+                            })
+                            .ok();
+                    })
+            }
             Row::File {
                 group,
                 index: file_index,
+                depth,
             } => {
                 let Some(file) = status.files.get(file_index) else {
                     return div().into_any_element();
@@ -552,14 +620,14 @@ impl GitView {
                 let click = this.clone();
                 let click_key = key.clone();
                 ListRow::new(id, file.name().to_owned())
-                    .indent(1)
+                    .indent(usize::from(depth))
                     .disclosure_lane(true)
                     .icon(if file.path.ends_with('/') {
                         crate::explorer::file_icons::for_dir(false)
                     } else {
                         crate::explorer::file_icons::for_file(file.name())
                     })
-                    .detail(self.file_detail(file))
+                    .when_some(self.file_detail(file), |row, detail| row.detail(detail))
                     .dimmed(file.worktree == axf_git::Change::Deleted && group == Group::Changes)
                     .selected(selected)
                     .focused(selected && focused)
@@ -584,11 +652,13 @@ impl GitView {
             .into_any_element()
     }
 
-    /// Carpeta del archivo, o su origen si es un renombrado.
-    fn file_detail(&self, file: &FileStatus) -> String {
+    /// Carpeta del archivo (solo en lista: en árbol ya la da la carpeta),
+    /// o su origen si es un renombrado.
+    fn file_detail(&self, file: &FileStatus) -> Option<String> {
         match &file.orig_path {
-            Some(orig) => format!("← {orig}"),
-            None => file.dir().to_owned(),
+            Some(orig) => Some(format!("← {orig}")),
+            None if self.tree => None,
+            None => Some(file.dir().to_owned()),
         }
     }
 
@@ -647,9 +717,7 @@ impl GitView {
 
     /// Botones de hover: diff, preparar/quitar y descartar.
     fn render_row_actions(&self, index: usize, row: Row, cx: &mut Context<'_, Self>) -> AnyElement {
-        let group = match row {
-            Row::Group { group, .. } | Row::File { group, .. } => group,
-        };
+        let group = row.group();
         let this = cx.entity().downgrade();
         let button = |name: &str, icon: &'static str, tooltip: &'static str, action: RowAction| {
             let this = this.clone();
@@ -726,10 +794,7 @@ impl Render for GitView {
         });
         let header = self.render_header(cx);
         let branches = self.branches.clone();
-        let commit = self.render_commit(cx);
-        let filter = self.render_filter(cx);
-        let confirm = self.render_confirm(cx);
-        let body = self.render_body(cx);
+        let stack = self.render_sections(cx);
         div()
             .id("git")
             .flex()
@@ -737,6 +802,218 @@ impl Render for GitView {
             .size_full()
             .child(header)
             .children(branches)
+            .child(stack)
+            .children(keyboard_menu)
+    }
+}
+
+impl GitView {
+    /// Secciones apiladas con sus cabeceras y los divisores entre las
+    /// abiertas.
+    fn render_sections(&mut self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let (collapsed, weights) = {
+            let model = self.model.read(cx);
+            (
+                model.git_collapsed_sections().clone(),
+                model.git_section_weights().clone(),
+            )
+        };
+        let open = sections::open_sections(&collapsed);
+        let fractions = sections::fractions(&weights, &open);
+        let mut children: Vec<AnyElement> = Vec::new();
+        for section in sections::SECTIONS {
+            let open_index = open.iter().position(|item| *item == section);
+            if let Some(index) = open_index.filter(|index| *index > 0) {
+                children.push(self.render_divider(index - 1, cx));
+            }
+            let header = self.render_section_header(section, open_index.is_some(), cx);
+            let Some(index) = open_index else {
+                children.push(header);
+                continue;
+            };
+            let body = match section {
+                Section::Changes => self.render_changes(cx),
+                Section::Graph => self.graph.clone().into_any_element(),
+            };
+            let grow = fractions.get(index).copied().unwrap_or(1.0);
+            let bounds = self.section_bounds.clone();
+            children.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .flex_basis(relative(0.0))
+                    .map(|mut this| {
+                        this.style().flex_grow = Some(grow);
+                        this.style().flex_shrink = Some(1.0);
+                        this
+                    })
+                    .on_prepaint(move |value, _, _| {
+                        bounds.borrow_mut().insert(section, value);
+                    })
+                    .child(header)
+                    .child(div().flex().flex_col().flex_1().min_h_0().child(body))
+                    .into_any_element(),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .children(children)
+            .into_any_element()
+    }
+
+    /// Cabecera plegable de una sección, con sus botones.
+    fn render_section_header(
+        &self,
+        section: Section,
+        open: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let metrics = theme::metrics(cx);
+        let ui = theme::tokens(cx);
+        let this = cx.entity().downgrade();
+        let trailing: Option<AnyElement> = match section {
+            Section::Changes => self.status.as_ref().map(|status| {
+                Pill::new(status.files.len().to_string(), Tone::Neutral).into_any_element()
+            }),
+            Section::Graph => Some(self.render_graph_tools(cx)),
+        };
+        div()
+            .id(SharedString::from(format!("git-section-{}", section.id())))
+            .group(SharedString::from(format!("git-section-{}", section.id())))
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(metrics.spacing_xs())
+            .h(metrics.control_height_sm())
+            .mx(metrics.spacing_xs())
+            .px(metrics.spacing_xs())
+            .rounded(metrics.radius_sm())
+            .when(section != Section::Changes, |row| {
+                row.border_t_1().border_color(ui.divider)
+            })
+            .cursor_pointer()
+            .hover(|row| row.bg(ui.ghost_hover))
+            .on_click(move |_, _, cx| {
+                this.update(cx, |this, cx| this.toggle_section(section, cx))
+                    .ok();
+            })
+            .child(
+                Icon::new(if open {
+                    icons::CHEVRON_DOWN
+                } else {
+                    icons::CHEVRON_RIGHT
+                })
+                .size(IconSize::Sm)
+                .color(ui.muted),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(SectionHeader::new(section.title())),
+            )
+            .children(trailing)
+            .into_any_element()
+    }
+
+    /// Botones de la cabecera del grafo: alcance y refrescar.
+    fn render_graph_tools(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let metrics = theme::metrics(cx);
+        let all = self.graph.read(cx).shows_all();
+        let scope = self.graph.downgrade();
+        let refresh = self.graph.downgrade();
+        div()
+            .flex()
+            .items_center()
+            .gap(metrics.spacing_xxs())
+            // Los clics en los botones no pliegan la sección.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                Button::new("git-graph-scope", if all { "Todas" } else { "Automático" })
+                    .icon(if all { icons::STACK } else { icons::GIT_BRANCH })
+                    .ghost()
+                    .xsmall()
+                    .tooltip(if all {
+                        "Todas las ramas; clic para ver solo la actual y su upstream"
+                    } else {
+                        "Rama actual y su upstream; clic para ver todas las ramas"
+                    })
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        scope.update(cx, |graph, cx| graph.toggle_scope(cx)).ok();
+                    }),
+            )
+            .child(
+                IconButton::new("git-graph-refresh", icons::RESTART)
+                    .size(ControlSize::Xs)
+                    .icon_size(IconSize::Sm)
+                    .tooltip("Releer el historial")
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        refresh.update(cx, |graph, cx| graph.refresh(cx)).ok();
+                    }),
+            )
+            .into_any_element()
+    }
+
+    /// Divisor arrastrable entre la sección abierta `divider` y la
+    /// siguiente; doble clic restablece el reparto.
+    fn render_divider(&self, divider: usize, cx: &mut Context<'_, Self>) -> AnyElement {
+        let metrics = theme::metrics(cx);
+        let ui = theme::tokens(cx);
+        let group = SharedString::from(format!("git-divider-{divider}"));
+        let line = div()
+            .h(metrics.splitter())
+            .w(relative(0.6))
+            .rounded(metrics.radius_full())
+            .bg(ui.divider)
+            .group_hover(group.clone(), |this| this.bg(ui.accent_muted));
+        div()
+            .id(("git-divider", divider))
+            .group(group)
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .h(metrics.splitter_hit())
+            .w_full()
+            .cursor_row_resize()
+            .child(line)
+            .on_drag(SectionDrag { divider }, |_, _, _, cx| {
+                cx.new(|_| DragGhost::empty())
+            })
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<SectionDrag>, _, cx| {
+                    let drag = *event.drag(cx);
+                    this.drag_section(drag.divider, event.event.position.y, cx);
+                }),
+            )
+            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                if event.click_count() == 2 {
+                    this.reset_sections(cx);
+                }
+            }))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .into_any_element()
+    }
+
+    /// Sección «Cambios»: commit, filtro, confirmación y lista.
+    fn render_changes(&mut self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let commit = self.render_commit(cx);
+        let filter = self.render_filter(cx);
+        let confirm = self.render_confirm(cx);
+        let body = self.render_body(cx);
+        let gap = theme::metrics(cx).spacing_xxs();
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .pt(gap)
             .children(commit)
             .children(filter)
             .children(confirm)
@@ -781,7 +1058,7 @@ impl Render for GitView {
                     .on_action(cx.listener(|this, _: &nav::Escape, _, cx| this.escape(cx)))
                     .child(body),
             )
-            .children(keyboard_menu)
+            .into_any_element()
     }
 }
 

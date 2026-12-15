@@ -63,9 +63,7 @@ impl GitView {
         let (Some(project), Some(status)) = (self.project, self.status.clone()) else {
             return;
         };
-        let group = match row {
-            Row::Group { group, .. } | Row::File { group, .. } => group,
-        };
+        let group = row.group();
         let action = match action {
             RowAction::ToggleStage if group == Group::Staged => RowAction::Unstage,
             RowAction::ToggleStage => RowAction::Stage,
@@ -79,12 +77,21 @@ impl GitView {
             Row::Group { group, .. } => {
                 rows::files_in(&status, group, self.filter.as_ref()).collect()
             }
+            Row::Dir { group, dir, .. } => {
+                let path = self.dir_path(dir).unwrap_or_default();
+                rows::files_under(&status, group, path, self.filter.as_ref()).collect()
+            }
+        };
+        // Carpeta: revelar y copiar usan su ruta, no la de un archivo.
+        let dir = match row {
+            Row::Dir { dir, .. } => self.dir_path(dir).map(str::to_owned),
+            Row::Group { .. } | Row::File { .. } => None,
         };
         let Some(first) = files.first() else {
             return;
         };
         let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
-        let key = row.key(&status);
+        let key = row.key(&status, &self.dirs);
         match action {
             RowAction::OpenDiff => {
                 if let Row::File { .. } = row {
@@ -121,9 +128,9 @@ impl GitView {
                 cx.notify();
             }
             RowAction::OpenFile | RowAction::Reveal => {
-                let rel = self.project_rel(project, &first.path, cx);
+                let rel = self.project_rel(project, dir.as_deref().unwrap_or(&first.path), cx);
                 self.model.update(cx, |model, cx| match rel {
-                    Some(rel) if action == RowAction::OpenFile => {
+                    Some(rel) if action == RowAction::OpenFile && dir.is_none() => {
                         model.open_file(project, &rel, window, cx)
                     }
                     Some(rel) => model.reveal_in_dock(project, rel, cx),
@@ -136,7 +143,7 @@ impl GitView {
                 });
             }
             RowAction::CopyPath => {
-                let path = first.path.trim_end_matches('/').to_owned();
+                let path = dir.unwrap_or_else(|| first.path.trim_end_matches('/').to_owned());
                 self.model.update(cx, |model, cx| model.copy_text(path, cx));
             }
             RowAction::ToggleStage => {}

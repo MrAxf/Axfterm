@@ -8,7 +8,7 @@
 use std::sync::OnceLock;
 
 use crate::fonts::FontSet;
-use crate::gpui::{App, Global, Pixels, px};
+use crate::gpui::{App, Global, Hsla, Pixels, px};
 use crate::metrics::UiMetrics;
 
 use super::builtin;
@@ -118,6 +118,26 @@ pub fn terminal_palette(cx: &App) -> TerminalPalette {
     state(cx).theme.terminal
 }
 
+/// ANSI del terminal que siguen al acento en los carriles del grafo de git:
+/// azul, magenta, amarillo, cian, verde y rojo brillantes.
+const GRAPH_LANES: [u8; 6] = [12, 13, 11, 14, 10, 9];
+
+/// Color del carril `index` del grafo de git: el acento y después los ANSI
+/// brillantes del tema, en ciclo.
+pub fn graph_lane_color(ui: &UiTokens, terminal: &TerminalPalette, index: u16) -> Hsla {
+    let cycle = GRAPH_LANES.len() + 1;
+    match usize::from(index) % cycle {
+        0 => ui.accent,
+        n => terminal.ansi(GRAPH_LANES[n - 1]),
+    }
+}
+
+/// Color del carril `index` del grafo de git con el tema activo.
+pub fn graph_lane(cx: &App, index: u16) -> Hsla {
+    let state = state(cx);
+    graph_lane_color(&state.theme.ui, &state.theme.terminal, index)
+}
+
 /// Instala un estado, lo proyecta a gpui-kit y repinta las ventanas.
 pub fn install(cx: &mut App, state: ThemeState) {
     apply_gpui(cx, &state);
@@ -158,6 +178,16 @@ mod tests {
         assert!(state.ui_font_size > px(0.0));
         assert!(state.mono_font_size > px(0.0));
         assert_eq!(state.ui_font_size, state.metrics.font_size);
+    }
+
+    #[test]
+    fn graph_lanes_start_with_the_accent_and_cycle() {
+        let state = ThemeState::initial();
+        let (ui, terminal) = (&state.theme.ui, &state.theme.terminal);
+        assert_eq!(graph_lane_color(ui, terminal, 0), ui.accent);
+        assert_eq!(graph_lane_color(ui, terminal, 1), terminal.ansi(12));
+        let cycle = u16::try_from(GRAPH_LANES.len() + 1).unwrap_or(7);
+        assert_eq!(graph_lane_color(ui, terminal, cycle), ui.accent);
     }
 
     #[test]

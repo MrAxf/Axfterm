@@ -2,6 +2,34 @@
 
 Lo más reciente arriba.
 
+- 2026-12-15: grafo de commits y secciones redimensionables en el panel Git.
+  El panel se divide en «Cambios» y «Grafo», con cabeceras plegables y un
+  divisor arrastrable (doble clic restablece); pesos y plegado se guardan en
+  la sesión (`DockState.git_sections`, `git_collapsed_sections`). El grafo
+  (`axf_git::log` + `axf_git::graph`) pinta carriles de colores del tema,
+  nodos (merge hueco, HEAD con anillo), refs, autor y fecha relativa; lee
+  200 commits por página («Cargar más») en segundo plano, con alcance
+  «Automático» (HEAD y su upstream) o «Todas» (`git.graph_scope`). Cada
+  commit se despliega con sus archivos (diff en pestaña con `git show`),
+  menú contextual y teclado propio (`git.focus_graph`). Arreglo: en el
+  asistente de commit, «Sí» en cambio incompatible ya no bloquea el avance;
+  la nota es un paso propio que solo aparece con «Sí». Los códigos gitmoji
+  de los mensajes (`:bug:`) se ven como emoji en el grafo (`axf_git::emoji`).
+  Cada fila muestra asunto y autor en un solo texto recortado con «…»; al
+  pasar el ratón, una tarjeta (estilo GitLens, a la izquierda del panel y
+  siempre del mismo ancho) con autor, fecha local,
+  mensaje completo, archivos y líneas cambiadas (`git show --shortstat`),
+  hash (clic copia) y «Abrir en GitHub/GitLab/Bitbucket»
+  (`axf_git::remote_web`).
+
+- 2026-12-14: vista en árbol en el panel Git. Botón en la cabecera y
+  `git.toggle_tree_view` alternan lista/árbol (se guarda en la sesión,
+  `DockState.git_tree`). En árbol cada grupo se agrupa por carpetas
+  (carpetas primero, cadenas de una sola subcarpeta fusionadas como
+  `src/app/git`), plegables con ratón o ←/→; ← en un archivo sube a su
+  carpeta. Preparar, quitar, descartar, revelar y copiar ruta funcionan
+  también sobre una carpeta entera.
+
 - 2026-12-14: release 0.9.0: panel Git (M14) con selector de ramas,
   sincronización y commit guiado (Conventional Commits + gitmoji), raíl del
   dock reordenable, enlaces clicables (M12) y ligaduras de fuente (M13).
