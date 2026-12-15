@@ -2,6 +2,7 @@
 
 use super::listener::{Listener, WindowMetrics};
 use super::parser_thread::{ParserSetup, ResizeRequest};
+use super::search::SearchState;
 use super::{SelectionPoint, TerminalEvent, effective_scrollback};
 use crate::GridSize;
 use crate::graphics::splitter::{Segment, Splitter};
@@ -32,7 +33,9 @@ pub(crate) struct TerminalCore {
     pub(super) events: Rc<RefCell<Vec<TerminalEvent>>>,
     metrics: Arc<Mutex<WindowMetrics>>,
     writer: PtyWriter,
-    requested_scrollback: usize,
+    pub(super) requested_scrollback: usize,
+    /// Búsqueda abierta (M15); `None` si la barra está cerrada.
+    pub(super) search: Option<SearchState>,
 }
 
 impl TerminalCore {
@@ -104,6 +107,7 @@ impl TerminalCore {
             metrics,
             writer,
             requested_scrollback: scrollback,
+            search: None,
         }
     }
 
@@ -132,9 +136,13 @@ impl TerminalCore {
     /// vte y se aplican con el cursor que hay en ese punto del flujo.
     pub(crate) fn advance(&mut self, bytes: &[u8]) {
         // El separador se saca un momento para poder prestar `self` al sumidero.
+        let anchor = self.search_anchor();
         let mut splitter = std::mem::take(&mut self.splitter);
         splitter.advance(bytes, &mut |segment| self.apply(segment));
         self.splitter = splitter;
+        if let Some(anchor) = anchor {
+            self.search_after_output(anchor);
+        }
     }
 
     fn apply(&mut self, segment: Segment<'_>) {
@@ -190,6 +198,8 @@ impl TerminalCore {
         // historial antiguo para no superarlo.
         let limit = effective_scrollback(self.requested_scrollback, request.cols);
         self.term.grid_mut().update_history(limit);
+        // El reflujo mueve las líneas: la coincidencia enfocada se reelige.
+        self.search_lose_focus();
     }
 
     pub(crate) fn scroll(&mut self, delta: i32) {
@@ -233,11 +243,18 @@ impl TerminalCore {
     }
 
     pub(crate) fn copy_selection(&mut self) {
-        if let Some(text) = self.term.selection_to_string() {
+        if let Some(text) = self.selection_text() {
             self.events
                 .borrow_mut()
-                .push(TerminalEvent::Clipboard(strip_placeholders(&text)));
+                .push(TerminalEvent::Clipboard(text));
         }
+    }
+
+    /// Texto de la selección actual, sin placeholders de imagen.
+    pub(crate) fn selection_text(&self) -> Option<String> {
+        self.term
+            .selection_to_string()
+            .map(|text| strip_placeholders(&text))
     }
 
     pub(crate) fn focus(&mut self, focused: bool) {

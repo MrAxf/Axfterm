@@ -204,6 +204,24 @@ impl PortsView {
             }
             Load::Ready => {}
         }
+        if !self.showing_all() && crate::right_dock::is_ssh(self.model.read(cx), self.project) {
+            let this = cx.entity().downgrade();
+            return EmptyState::new(
+                icons::PLUG_CONNECTED,
+                "No disponible en proyectos SSH",
+                "Los puertos de la máquina remota no se leen; «Ver todos» muestra los locales.",
+            )
+            .compact()
+            .action(
+                Button::new("ports-show-all-ssh", "Ver todos")
+                    .ghost()
+                    .small()
+                    .on_click(move |_, _, cx| {
+                        this.update(cx, |this, cx| this.toggle_all(cx)).ok();
+                    }),
+            )
+            .into_any_element();
+        }
         if self.rows.is_empty() {
             let this = cx.entity().downgrade();
             let all = self.showing_all();
@@ -252,14 +270,21 @@ impl PortsView {
         .into_any_element()
     }
 
-    /// Etiqueta de la derecha: relé, o proyecto ajeno en «todos».
+    /// Etiqueta de la derecha: relé, proyecto ajeno en «todos» o distro WSL.
     fn row_pill(&self, row: &PortRow, cx: &Context<'_, Self>) -> Option<Pill> {
         if let Some(relay) = row.relay {
             return Some(Pill::new(relay, Tone::Neutral));
         }
-        let owner = row.owner?;
+        let wsl = || {
+            row.distro
+                .as_ref()
+                .map(|distro| Pill::new(format!("WSL · {distro}"), Tone::Info))
+        };
+        let Some(owner) = row.owner else {
+            return wsl();
+        };
         if !self.showing_all() || Some(owner.project) == self.project {
-            return None;
+            return wsl();
         }
         let name = self
             .model
@@ -275,7 +300,7 @@ impl PortsView {
         let Some(row) = self.rows.get(index).cloned() else {
             return div().into_any_element();
         };
-        let key = row.entry.key();
+        let key = row.key();
         let selected = self.cursor.as_deref() == Some(key.as_str());
         let busy = self.busy.contains(&key);
         let ours = row

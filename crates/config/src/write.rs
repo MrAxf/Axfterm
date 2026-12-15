@@ -73,6 +73,52 @@ pub fn append_profiles(path: &Path, new: &[Profile]) -> Result<Vec<ProfileId>, C
     Ok(added)
 }
 
+/// Añade `profile` al final de `[[profiles]]` o sustituye al que tiene su
+/// id, sin tocar el resto. Para el asistente de perfiles SSH lanzado fuera
+/// de Ajustes. Si el archivo no existe (por ejemplo, porque se apartó por
+/// inválido), se crea a partir de `fallback`, la config que la app usa en
+/// memoria. Devuelve el texto escrito.
+pub fn upsert_profile(
+    path: &Path,
+    fallback: &Config,
+    profile: &Profile,
+) -> Result<String, ConfigError> {
+    let Some(source) = read_config_text(path)? else {
+        let mut draft = fallback.clone();
+        draft.upsert_profile(profile.clone());
+        draft.validate()?;
+        return write_full(path, &draft);
+    };
+    let current = parse_str(&source, &path.display().to_string())?;
+    let mut draft = current.clone();
+    draft.upsert_profile(profile.clone());
+    draft.validate()?;
+    write_document(path, Some(&source), &current, &draft)
+}
+
+/// Escribe `config` entera en un archivo nuevo (sin comentarios que
+/// conservar). Comprueba que se relee igual antes de escribir.
+fn write_full(path: &Path, config: &Config) -> Result<String, ConfigError> {
+    let mut serializable = config.clone();
+    // El `command` de un perfil SSH se deriva al cargar: no se escribe.
+    for profile in &mut serializable.profiles {
+        if profile.ssh.is_some() {
+            profile.command.clear();
+        }
+    }
+    let text = toml::to_string(&serializable)
+        .map_err(|error| ConfigError::field("config.toml", error.to_string()))?;
+    let parsed = parse_str(&text, &path.display().to_string())?;
+    if parsed != *config {
+        return Err(ConfigError::field(
+            "config.toml",
+            "la escritura no refleja la configuración; no se aplicó nada",
+        ));
+    }
+    write_atomic(path, text.as_bytes()).map_err(|error| ConfigError::io(path, &error))?;
+    Ok(text)
+}
+
 fn write_document(
     path: &Path,
     source: Option<&str>,
@@ -100,6 +146,7 @@ fn write_document(
     apply_containers(root, base, draft);
     apply_ports(root, base, draft);
     apply_git(root, base, draft);
+    apply_ssh(root, base, draft);
     apply_keymap(root, &keymap, &base.keymap, &draft.keymap);
     apply_profiles(root, base, draft);
 
@@ -110,7 +157,11 @@ fn write_document(
             format!("la escritura produjo un archivo inválido: {error}"),
         )
     })?;
-    if parsed != *draft {
+    // Al releer, los perfiles SSH derivan `command` con el `[ssh] binary`
+    // del borrador: se compara contra el borrador ya derivado.
+    let mut expected = draft.clone();
+    expected.derive_ssh_commands();
+    if parsed != expected {
         return Err(ConfigError::field(
             "config.toml",
             "la escritura no refleja el borrador; no se aplicó nada",
@@ -314,6 +365,22 @@ fn apply_git(root: &mut Table, base: &Config, draft: &Config) {
     );
 }
 
+fn apply_ssh(root: &mut Table, base: &Config, draft: &Config) {
+    if base.ssh == draft.ssh {
+        return;
+    }
+    let Some(table) = ensure_table(root, "ssh") else {
+        return;
+    };
+    let ssh = &draft.ssh;
+    table.remove("discover");
+    set_value(table, "binary", Value::from(ssh.binary.as_str()));
+    // Vacía se escribe tal cual: sin la clave volverían los excluidos de
+    // fábrica.
+    let exclude: Array = ssh.exclude.iter().map(String::as_str).collect();
+    set_value(table, "exclude", Value::Array(exclude));
+}
+
 fn apply_ports(root: &mut Table, base: &Config, draft: &Config) {
     if base.ports == draft.ports {
         return;
@@ -388,8 +455,31 @@ fn apply_profiles(root: &mut Table, base: &Config, draft: &Config) {
 fn update_profile(table: &mut Table, profile: &Profile) {
     set_value(table, "id", Value::from(profile.id.as_str()));
     set_value(table, "name", Value::from(profile.name.as_str()));
-    set_value(table, "command", Value::from(profile.command.as_str()));
     set_optional(table, "icon", profile.icon.as_deref());
+    match &profile.ssh {
+        // En un perfil SSH `command` se deriva al cargar: no se escribe.
+        Some(target) => {
+            table.remove("command");
+            let mut ssh = match table.remove("ssh") {
+                Some(Item::Table(ssh)) => ssh,
+                _ => Table::new(),
+            };
+            set_value(&mut ssh, "host", Value::from(target.host.as_str()));
+            set_optional(&mut ssh, "user", target.user.as_deref());
+            match target.port {
+                Some(port) => set_value(&mut ssh, "port", Value::from(i64::from(port))),
+                None => {
+                    ssh.remove("port");
+                }
+            }
+            set_optional(&mut ssh, "identity", target.identity.as_deref());
+            table.insert("ssh", Item::Table(ssh));
+        }
+        None => {
+            table.remove("ssh");
+            set_value(table, "command", Value::from(profile.command.as_str()));
+        }
+    }
 }
 
 fn apply_keymap(

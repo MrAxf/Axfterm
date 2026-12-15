@@ -110,9 +110,9 @@ impl AppModel {
         let Some(project) = self.workspace.project(tab.project_id).cloned() else {
             return;
         };
-        let Some(profile) = self.config.profile(&tab.profile_id).cloned() else {
+        let Some(profile) = self.profile(&tab.profile_id).cloned() else {
             let message = format!(
-                "El perfil «{}» no existe en config.toml.",
+                "El perfil «{}» ya no existe (ni en config.toml ni en ~/.ssh/config).",
                 tab.profile_id.as_str()
             );
             self.terminals
@@ -133,7 +133,7 @@ impl AppModel {
         } else {
             Vec::new()
         };
-        let plan = match spawn_plan::plan(&profile, &project, cwd, &agent_env) {
+        let mut plan = match spawn_plan::plan(&profile, &project, cwd, &agent_env) {
             Ok(plan) => plan,
             Err(error) => {
                 self.terminals
@@ -142,6 +142,11 @@ impl AppModel {
                 return;
             }
         };
+        // Una pestaña SSH pide contraseña y passphrase con el modal.
+        if profile.ssh_host().is_some() {
+            let env = self.askpass_env(tab_id);
+            plan.spec.env.extend(env);
+        }
         let style = appearance::terminal_style(cx, &self.config.terminal);
         let options = TerminalOptions {
             restore,
@@ -153,12 +158,14 @@ impl AppModel {
             },
             links: self.link_settings(),
             link_context: self.link_context(tab.project_id),
+            restart_label: profile.ssh_host().is_some().then_some("Reconectar"),
         };
         let view = cx.new(|cx| TerminalView::new(window, cx, style, plan.cwd, &plan.spec, options));
         let terminal = tab.terminal_id;
         let subscription = cx.subscribe(&view, move |model, _, event, cx| match event {
             TerminalViewEvent::SignalsPending => model.drain_signals(terminal, cx),
             TerminalViewEvent::OpenLink(link) => model.open_link(terminal, link, cx),
+            TerminalViewEvent::RestartRequested => cx.emit(ModelEvent::RestartTab(tab_id)),
         });
         self.terminals.insert(
             terminal,

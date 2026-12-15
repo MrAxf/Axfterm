@@ -22,7 +22,7 @@ pub use error::WorkspaceError;
 pub use ids::{IdCounters, PaneId, ProjectId, TabId, TerminalId};
 pub use layout::{Branch, Direction, MIN_RATIO, PaneTree, Rect, SplitAxis};
 pub use pane::Pane;
-pub use project::{Project, ProjectHost};
+pub use project::{Project, ProjectHost, posix_text};
 pub use session::{
     MAX_SESSION_BYTES, SESSION_VERSION, SessionError, SessionLoad, WorkspaceSession,
     load_or_recover, load_session, save_session,

@@ -5,8 +5,8 @@
 
 use crate::element::GridRow;
 use axf_core::{
-    CursorSnapshot, ExitInfo, HyperlinkSpan, ImageId, ImagePixels, ImageSpan, ModeFlags,
-    ScreenFrame, SelectionSpan, SnapshotCell,
+    CursorSnapshot, ExitInfo, HyperlinkSpan, ImageId, ImagePixels, ImageSpan, MatchSpan, ModeFlags,
+    ScreenFrame, SearchStatus, SelectionSpan, SnapshotCell,
 };
 use axf_ui::gpui::{CursorStyle, RenderImage, TextRun};
 use std::collections::HashMap;
@@ -42,6 +42,11 @@ pub(crate) struct RenderState {
     pub(crate) display_offset: usize,
     pub(crate) history_size: usize,
     pub(crate) selection: Option<SelectionSpan>,
+    /// Coincidencias de búsqueda visibles y la enfocada (si está a la vista).
+    pub(crate) search_matches: Vec<MatchSpan>,
+    pub(crate) search_active: Option<MatchSpan>,
+    /// Último recuento recibido; `None` con la búsqueda cerrada.
+    pub(crate) search_status: Option<SearchStatus>,
     pub(crate) ended: bool,
     pub(crate) exited: Option<ExitInfo>,
     pub(crate) bell_flash: bool,
@@ -79,6 +84,9 @@ impl RenderState {
             display_offset: 0,
             history_size: 0,
             selection: None,
+            search_matches: Vec::new(),
+            search_active: None,
+            search_status: None,
             ended: false,
             exited: None,
             bell_flash: false,
@@ -151,6 +159,20 @@ impl RenderState {
         self.display_offset = frame.display_offset;
         self.history_size = frame.history_size;
         self.selection = frame.selection;
+        match frame.search {
+            Some(search) => {
+                self.search_matches = search.matches;
+                self.search_active = search.active;
+                if let Some(status) = search.status {
+                    self.search_status = Some(status);
+                }
+            }
+            None => {
+                self.search_matches.clear();
+                self.search_active = None;
+                self.search_status = None;
+            }
+        }
     }
 }
 
@@ -226,6 +248,30 @@ mod tests {
         state.evict_images(&ids);
         assert!(state.textures.is_empty());
         assert_eq!(state.dropped.len(), 1);
+    }
+
+    #[test]
+    fn search_travels_from_the_engine() {
+        let mut engine = EngineBench::new(20, 3, 8, 16);
+        engine.advance(b"uno dos uno");
+        engine.search(&axf_core::SearchQuery {
+            text: "uno".into(),
+            ..Default::default()
+        });
+        let mut state = RenderState::new();
+        state.apply(engine.frame());
+        assert_eq!(state.search_matches.len(), 2);
+        assert!(state.search_active.is_some());
+        assert_eq!(state.search_status.as_ref().map(|s| s.total), Some(2));
+
+        // Un frame sin recuento conserva el anterior.
+        state.apply(engine.frame());
+        assert_eq!(state.search_status.as_ref().map(|s| s.total), Some(2));
+
+        engine.search_clear();
+        state.apply(engine.frame());
+        assert!(state.search_matches.is_empty());
+        assert!(state.search_status.is_none());
     }
 
     #[test]

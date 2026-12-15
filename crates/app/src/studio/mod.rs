@@ -8,7 +8,7 @@
 //! ventana a 1440×900, recorre las escenas de [`SCENES`], guarda un PNG por
 //! escena y sale.
 
-mod fixture;
+pub(crate) mod fixture;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -20,7 +20,7 @@ use crate::model::Startup;
 use crate::settings::draft::SettingsSection;
 use crate::workspace_view::WorkspaceView;
 
-pub(crate) use fixture::{Seed, SeededAgent, started_at};
+pub(crate) use fixture::{SSH_CONFIG_HOSTS, Seed, SeededAgent, started_at};
 
 /// Espera antes de cada captura: deja que los PTY pinten y el layout asiente.
 const SETTLE: Duration = Duration::from_millis(1_500);
@@ -100,6 +100,36 @@ const SCENES: &[(&str, Scene)] = &[
     ),
     ("dock-closed", Scene::Hook(WorkspaceView::studio_close_dock)),
     ("link-hints", Scene::Hook(WorkspaceView::studio_link_hints)),
+    ("find", Scene::Hook(WorkspaceView::studio_find)),
+    ("ssh-dialog", Scene::Hook(WorkspaceView::studio_ssh_dialog)),
+    (
+        "ssh-dialog-folders",
+        Scene::Hook(WorkspaceView::studio_ssh_dialog_folders),
+    ),
+    (
+        "ssh-wizard-origin",
+        Scene::Hook(WorkspaceView::studio_ssh_wizard_origin),
+    ),
+    (
+        "ssh-wizard-key",
+        Scene::Hook(WorkspaceView::studio_ssh_wizard_key),
+    ),
+    (
+        "ssh-wizard-summary",
+        Scene::Hook(WorkspaceView::studio_ssh_wizard_summary),
+    ),
+    (
+        "askpass-password",
+        Scene::Hook(WorkspaceView::studio_askpass_password),
+    ),
+    (
+        "askpass-passphrase",
+        Scene::Hook(WorkspaceView::studio_askpass_passphrase),
+    ),
+    (
+        "askpass-host-key",
+        Scene::Hook(WorkspaceView::studio_askpass_host_key),
+    ),
     (
         "notifications",
         Scene::Hook(WorkspaceView::studio_notifications),
@@ -167,6 +197,12 @@ pub(crate) fn prepare(startup: &mut Startup) -> anyhow::Result<Seed> {
     startup.workspace = demo.workspace;
     startup.save_session = false;
     startup.open_folders.clear();
+    // Perfiles SSH de muestra: no se enseñan los de quien captura.
+    let binary = startup.config.ssh.binary.clone();
+    startup.config.profiles.retain(|profile| !profile.is_ssh());
+    for profile in fixture::ssh_profiles(&binary) {
+        startup.config.upsert_profile(profile);
+    }
     // Sin parpadeo: cada captura debe mostrar el cursor.
     startup.config.terminal.cursor_blink = false;
     Ok(demo.seed)

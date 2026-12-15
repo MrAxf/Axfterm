@@ -53,12 +53,17 @@ impl AppModel {
         let Some(project) = self.workspace.project(project) else {
             return LinkContext::default();
         };
-        LinkContext {
-            root: Some(project.root.clone()),
-            wsl_distro: match &project.host {
-                ProjectHost::Local => None,
-                ProjectHost::Wsl { distro } => Some(distro.clone()),
+        match &project.host {
+            ProjectHost::Local => LinkContext {
+                root: Some(project.root.clone()),
+                wsl_distro: None,
             },
+            ProjectHost::Wsl { distro } => LinkContext {
+                root: Some(project.root.clone()),
+                wsl_distro: Some(distro.clone()),
+            },
+            // Las rutas remotas no se abren aquí; las URLs sí.
+            ProjectHost::Ssh { .. } => LinkContext::default(),
         }
     }
 

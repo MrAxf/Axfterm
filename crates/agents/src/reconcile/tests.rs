@@ -648,3 +648,41 @@ fn title_session_is_adopted_by_the_process() {
     );
     assert_eq!(kinds(&sessions), vec![("claude-code", 101)]);
 }
+
+#[test]
+fn remote_agent_over_ssh_survives_scans_that_only_see_ssh() {
+    let registry = AgentRegistry::default();
+    let mut sessions = Vec::new();
+    let mut next_id = 1;
+    // Claude Code en otra máquina: la pestaña solo tiene `ssh.exe` local.
+    reconcile(
+        &registry,
+        &mut sessions,
+        signals(&[AgentSignal::Report(
+            AgentReport::new(AgentState::Working).with_app("claude"),
+        )]),
+        &mut next_id,
+        at(1),
+    );
+    let local = detect(
+        &registry,
+        vec![ProcessInfo::new(
+            100,
+            Some(1),
+            "ssh.exe",
+            ["ssh.exe", "-t", "prod"],
+        )],
+    );
+    assert!(local.is_empty(), "ssh no es un agente");
+    for tick in 2..5 {
+        reconcile(
+            &registry,
+            &mut sessions,
+            scan(&local, true),
+            &mut next_id,
+            at(tick),
+        );
+    }
+    assert_eq!(kinds(&sessions), vec![("claude-code", 0)]);
+    assert_eq!(sessions[0].state, AgentState::Working);
+}

@@ -3,6 +3,7 @@
 //! - `layout`: métricas de celda (fuente, ancho, altura de línea).
 //! - `text`: colores de celda y runs de texto por fila.
 //! - `paint`: fondos, selección, enlaces, cursor y scrollbar.
+//! - `search`: resaltado de la búsqueda y marcas en la scrollbar.
 //! - `drawn_glyph`: glifos dibujados como quads: elementos de bloque
 //!   (`block_glyph`, U+2580–U+259F) y cajas (`box_glyph`, U+2500–U+257F).
 //! - `row_glyphs`: glifos encajados en su celda con baseline fija.
@@ -18,6 +19,7 @@ mod images;
 mod layout;
 mod paint;
 mod row_glyphs;
+mod search;
 mod text;
 
 pub(crate) use layout::{GridGeometry, Metrics};
@@ -34,6 +36,7 @@ use axf_ui::gpui::{
     TextRun, UnderlineStyle, Window, fill, point, px, size,
 };
 use paint::{GridPainter, paint_scrollbar};
+use search::paint_search_markers;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -401,6 +404,9 @@ impl Element for TerminalElement {
                 window,
             );
 
+            // Búsqueda bajo la selección: si coinciden, manda la selección.
+            painter.search_matches(&state.search_matches, state.search_active, rows, window);
+
             if let Some(selection) = state.selection {
                 for row in 0..rows {
                     painter.selection_row(selection, row, window);
@@ -483,6 +489,11 @@ impl Element for TerminalElement {
                     metrics,
                     window,
                 );
+                if let Some(status) = &state.search_status
+                    && state.history_size > 0
+                {
+                    paint_search_markers(bounds, rows, status, scrollbar, metrics, window);
+                }
             }
 
             if state.bell_flash {

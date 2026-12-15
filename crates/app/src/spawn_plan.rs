@@ -3,6 +3,10 @@
 //!
 //! - Proyecto local: el PTY arranca en el cwd recordado de la pestaña si
 //!   sigue existiendo, si no en la raíz del proyecto.
+//! - Proyecto SSH: la pestaña debe usar el perfil SSH del proyecto (varios
+//!   proyectos pueden compartirlo); se añade un único
+//!   comando remoto `cd <dir> && exec $SHELL -l` y `-t` para tener TTY. Las
+//!   variables de los agentes no cruzan: `ssh` no reenvía el entorno.
 //! - Proyecto WSL: el directorio es POSIX y nunca se pasa a `std::fs`; se
 //!   entrega a `wsl.exe` con `--cd`. El perfil debe apuntar a la misma distro.
 //! - Entorno: las variables de los agentes (Claude Code a pantalla completa)
@@ -34,6 +38,14 @@ pub(crate) enum SpawnPlanError {
         profile: String,
         /// Motivo.
         reason: String,
+    },
+    /// Proyecto SSH abierto con un perfil que no es el suyo.
+    #[error("el proyecto entra por SSH con el perfil «{host}», no con «{profile}»")]
+    NotSsh {
+        /// Perfil SSH del proyecto.
+        host: String,
+        /// Perfil.
+        profile: String,
     },
     /// Proyecto WSL abierto con un perfil que no es de WSL.
     #[error("el proyecto está en WSL ({distro}) pero el perfil «{profile}» no arranca WSL")]
@@ -86,6 +98,29 @@ pub(crate) fn plan(
                 );
             spec.args.push("--cd".into());
             spec.args.push(dir);
+            Ok(SpawnPlan {
+                spec,
+                cwd: PathBuf::new(),
+            })
+        }
+        ProjectHost::Ssh { profile: wanted } => {
+            if &profile.id != wanted || profile.ssh_host().is_none() {
+                return Err(SpawnPlanError::NotSsh {
+                    host: wanted.to_string(),
+                    profile: profile.name.clone(),
+                });
+            }
+            spec.env.clear();
+            if !spec.args.iter().any(|arg| arg == "-t" || arg == "-tt") {
+                spec.args.insert(0, "-t".into());
+            }
+            let dir = remembered_cwd
+                .filter(|cwd| cwd.starts_with('/'))
+                .map_or_else(|| axf_workspace::posix_text(&project.root), str::to_owned);
+            spec.args.push(format!(
+                "cd {} && exec $SHELL -l",
+                crate::posix::cd_arg(&dir)
+            ));
             Ok(SpawnPlan {
                 spec,
                 cwd: PathBuf::new(),
@@ -174,6 +209,58 @@ mod tests {
         assert_eq!(
             again.spec.args.last().map(String::as_str),
             Some("/home/me/app/src")
+        );
+    }
+
+    #[test]
+    fn ssh_adds_a_tty_and_a_remote_cd() {
+        let project = project(ProjectHost::ssh("p"), "~/my app");
+        let ssh = profile("ssh prod");
+        let first = plan(&ssh, &project, None, &flicker()).expect("plan");
+        assert_eq!(
+            first.spec.args,
+            vec!["-t", "prod", "cd ~/'my app' && exec $SHELL -l"]
+        );
+        assert!(first.spec.env.is_empty(), "el entorno no cruza");
+        assert_eq!(first.cwd, PathBuf::new());
+        let again = plan(&profile("ssh -t prod"), &project, Some("/srv/it's"), &[]).expect("plan");
+        assert_eq!(
+            again.spec.args,
+            vec!["-t", "prod", r"cd '/srv/it'\''s' && exec $SHELL -l"]
+        );
+        let mut other = profile("ssh other");
+        other.id = "other".into();
+        assert!(matches!(
+            plan(&other, &project, None, &[]),
+            Err(SpawnPlanError::NotSsh { .. })
+        ));
+        assert!(matches!(
+            plan(&profile("pwsh"), &project, None, &[]),
+            Err(SpawnPlanError::NotSsh { .. })
+        ));
+        assert_eq!(crate::posix::cd_arg("~"), "~");
+    }
+
+    #[test]
+    fn saved_ssh_profiles_get_the_remote_cd_after_the_destination() {
+        let project = project(ProjectHost::ssh("p"), "/srv/api");
+        let target = axf_config::SshTarget {
+            host: "box".into(),
+            user: Some("me".into()),
+            port: Some(2222),
+            identity: None,
+        };
+        let ssh = Profile::ssh("p", "Box", target, "ssh");
+        let plan = plan(&ssh, &project, None, &[]).expect("plan");
+        assert_eq!(
+            plan.spec.args,
+            vec![
+                "-t",
+                "-p",
+                "2222",
+                "me@box",
+                "cd '/srv/api' && exec $SHELL -l"
+            ]
         );
     }
 

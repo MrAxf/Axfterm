@@ -7,6 +7,7 @@
 //! - `mouse`: ratón → celda, selección, reporting y rueda.
 //! - `links`: enlaces bajo el ratón, resolución, resaltado y apertura.
 //! - `hints`: modo pistas para abrir o copiar enlaces con el teclado.
+//! - `find`: barra de búsqueda en el scrollback y su enlace con el motor.
 //! - `file_drop`: rutas soltadas sobre la terminal.
 //! - `render`: árbol de la vista; `overlay`: avisos sobre el grid.
 //! - `scrollbar`: scrollbar overlay (visibilidad, hover y arrastre).
@@ -17,6 +18,7 @@
 
 mod events;
 mod file_drop;
+mod find;
 mod hints;
 mod input_handler;
 mod keyboard;
@@ -67,6 +69,8 @@ pub struct TerminalView {
     notice: Option<String>,
     /// Dónde se resuelven las rutas relativas de los enlaces.
     link_context: LinkContext,
+    /// Botón del aviso de fin de proceso, si la app lo pide.
+    restart_label: Option<&'static str>,
     link_settings: LinkSettings,
     /// Existencia de rutas comprobada hace poco.
     link_cache: LinkCache,
@@ -81,6 +85,8 @@ pub struct TerminalView {
     last_mouse: (Option<Point<Pixels>>, Modifiers),
     /// Modo pistas activo.
     hints: Option<HintMode>,
+    /// Barra de búsqueda abierta.
+    find: Option<find::FindState>,
     title: Option<String>,
     cwd: Option<PathBuf>,
     pid: Option<u32>,

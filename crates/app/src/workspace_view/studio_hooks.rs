@@ -1,6 +1,6 @@
 //! Ganchos de Studio sobre la vista raíz (solo con la feature `studio`).
 
-use axf_ui::gpui::{Context, Window};
+use axf_ui::gpui::{AppContext as _, Context, Window};
 
 use super::WorkspaceView;
 
@@ -22,8 +22,12 @@ impl WorkspaceView {
     }
 
     /// Estado neutro entre escenas: sin overlays ni avisos.
-    pub(crate) fn studio_reset(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) {
+    pub(crate) fn studio_reset(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.overlay = None;
+        self.askpass = None;
+        if let Some(view) = self.studio_focused_terminal(cx) {
+            view.update(cx, |view, cx| view.close_find(window, cx));
+        }
         self.notifications = None;
         self.set_sidebar_visible(true, cx);
         self.model.update(cx, |model, cx| {
@@ -62,6 +66,29 @@ impl WorkspaceView {
         if let Some(view) = view {
             view.update(cx, |view, cx| view.start_link_hints(cx));
         }
+    }
+
+    /// Barra de búsqueda abierta sobre la terminal enfocada (salida de `dir`
+    /// de la demo), con varias coincidencias resaltadas.
+    pub(crate) fn studio_find(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(view) = self.studio_focused_terminal(cx) {
+            view.update(cx, |view, cx| view.find(Some("main"), window, cx));
+        }
+    }
+
+    /// Terminal de la pestaña enfocada.
+    fn studio_focused_terminal(
+        &self,
+        cx: &Context<'_, Self>,
+    ) -> Option<axf_ui::gpui::Entity<axf_term_view::TerminalView>> {
+        let model = self.model.read(cx);
+        model
+            .workspace
+            .focused()
+            .tab
+            .and_then(|tab| model.workspace.tab(tab))
+            .and_then(|tab| model.terminal_view(tab.terminal_id))
+            .cloned()
     }
 
     /// Sidebar plegada en su raíl.
@@ -123,6 +150,141 @@ impl WorkspaceView {
         self.model.update(cx, |model, cx| {
             model.studio_appearance(theme, font_size, cx)
         });
+    }
+
+    /// Diálogo «Añadir proyecto SSH» con los perfiles de muestra.
+    pub(crate) fn studio_ssh_dialog(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.open_ssh_dialog(None, false, window, cx);
+    }
+
+    /// Diálogo SSH en el paso 2: explorando el primer perfil de muestra
+    /// sobre carpetas falsas (sin lanzar `ssh`).
+    pub(crate) fn studio_ssh_dialog_folders(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let model = self.model.read(cx);
+        let hosts: Vec<crate::ssh_dialog::SshChoice> = model
+            .ssh_profiles()
+            .map(|profile| crate::ssh_dialog::SshChoice {
+                id: profile.id.clone(),
+                name: profile.name.clone(),
+                detail: model.ssh_target_label(&profile.id).unwrap_or_default(),
+            })
+            .collect();
+        let selected = hosts.first().map(|host| host.id.clone());
+        let sources: crate::ssh_dialog::SourceFactory = std::rc::Rc::new(|_, _| {
+            let source: std::sync::Arc<dyn crate::folder_browser::FolderSource> =
+                std::sync::Arc::new(crate::studio::fixture::StudioFolders);
+            Some(source)
+        });
+        let dialog = cx.new(|cx| {
+            crate::ssh_dialog::SshDialog::new(hosts, selected.as_ref(), true, sources, window, cx)
+        });
+        self.show_ssh_dialog(dialog, window, cx);
+    }
+
+    /// Asistente de perfil SSH en el paso de origen.
+    pub(crate) fn studio_ssh_wizard_origin(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.studio_ssh_wizard(crate::ssh_wizard::StudioStep::Origin, window, cx);
+    }
+
+    /// Asistente de perfil SSH en el paso de la clave privada.
+    pub(crate) fn studio_ssh_wizard_key(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.studio_ssh_wizard(crate::ssh_wizard::StudioStep::Identity, window, cx);
+    }
+
+    /// Asistente de perfil SSH en el resumen.
+    pub(crate) fn studio_ssh_wizard_summary(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.studio_ssh_wizard(crate::ssh_wizard::StudioStep::Summary, window, cx);
+    }
+
+    fn studio_ssh_wizard(
+        &mut self,
+        step: crate::ssh_wizard::StudioStep,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.open_ssh_wizard(false, window, cx);
+        if let Some(super::Overlay::SshWizard { view, .. }) = &self.overlay {
+            let hosts = crate::studio::SSH_CONFIG_HOSTS
+                .iter()
+                .map(|host| (*host).to_owned())
+                .collect();
+            view.update(cx, |wizard, cx| {
+                wizard.studio_preset(step, hosts, window, cx)
+            });
+        }
+    }
+
+    /// Modal de login con la contraseña del host.
+    pub(crate) fn studio_askpass_password(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.studio_askpass("deploy@prod's password: ", window, cx);
+    }
+
+    /// Modal de login con la passphrase de la clave.
+    pub(crate) fn studio_askpass_passphrase(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.studio_askpass(
+            "Enter passphrase for key 'C:\\Users\\demo/.ssh/id_ed25519': ",
+            window,
+            cx,
+        );
+    }
+
+    /// Modal de confirmación de un host desconocido.
+    pub(crate) fn studio_askpass_host_key(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.studio_askpass(
+            "The authenticity of host 'prod (10.0.4.12)' can't be established.\n\
+             ED25519 key fingerprint is SHA256:Q2n0b8v1mXl3c9TzF4kYp7rW6sJd5eHa1uGi0oNvBqE.\n\
+             Are you sure you want to continue connecting (yes/no/[fingerprint])? ",
+            window,
+            cx,
+        );
+    }
+
+    fn studio_askpass(&mut self, prompt: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let tag = self
+            .model
+            .read(cx)
+            .workspace
+            .focused()
+            .tab
+            .map_or(0, |tab| tab.get());
+        let request = axf_askpass::AskpassRequest::preview(tag, prompt);
+        let dialog = cx.new(|cx| {
+            crate::askpass_dialog::AskpassDialog::new(request, Some("prod".to_owned()), window, cx)
+        });
+        let subscription = cx.subscribe_in(&dialog, window, |this, _, _, _, cx| {
+            this.askpass = None;
+            cx.notify();
+        });
+        self.askpass = Some((dialog, subscription));
+        cx.notify();
     }
 
     /// Cierra todas las pestañas.

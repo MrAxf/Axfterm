@@ -56,18 +56,27 @@ impl StatusBarView {
         else {
             return Focused::default();
         };
-        let profile = model.config.profile(&tab.profile_id).map(|profile| {
+        let profile = model.profile(&tab.profile_id).map(|profile| {
             (
                 profile.name.clone(),
                 crate::icon_ids::profile(profile.icon.as_deref()),
             )
         });
-        let host = model.workspace.project(tab.project_id).and_then(|project| {
-            project
-                .host
-                .wsl_distro()
-                .map(|distro| format!("WSL · {distro}"))
-        });
+        let host = model
+            .workspace
+            .project(tab.project_id)
+            .and_then(|project| {
+                project
+                    .host
+                    .wsl_distro()
+                    .map(|distro| format!("WSL · {distro}"))
+            })
+            .or_else(|| {
+                model
+                    .profile(&tab.profile_id)
+                    .and_then(axf_config::Profile::ssh_host)
+                    .map(|host| format!("SSH · {host}"))
+            });
         let view = model
             .terminal_view(tab.terminal_id)
             .map(|view| view.read(cx));

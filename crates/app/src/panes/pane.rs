@@ -6,9 +6,8 @@
 use axf_ui::components::{Button, EmptyState, SurfaceExt as _};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, Context, DragMoveEvent, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle, Styled as _, Window, div,
-    relative,
+    AnyElement, Context, DragMoveEvent, Entity, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Render, ScrollHandle, Styled as _, Window, div, relative,
 };
 use axf_ui::{icons, theme};
 use axf_workspace::{PaneId, TabId};
@@ -78,7 +77,7 @@ impl PaneView {
             .and_then(|pane| pane.active)
             .and_then(|tab| model.workspace.tab(tab))
             .and_then(|tab| model.terminal_view(tab.terminal_id))
-            .is_none_or(|view| view.focus_handle(cx).contains_focused(window, cx))
+            .is_none_or(|view| view.read(cx).has_keyboard(window, cx))
     }
 
     fn render_body(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> AnyElement {

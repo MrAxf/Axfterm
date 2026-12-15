@@ -127,6 +127,7 @@ impl TerminalCore {
             })
             .collect();
 
+        let search = self.search_frame();
         let events = std::mem::take(&mut *self.events.borrow_mut());
 
         ScreenFrame {
@@ -140,6 +141,7 @@ impl TerminalCore {
             display_offset,
             history_size,
             selection,
+            search,
             events,
         }
     }

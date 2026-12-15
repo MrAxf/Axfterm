@@ -77,6 +77,8 @@ pub(crate) struct SettingsView {
     term_font: FontSelect,
     editor: Option<profiles::ProfileEditor>,
     profile_error: Option<String>,
+    /// Asistente de perfil SSH abierto sobre el panel.
+    ssh_wizard: Option<(Entity<crate::ssh_wizard::SshWizard>, Subscription)>,
     shortcut_query: Entity<InputState>,
     files_exclude: Entity<InputState>,
     rule_editor: Option<files::RuleEditor>,
@@ -172,6 +174,7 @@ impl SettingsView {
             term_font,
             editor: None,
             profile_error: None,
+            ssh_wizard: None,
             shortcut_query,
             files_exclude,
             rule_editor: None,
@@ -414,6 +417,7 @@ impl Render for SettingsView {
         let rail = self.render_rail(cx);
         let body = self.render_section(window, cx);
         let footer = self.render_footer(cx);
+        let wizard = self.ssh_wizard.as_ref().map(|(wizard, _)| wizard.clone());
         div()
             .key_context(SETTINGS_CONTEXT)
             .track_focus(&self.focus)
@@ -445,5 +449,19 @@ impl Render for SettingsView {
                 ),
             )
             .child(footer)
+            .when_some(wizard, |this, wizard| {
+                // El asistente tapa el panel: sus atajos (Esc, Enter) mandan.
+                this.relative().child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(ui.background.opacity(0.6))
+                        .occlude()
+                        .child(wizard),
+                )
+            })
     }
 }

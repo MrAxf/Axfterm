@@ -214,6 +214,10 @@ icons! {
     ARROW_BAR_DOWN = "ui/arrow-bar-to-down" => "icons/tabler/arrow-bar-to-down.svg";
     /// Puertos en escucha.
     PLUG_CONNECTED = "ui/plug-connected" => "icons/tabler/plug-connected.svg";
+    /// Host SSH.
+    SERVER = "ui/server" => "icons/tabler/server.svg";
+    /// Contraseña o passphrase.
+    KEY = "ui/key" => "icons/tabler/key.svg";
 
     /// PowerShell (Tabler outline, tintado por token).
     BRAND_POWERSHELL = "brand/powershell" => "icons/tabler/brand-powershell.svg";

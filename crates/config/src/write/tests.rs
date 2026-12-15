@@ -328,3 +328,73 @@ fn ports_section_round_trips() {
     assert_eq!(parse_str(&text, "releído").expect("válido"), draft);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn ssh_section_round_trips_with_an_empty_exclude() {
+    let (dir, path, base) = prepare("ssh");
+    let mut draft = base.clone();
+    draft.ssh.exclude.clear();
+    let text = write_config(&path, &base, &draft).expect("escribe");
+    assert!(text.contains("[ssh]"));
+    assert!(text.contains("exclude = []"));
+    assert_eq!(parse_str(&text, "releído").expect("válido"), draft);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn ssh_profiles_write_a_table_instead_of_a_command() {
+    let (dir, path, base) = prepare("ssh-profile");
+    let target = crate::SshTarget {
+        host: "prod.example.com".into(),
+        user: Some("deploy".into()),
+        port: Some(2222),
+        identity: Some("~/.ssh/id prod".into()),
+    };
+    let profile = Profile::ssh("prod", "Producción", target, "ssh");
+    let id = profile.id.clone();
+    let text = upsert_profile(&path, &base, &profile).expect("añade");
+    assert_eq!(text, std::fs::read_to_string(&path).expect("lee"));
+    assert!(text.contains("# perfil base"), "conserva comentarios");
+    assert!(text.contains("[profiles.ssh]"));
+    assert!(text.contains("host = \"prod.example.com\""));
+    assert!(!text.contains("-t -p"), "command no se escribe");
+    let parsed = parse_str(&text, "releído").expect("válido");
+    let read = parsed.profile(&id).expect("perfil");
+    assert_eq!(
+        read.command,
+        "ssh -t -p 2222 -i \"~/.ssh/id prod\" deploy@prod.example.com"
+    );
+
+    // Reemplazar por id: menos campos, sin duplicar.
+    let simpler = Profile::ssh("prod", "Prod", crate::SshTarget::new("prod"), "ssh");
+    upsert_profile(&path, &base, &simpler).expect("reemplaza");
+    let text = std::fs::read_to_string(&path).expect("lee");
+    let parsed = parse_str(&text, "releído").expect("válido");
+    assert_eq!(parsed.profiles.len(), 2);
+    assert_eq!(parsed.profile(&id).expect("perfil").command, "ssh -t prod");
+    assert!(!text.contains("port"));
+
+    // Cambiar `[ssh] binary` re-deriva el comando de los perfiles SSH.
+    let mut draft = parsed.clone();
+    draft.ssh.binary = r"C:\OpenSSH\ssh.exe".into();
+    let text = write_config(&path, &parsed, &draft).expect("escribe");
+    let parsed = parse_str(&text, "releído").expect("válido");
+    assert_eq!(
+        parsed.profile(&id).expect("perfil").command,
+        r"C:\OpenSSH\ssh.exe -t prod"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn upsert_creates_a_missing_file_from_the_fallback() {
+    let (dir, path, base) = prepare("ssh-missing");
+    std::fs::remove_file(&path).expect("borra");
+    let profile = Profile::ssh("prod", "Prod", crate::SshTarget::new("prod"), "ssh");
+    let text = upsert_profile(&path, &base, &profile).expect("crea");
+    let parsed = parse_str(&text, "releído").expect("válido");
+    let mut expected = base.clone();
+    expected.upsert_profile(profile);
+    assert_eq!(parsed, expected);
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -427,3 +427,61 @@ fn ports_refresh_is_validated() {
     config.ports.refresh_ms = 60_000;
     config.validate().expect("válido");
 }
+
+#[test]
+fn ssh_is_validated_by_field() {
+    let mut config = Config::default();
+    config.ssh.binary = " ".into();
+    assert_eq!(
+        field_of(config.validate().expect_err("vacío")),
+        "ssh.binary"
+    );
+    config.ssh.binary = "ssh".into();
+    config.ssh.exclude = vec!["a\nb".into()];
+    assert_eq!(
+        field_of(config.validate().expect_err("control")),
+        "ssh.exclude"
+    );
+    config.ssh.exclude = vec!["host".into(); crate::MAX_SSH_EXCLUDES + 1];
+    assert_eq!(
+        field_of(config.validate().expect_err("demasiados")),
+        "ssh.exclude"
+    );
+    config.ssh.exclude.clear();
+    config.validate().expect("válido");
+}
+
+#[test]
+fn ssh_profiles_are_validated_by_field() {
+    let mut config = Config::default();
+    config.upsert_profile(Profile::ssh(
+        "prod",
+        "Prod",
+        crate::SshTarget::new("-oProxyCommand=x"),
+        "ssh",
+    ));
+    assert_eq!(
+        field_of(config.validate().expect_err("host")),
+        "profiles[1].ssh.host"
+    );
+    config.upsert_profile(Profile::ssh(
+        "prod",
+        "Prod",
+        crate::SshTarget::new("prod"),
+        "ssh",
+    ));
+    config.validate().expect("válido");
+    assert_eq!(config.unique_profile_id("Prod").as_str(), "prod-2");
+    assert_eq!(config.unique_profile_id("Staging").as_str(), "staging");
+}
+
+#[test]
+fn ssh_profile_with_a_command_is_rejected() {
+    let source = "[[profiles]]\nid = \"a\"\nname = \"A\"\ncommand = \"ssh x\"\n\
+                  [profiles.ssh]\nhost = \"x\"\n";
+    let error = crate::parse_str(source, "prueba").expect_err("sobra command");
+    assert_eq!(field_of(error), "profiles[0].command");
+    let source = "[[profiles]]\nid = \"a\"\nname = \"A\"\n[profiles.ssh]\nhost = \"x\"\n";
+    let config = crate::parse_str(source, "prueba").expect("válido");
+    assert_eq!(config.profiles[0].command, "ssh -t x");
+}

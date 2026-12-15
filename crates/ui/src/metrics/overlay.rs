@@ -18,6 +18,16 @@ impl UiMetrics {
         px(self.unit() * 29.0)
     }
 
+    /// Alto máximo de una lista dentro de un diálogo (hosts SSH).
+    pub fn dialog_list_max_height(self) -> Pixels {
+        px(self.unit() * 14.0)
+    }
+
+    /// Ancho de la barra de búsqueda de una terminal.
+    pub fn find_bar_width(self) -> Pixels {
+        px(self.unit() * 22.0)
+    }
+
     /// Ancho máximo de un párrafo explicativo (estados vacíos).
     pub fn prose_width(self) -> Pixels {
         px(self.unit() * 26.0)

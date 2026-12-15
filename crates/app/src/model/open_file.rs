@@ -13,16 +13,25 @@ use axf_workspace::{ProjectHost, ProjectId, TabId};
 use super::{AppModel, ModelEvent};
 
 impl AppModel {
-    /// Raíz del proyecto en forma de [`ProjectLocation`].
+    /// Raíz del proyecto en forma de [`ProjectLocation`]. `None` en
+    /// proyectos SSH: sus archivos no se leen desde aquí.
     pub(crate) fn project_location(&self, project: ProjectId) -> Option<ProjectLocation> {
         let project = self.workspace.project(project)?;
         Some(match &project.host {
+            ProjectHost::Ssh { .. } => return None,
             ProjectHost::Local => ProjectLocation::Local(project.root.clone()),
             ProjectHost::Wsl { distro } => ProjectLocation::Wsl {
                 distro: distro.clone(),
                 root: project.root.to_string_lossy().replace('\\', "/"),
             },
         })
+    }
+
+    /// `true` si el proyecto vive en una máquina remota por SSH.
+    pub(crate) fn is_ssh_project(&self, project: ProjectId) -> bool {
+        self.workspace
+            .project(project)
+            .is_some_and(|project| project.host.ssh_profile().is_some())
     }
 
     /// Reglas de apertura activas (`[files]`).
@@ -76,7 +85,6 @@ impl AppModel {
         let tab = self.new_tab_in(Some(project), None, None, cwd, window, cx)?;
         let tab_info = self.workspace.tab(tab)?.clone();
         let style = self
-            .config
             .profile(&tab_info.profile_id)
             .and_then(|profile| profile.command_line().ok())
             .map(|line| DropPathStyle::for_program(&line.program))

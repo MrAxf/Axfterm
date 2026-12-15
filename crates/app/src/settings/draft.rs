@@ -363,6 +363,16 @@ impl SettingsDraft {
         Ok(copy.id)
     }
 
+    /// Añade un perfil (del asistente SSH) o sustituye al que tiene su id.
+    pub(crate) fn upsert_profile(&mut self, profile: Profile) -> Result<ProfileId, String> {
+        let id = profile.id.clone();
+        let mut candidate = self.draft.clone();
+        candidate.upsert_profile(profile);
+        candidate.validate().map_err(|error| error.to_string())?;
+        self.edit(|config| *config = candidate);
+        Ok(id)
+    }
+
     /// Borra un perfil. No se puede borrar el último ni el predeterminado.
     pub(crate) fn delete_profile(&mut self, id: &ProfileId) -> Result<(), String> {
         let index = self.profile_index(id)?;

@@ -121,6 +121,7 @@ mod tests {
                 tab,
             }),
             relay,
+            distro: None,
         }
     }
 
@@ -149,6 +150,24 @@ mod tests {
             labels
                 .iter()
                 .any(|(label, enabled)| label.starts_with("Cerrar «node.exe»") && *enabled)
+        );
+    }
+
+    #[test]
+    fn wsl_processes_can_be_killed_but_have_no_terminal() {
+        let mut wsl = row("node", None, None);
+        wsl.distro = Some("Ubuntu".into());
+        assert_eq!(wsl.key(), "wsl/Ubuntu/1234:3000");
+        let labels = labels(&wsl);
+        assert!(
+            !labels
+                .iter()
+                .any(|(label, _)| label.starts_with("Ir a la terminal"))
+        );
+        assert!(
+            labels
+                .iter()
+                .any(|(label, enabled)| label.starts_with("Cerrar «node»") && *enabled)
         );
     }
 

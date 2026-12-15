@@ -46,6 +46,8 @@ actions!(
         OpenPalette,
         AddProject,
         AddWslProject,
+        AddSshProject,
+        NewSshProfile,
         NewTab,
         CloseTab,
         NextTab,
@@ -84,7 +86,7 @@ pub(crate) mod palette {
     actions!(palette, [Next, Previous, Accept, Cancel]);
 }
 
-/// Acciones internas del selector de carpetas WSL.
+/// Acciones internas del explorador de carpetas (WSL y SSH).
 pub(crate) mod wsl {
     use axf_ui::gpui;
     use axf_ui::gpui::actions;
@@ -192,6 +194,14 @@ pub(crate) mod commit {
     actions!(commit, [Next, Previous, Advance, Back, Confirm]);
 }
 
+/// Acciones internas del asistente de perfiles SSH.
+pub(crate) mod ssh_wizard {
+    use axf_ui::gpui;
+    use axf_ui::gpui::actions;
+
+    actions!(ssh_wizard, [Next, Previous, Advance, Back, Confirm]);
+}
+
 /// Acciones internas de la sección de puertos con foco.
 pub(crate) mod ports {
     use axf_ui::gpui;
@@ -237,6 +247,14 @@ pub(crate) const GIT_COMMIT_CONTEXT: &str = "GitCommit";
 pub(crate) const PALETTE_CONTEXT: &str = "Palette";
 /// Contexto del diálogo de proyecto WSL.
 pub(crate) const WSL_CONTEXT: &str = "WslProject";
+/// Contexto del explorador de carpetas de WSL y SSH.
+pub(crate) const FOLDER_BROWSER_CONTEXT: &str = "FolderBrowser";
+/// Contexto del diálogo de proyecto SSH.
+pub(crate) const SSH_CONTEXT: &str = "SshProject";
+/// Contexto del asistente de perfiles SSH.
+pub(crate) const SSH_WIZARD_CONTEXT: &str = "SshWizard";
+/// Contexto del modal de login SSH.
+pub(crate) const ASKPASS_CONTEXT: &str = "Askpass";
 /// Contexto del panel de ajustes.
 pub(crate) const SETTINGS_CONTEXT: &str = "Settings";
 /// Contexto del diálogo para renombrar una pestaña.
@@ -577,6 +595,8 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
         AddWslProject,
         true
     ),
+    spec!("project.add_ssh", "Añadir proyecto SSH…", [], AddSshProject),
+    spec!("ssh.new_profile", "Nuevo perfil SSH…", [], NewSshProfile),
     spec!(
         "palette.open",
         "Paleta de comandos",
@@ -588,6 +608,12 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
         "Abrir o copiar un enlace de la terminal",
         ["ctrl-shift-l"],
         axf_term_view::SelectLink
+    ),
+    spec!(
+        "terminal.find",
+        "Buscar en la terminal",
+        ["ctrl-shift-f"],
+        axf_term_view::FindInTerminal
     ),
     spec!("theme.next", "Siguiente tema", [], NextTheme),
     spec!("settings.open", "Ajustes", ["ctrl-,"], OpenSettings),
@@ -652,9 +678,12 @@ const ACTION_ICONS: &[(&str, &str)] = &[
     ("git.pull", icons::ARROW_BAR_DOWN),
     ("git.", icons::GIT_BRANCH),
     ("project.add_wsl", icons::BRAND_LINUX),
+    ("project.add_ssh", icons::SERVER),
+    ("ssh.", icons::SERVER),
     ("project.", icons::FOLDER_PLUS),
     ("palette.", icons::SEARCH),
     ("terminal.select_link", icons::EXTERNAL_LINK),
+    ("terminal.find", icons::SEARCH),
     ("theme.", icons::PALETTE),
     ("settings.", icons::SETTINGS),
     ("config.", icons::FILE_COG),

@@ -6,6 +6,11 @@
 //! sus terminales o trabaja en su carpeta; «todos» muestra los del sistema
 //! entero (sin los procesos del sistema, salvo `ports.show_system`).
 //!
+//! Los servidores de WSL escuchan en la red de Linux: se leen dentro de cada
+//! distro con un proyecto abierto (con pestañas, para no arrancar una distro
+//! parada) y se atribuyen por su carpeta de trabajo. El `wslrelay.exe` que
+//! los reenvía en Windows se oculta cuando ya se ve el puerto de la distro.
+//!
 //! - `actions`: qué hace cada acción sobre un puerto.
 //! - `menu`: menú contextual (clic derecho y teclado).
 //! - `render`: cabecera, confirmación, filas y estados vacíos.
@@ -14,10 +19,12 @@ mod actions;
 mod menu;
 mod render;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use axf_ports::{PortEntry, PortsError, system};
+use axf_containers::ownership::{Root, owner_of_path};
+use axf_ports::wsl::{WslProcess, WslScan};
+use axf_ports::{Listener, PortEntry, PortsError, system};
 use axf_ui::gpui::component::menu::PopupMenu;
 use axf_ui::gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Point, ScrollStrategy,
@@ -62,9 +69,20 @@ pub(crate) struct PortRow {
     pub(crate) owner: Option<PortOwner>,
     /// `WSL`, `Docker`…: el proceso solo reenvía el puerto.
     pub(crate) relay: Option<&'static str>,
+    /// Distro WSL en la que escucha (el pid es de Linux).
+    pub(crate) distro: Option<String>,
 }
 
 impl PortRow {
+    /// Clave estable de la fila: `pid:puerto`, con la distro delante si es
+    /// de WSL (los pids de Linux y de Windows pueden coincidir).
+    pub(crate) fn key(&self) -> String {
+        match &self.distro {
+            Some(distro) => format!("wsl/{distro}/{}", self.entry.key()),
+            None => self.entry.key(),
+        }
+    }
+
     /// `:3000 · node.exe`, para avisos y confirmaciones.
     fn label(&self) -> String {
         format!(":{} · {}", self.entry.port, self.name)
@@ -72,7 +90,11 @@ impl PortRow {
 
     /// Se puede cerrar desde aquí: ni pid reservado ni relé.
     pub(crate) fn killable(&self) -> bool {
-        self.relay.is_none() && !system::is_reserved_pid(self.entry.pid)
+        self.relay.is_none()
+            && match self.distro {
+                Some(_) => self.entry.pid > 1,
+                None => !system::is_reserved_pid(self.entry.pid),
+            }
     }
 }
 
@@ -83,9 +105,25 @@ enum Confirm {
     Kill {
         key: String,
         pid: u32,
+        /// Distro WSL del proceso, si no es de Windows.
+        distro: Option<String>,
         label: String,
     },
 }
+
+/// Puertos leídos dentro de una distro WSL.
+#[derive(Clone, Debug)]
+struct DistroPorts {
+    distro: String,
+    entries: Vec<PortEntry>,
+    processes: HashMap<u32, WslProcess>,
+}
+
+/// Una lectura completa: Windows y cada distro (su fallo no tumba el resto).
+type Reading = (
+    Result<Vec<Listener>, PortsError>,
+    Vec<(String, Result<WslScan, PortsError>)>,
+);
 
 /// Menú abierto con el teclado.
 struct KeyboardMenu {
@@ -105,8 +143,12 @@ pub(crate) struct PortsView {
     active: bool,
     refresh: Duration,
     load: Load,
-    /// Todos los puertos de la última lectura.
+    /// Todos los puertos de Windows de la última lectura.
     entries: Vec<PortEntry>,
+    /// Distros WSL que se consultan (proyectos WSL con pestañas).
+    distros: Vec<String>,
+    /// Puertos de cada distro de la última lectura.
+    wsl: Vec<DistroPorts>,
     /// Puertos visibles (del proyecto o todos).
     rows: Vec<PortRow>,
     /// Clave de la fila seleccionada (`pid:puerto`).
@@ -152,6 +194,8 @@ impl PortsView {
             refresh: Duration::from_secs(3),
             load: Load::Idle,
             entries: Vec::new(),
+            distros: Vec::new(),
+            wsl: Vec::new(),
             rows: Vec::new(),
             cursor: None,
             show_all: false,
@@ -169,7 +213,7 @@ impl PortsView {
     /// Enfoca la lista para navegar con el teclado.
     pub(crate) fn focus_list(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.cursor.is_none() {
-            self.cursor = self.rows.first().map(|row| row.entry.key());
+            self.cursor = self.rows.first().map(PortRow::key);
         }
         window.focus(&self.focus, cx);
         cx.notify();
@@ -207,6 +251,15 @@ impl PortsView {
         let enabled = model.config.ports.enabled;
         let active = enabled && model.dock_visible() && model.dock_panel() == DockPanel::Ports;
         let refresh = Duration::from_millis(model.config.ports.refresh_ms);
+        let mut distros: Vec<String> = model
+            .workspace
+            .projects()
+            .iter()
+            .filter(|project| model.workspace.project_has_tabs(project.id))
+            .filter_map(|project| project.host.wsl_distro().map(str::to_owned))
+            .collect();
+        distros.sort();
+        distros.dedup();
 
         if project != self.project {
             self.project = project;
@@ -218,12 +271,15 @@ impl PortsView {
             self.enabled = enabled;
             if !enabled {
                 self.entries.clear();
+                self.wsl.clear();
                 self.load = Load::Idle;
             }
         }
-        if active != self.active || refresh != self.refresh {
+        if active != self.active || refresh != self.refresh || distros != self.distros {
             self.active = active;
             self.refresh = refresh;
+            self.wsl.retain(|ports| distros.contains(&ports.distro));
+            self.distros = distros;
             if active {
                 self.start_poll(cx);
             } else {
@@ -246,13 +302,24 @@ impl PortsView {
             self.load = Load::Loading;
         }
         let generation = self.generation;
+        let distros = self.distros.clone();
         self.poll = Some(cx.spawn(async move |this, cx| {
             loop {
-                let result = cx
+                let distros = distros.clone();
+                let reading: Reading = cx
                     .background_executor()
-                    .spawn(async move { axf_ports::list() })
+                    .spawn(async move {
+                        let wsl = distros
+                            .into_iter()
+                            .map(|distro| {
+                                let scan = axf_ports::wsl::list(&distro);
+                                (distro, scan)
+                            })
+                            .collect();
+                        (axf_ports::list(), wsl)
+                    })
                     .await;
-                let next = this.update(cx, |this, cx| this.apply_list(generation, result, cx));
+                let next = this.update(cx, |this, cx| this.apply_list(generation, reading, cx));
                 let Ok(Some(next)) = next else {
                     break;
                 };
@@ -267,12 +334,13 @@ impl PortsView {
     fn apply_list(
         &mut self,
         generation: u64,
-        result: Result<Vec<axf_ports::Listener>, PortsError>,
+        (result, wsl): Reading,
         cx: &mut Context<'_, Self>,
     ) -> Option<Duration> {
         if generation != self.generation {
             return None;
         }
+        self.apply_wsl(wsl);
         let next = match result {
             Ok(listeners) => {
                 self.load = Load::Ready;
@@ -295,13 +363,43 @@ impl PortsView {
         Some(next)
     }
 
+    /// Guarda las lecturas de WSL. Una distro que falla conserva su última
+    /// lista (un fallo puntual no hace parpadear las filas) y se registra.
+    fn apply_wsl(&mut self, wsl: Vec<(String, Result<WslScan, PortsError>)>) {
+        for (distro, scan) in wsl {
+            match scan {
+                Ok(scan) => {
+                    let ports = DistroPorts {
+                        entries: axf_ports::group(scan.listeners),
+                        processes: scan.processes,
+                        distro,
+                    };
+                    match self.wsl.iter_mut().find(|item| item.distro == ports.distro) {
+                        Some(item) => *item = ports,
+                        None => self.wsl.push(ports),
+                    }
+                }
+                Err(error) => tracing::debug!("puertos de WSL ({distro}) no disponibles: {error}"),
+            }
+        }
+    }
+
     /// Recalcula proceso, pertenencia, filtro y filas.
     fn rebuild(&mut self, cx: &mut Context<'_, Self>) {
         let model = self.model.read(cx);
         let roots = model.container_roots();
         let show_all = self.showing_all();
         let show_system = model.config.ports.show_system;
-        self.rows = self
+        let visible_owner = |owner: Option<PortOwner>| {
+            owner.is_some_and(|owner| Some(owner.project) == self.project)
+        };
+        // Puertos que ya se ven desde su distro: su relé de Windows sobra.
+        let wsl_ports: HashSet<u16> = self
+            .wsl
+            .iter()
+            .flat_map(|ports| ports.entries.iter().map(|entry| entry.port))
+            .collect();
+        let mut rows: Vec<PortRow> = self
             .entries
             .iter()
             .filter_map(|entry| {
@@ -309,23 +407,57 @@ impl PortsView {
                 let name = model
                     .process_name(pid)
                     .map_or_else(|| format!("PID {pid}"), str::to_owned);
+                let relay = system::relay(&name);
+                if relay == Some("WSL") && wsl_ports.contains(&entry.port) {
+                    return None;
+                }
                 let owner = model.port_owner(pid, &roots);
                 let visible = if show_all {
                     show_system || owner.is_some() || !system::is_system(pid, &name)
                 } else {
-                    owner.is_some_and(|owner| Some(owner.project) == self.project)
+                    visible_owner(owner)
                 };
                 visible.then(|| PortRow {
                     entry: entry.clone(),
-                    relay: system::relay(&name),
+                    relay,
                     name,
                     owner,
+                    distro: None,
                 })
             })
             .collect();
+        for ports in &self.wsl {
+            // Solo las raíces de esa distro: otra puede tener la misma ruta.
+            let distro_roots: Vec<Root<ProjectId>> = model
+                .workspace
+                .projects()
+                .iter()
+                .filter(|project| project.host.wsl_distro() == Some(ports.distro.as_str()))
+                .map(|project| Root::new(project.id, &project.root.to_string_lossy()))
+                .collect();
+            rows.extend(ports.entries.iter().filter_map(|entry| {
+                let process = ports.processes.get(&entry.pid);
+                let owner = process
+                    .and_then(|process| process.cwd.as_deref())
+                    .and_then(|cwd| owner_of_path(cwd, &distro_roots))
+                    .map(|project| PortOwner { project, tab: None });
+                (show_all || visible_owner(owner)).then(|| PortRow {
+                    entry: entry.clone(),
+                    name: process
+                        .map(|process| process.name.clone())
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or_else(|| format!("PID {}", entry.pid)),
+                    owner,
+                    relay: None,
+                    distro: Some(ports.distro.clone()),
+                })
+            }));
+        }
+        rows.sort_by_key(|row| (row.entry.port, row.key()));
+        self.rows = rows;
         // El cursor sobrevive si su fila sigue visible.
         if let Some(cursor) = &self.cursor
-            && !self.rows.iter().any(|row| &row.entry.key() == cursor)
+            && !self.rows.iter().any(|row| &row.key() == cursor)
         {
             self.cursor = None;
         }
@@ -333,7 +465,7 @@ impl PortsView {
 
     fn cursor_index(&self) -> Option<usize> {
         let cursor = self.cursor.as_deref()?;
-        self.rows.iter().position(|row| row.entry.key() == cursor)
+        self.rows.iter().position(|row| row.key() == cursor)
     }
 
     fn cursor_row(&self) -> Option<PortRow> {
@@ -356,7 +488,7 @@ impl PortsView {
             (Some(index), delta) => (index as isize + delta).clamp(0, last as isize) as usize,
             (None, _) => 0,
         };
-        self.cursor = Some(self.rows[next].entry.key());
+        self.cursor = Some(self.rows[next].key());
         self.scroll.scroll_to_item(next, ScrollStrategy::Center);
         cx.notify();
     }

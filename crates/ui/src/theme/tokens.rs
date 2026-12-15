@@ -104,6 +104,10 @@ pub struct UiTokens {
     pub git_deleted: Hsla,
     /// Git: archivo en conflicto (`danger` hacia `warning`).
     pub git_conflict: Hsla,
+    /// Búsqueda en la terminal: coincidencias (de `warning`, translúcido).
+    pub search_match: Hsla,
+    /// Búsqueda en la terminal: coincidencia enfocada (de `accent`).
+    pub search_match_active: Hsla,
 }
 
 /// Colores de UI tal como los declara un tema: obligatorios y opcionales.
@@ -138,6 +142,8 @@ pub(crate) struct UiSource {
     pub(crate) git_modified: Option<Rgb>,
     pub(crate) git_deleted: Option<Rgb>,
     pub(crate) git_conflict: Option<Rgb>,
+    pub(crate) search_match: Option<Rgb>,
+    pub(crate) search_match_active: Option<Rgb>,
 }
 
 impl UiSource {
@@ -185,6 +191,8 @@ impl UiSource {
             git_modified: None,
             git_deleted: None,
             git_conflict: None,
+            search_match: None,
+            search_match_active: None,
         }
     }
 }
@@ -207,6 +215,10 @@ const GHOST_ACTIVE_ALPHA: u8 = 31;
 /// Alfa de los tonos de estado suaves.
 const WARNING_SOFT_ALPHA: u8 = 38;
 const DANGER_SOFT_ALPHA: u8 = 20;
+/// Alfa del velo de las coincidencias de búsqueda.
+const SEARCH_MATCH_ALPHA: u8 = 77;
+/// Alfa del velo de la coincidencia enfocada.
+const SEARCH_ACTIVE_ALPHA: u8 = 140;
 /// Contraste mínimo del texto sutil (WCAG AA para texto pequeño).
 const SUBTLE_MIN_CONTRAST: f64 = 4.5;
 /// Contraste mínimo de las decoraciones git derivadas.
@@ -312,6 +324,8 @@ impl UiTokens {
             git_modified: color,
             git_deleted: color,
             git_conflict: color,
+            search_match: color,
+            search_match_active: color,
         }
     }
 
@@ -426,6 +440,14 @@ impl UiTokens {
             git_modified: git(source.git_modified, source.warning),
             git_deleted: git(source.git_deleted, source.danger),
             git_conflict: git(source.git_conflict, source.danger.mix(source.warning, 0.35)),
+            search_match: source
+                .search_match
+                .unwrap_or_else(|| with_alpha(source.warning, SEARCH_MATCH_ALPHA))
+                .to_hsla(),
+            search_match_active: source
+                .search_match_active
+                .unwrap_or_else(|| with_alpha(accent, SEARCH_ACTIVE_ALPHA))
+                .to_hsla(),
         }
     }
 }

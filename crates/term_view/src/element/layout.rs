@@ -1,6 +1,6 @@
 //! Métricas de celda: fuente resuelta, ancho de celda y altura de línea.
 
-use crate::options::{TerminalStyle, ligatures_enabled};
+use crate::options::{SearchColors, TerminalStyle, ligatures_enabled};
 use axf_ui::gpui::{
     Font, FontFallbacks, FontId, Pixels, Point, TextRun, TextSystem, Window, font, px,
     underline_y_offset,
@@ -23,6 +23,8 @@ pub(crate) struct Metrics {
     pub(crate) underline_y: Pixels,
     pub(crate) strikethrough_y: Pixels,
     pub(crate) palette: TerminalPalette,
+    /// Velos de la búsqueda.
+    pub(crate) search: SearchColors,
 }
 
 /// Posición del grid en la ventana, para traducir el ratón a celdas.
@@ -149,6 +151,7 @@ impl Metrics {
             underline_y: vertical.underline_y,
             strikethrough_y: vertical.strikethrough_y,
             palette: style.palette,
+            search: style.search,
         }
     }
 

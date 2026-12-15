@@ -37,6 +37,17 @@ pub struct TerminalStyle {
     pub cursor_blink: Option<Duration>,
     /// Ancho de la scrollbar overlay en reposo y con el ratón encima.
     pub scrollbar_width: (Pixels, Pixels),
+    /// Velos de búsqueda: coincidencias y coincidencia enfocada.
+    pub search: SearchColors,
+}
+
+/// Colores de la búsqueda en la terminal (`search_match*` del tema).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SearchColors {
+    /// Velo de cada coincidencia.
+    pub matched: Hsla,
+    /// Velo y contorno de la enfocada.
+    pub active: Hsla,
 }
 
 /// Etiquetas de las ligaduras. DirectWrite las activa todas salvo que se
@@ -88,6 +99,9 @@ pub struct TerminalOptions {
     pub links: LinkSettings,
     /// Raíz y distro contra las que se resuelven las rutas relativas.
     pub link_context: LinkContext,
+    /// Botón del aviso de fin de proceso (`Reconectar` en pestañas SSH);
+    /// pulsarlo emite [`crate::TerminalViewEvent::RestartRequested`].
+    pub restart_label: Option<&'static str>,
 }
 
 #[cfg(test)]

@@ -23,6 +23,12 @@ pub enum ProjectHost {
         /// Nombre de la distro tal como lo devuelve `wsl -l -q`.
         distro: String,
     },
+    /// Carpeta de una máquina remota a la que se entra con un perfil SSH
+    /// guardado. Varios proyectos pueden compartir perfil.
+    Ssh {
+        /// Perfil SSH (`[[profiles]]` con `[profiles.ssh]`).
+        profile: ProfileId,
+    },
 }
 
 impl ProjectHost {
@@ -38,6 +44,13 @@ impl ProjectHost {
         }
     }
 
+    /// Host SSH que entra con el perfil indicado.
+    pub fn ssh(profile: impl Into<ProfileId>) -> Self {
+        Self::Ssh {
+            profile: profile.into(),
+        }
+    }
+
     /// `true` si los archivos no viven en el sistema de archivos de la app.
     pub const fn is_remote(&self) -> bool {
         !matches!(self, Self::Local)
@@ -46,8 +59,16 @@ impl ProjectHost {
     /// Distro WSL, si aplica.
     pub fn wsl_distro(&self) -> Option<&str> {
         match self {
-            Self::Local => None,
             Self::Wsl { distro } => Some(distro),
+            Self::Local | Self::Ssh { .. } => None,
+        }
+    }
+
+    /// Perfil SSH, si aplica.
+    pub fn ssh_profile(&self) -> Option<&ProfileId> {
+        match self {
+            Self::Ssh { profile } => Some(profile),
+            Self::Local | Self::Wsl { .. } => None,
         }
     }
 
@@ -56,6 +77,7 @@ impl ProjectHost {
         match self {
             Self::Local => "Local",
             Self::Wsl { distro } => distro,
+            Self::Ssh { profile } => profile.as_str(),
         }
     }
 }
@@ -68,7 +90,8 @@ pub struct Project {
     /// Carpeta raíz absoluta en el dialecto del host.
     ///
     /// Para `Local` se guarda normalizada (sin el prefijo verbatim de Windows).
-    /// Para `Wsl` es una ruta POSIX y nunca se pasa a `std::fs`.
+    /// Para `Wsl` es una ruta POSIX y nunca se pasa a `std::fs`; para `Ssh`,
+    /// una ruta POSIX remota o `~`/`~/…`.
     pub root: PathBuf,
     /// Host de la carpeta.
     #[serde(default)]
@@ -127,6 +150,10 @@ impl Project {
             ProjectHost::Local => Self::default_name(root),
             ProjectHost::Wsl { distro } if root == Path::new("/") => distro.clone(),
             ProjectHost::Wsl { .. } => Self::default_name(root),
+            ProjectHost::Ssh { profile } if root == Path::new("/") || root == Path::new("~") => {
+                profile.to_string()
+            }
+            ProjectHost::Ssh { .. } => Self::default_name(root),
         }
     }
 
@@ -135,6 +162,7 @@ impl Project {
         match &self.host {
             ProjectHost::Local => self.root.display().to_string(),
             ProjectHost::Wsl { distro } => format!("{distro} · {}", self.root.display()),
+            ProjectHost::Ssh { profile } => format!("{profile} · {}", posix_text(&self.root)),
         }
     }
 
@@ -167,6 +195,10 @@ pub(crate) fn resolve_root(root: &Path, host: &ProjectHost) -> Result<PathBuf, W
             validate_wsl_distro(distro)?;
             normalize_posix(root)
         }
+        ProjectHost::Ssh { profile } => {
+            validate_ssh_profile(profile)?;
+            normalize_remote(root)
+        }
     }
 }
 
@@ -178,7 +210,48 @@ pub(crate) fn normalize_stored_root(root: &Path, host: &ProjectHost) -> PathBuf 
     match host {
         ProjectHost::Local => axf_core::paths::normalize(root),
         ProjectHost::Wsl { .. } => normalize_posix(root).unwrap_or_else(|_| root.to_path_buf()),
+        ProjectHost::Ssh { .. } => normalize_remote(root).unwrap_or_else(|_| root.to_path_buf()),
     }
+}
+
+/// El perfil SSH de un proyecto es un id de perfil válido.
+fn validate_ssh_profile(profile: &ProfileId) -> Result<(), WorkspaceError> {
+    if profile.is_valid_slug() {
+        return Ok(());
+    }
+    Err(WorkspaceError::InvalidHost {
+        message: format!("«{profile}» no es un id de perfil SSH válido"),
+    })
+}
+
+/// Ruta remota: POSIX absoluta o relativa a la carpeta de usuario (`~`,
+/// `~/app`). Se guarda con `/` aunque la app corra en Windows.
+fn normalize_remote(path: &Path) -> Result<PathBuf, WorkspaceError> {
+    let text = posix_text(path);
+    if text == "~" {
+        return Ok(PathBuf::from("~"));
+    }
+    if let Some(rest) = text.strip_prefix("~/") {
+        let rest = normalize_posix(Path::new(&format!("/{rest}")))?;
+        let rest = posix_text(&rest);
+        return Ok(PathBuf::from(if rest == "/" {
+            "~".to_owned()
+        } else {
+            format!("~{rest}")
+        }));
+    }
+    normalize_posix(Path::new(&text)).map_err(|_| WorkspaceError::InvalidHost {
+        message: format!(
+            "la ruta remota debe ser absoluta (/…) o empezar por ~: {}",
+            path.display()
+        ),
+    })
+}
+
+/// Texto POSIX de una ruta remota: `PathBuf` puede haber metido `\` en
+/// Windows.
+pub fn posix_text(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 fn validate_wsl_distro(distro: &str) -> Result<(), WorkspaceError> {
@@ -251,6 +324,25 @@ mod tests {
     fn wsl_root_needs_a_distro() {
         let error = resolve_root(Path::new("/home"), &ProjectHost::wsl(" ")).expect_err("vacía");
         assert!(matches!(error, WorkspaceError::InvalidHost { .. }));
+    }
+
+    #[test]
+    fn ssh_roots_accept_home_relative_paths() {
+        let host = ProjectHost::ssh("prod");
+        let root = |text: &str| resolve_root(Path::new(text), &host);
+        assert_eq!(root("~").expect("home"), PathBuf::from("~"));
+        assert_eq!(root("~/").expect("home"), PathBuf::from("~"));
+        assert_eq!(root("~//app/").expect("app"), PathBuf::from("~/app"));
+        assert_eq!(root("/srv//web").expect("abs"), PathBuf::from("/srv/web"));
+        assert!(root("app").is_err());
+        for bad in ["", "-oProxyCommand=x", "a b", "Mayus"] {
+            assert!(
+                resolve_root(Path::new("~"), &ProjectHost::ssh(bad)).is_err(),
+                "{bad:?}"
+            );
+        }
+        assert_eq!(Project::suggested_name(&host, Path::new("~")), "prod");
+        assert_eq!(Project::suggested_name(&host, Path::new("~/app")), "app");
     }
 
     #[test]

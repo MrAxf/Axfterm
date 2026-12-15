@@ -12,6 +12,9 @@ pub enum PortsError {
     /// Proceso protegido: el sistema o el propio Axfterm.
     #[error("el proceso {0} está protegido y no se cierra desde aquí")]
     Protected(u32),
+    /// No se pudieron leer los puertos de una distro WSL.
+    #[error("WSL: {0}")]
+    Wsl(String),
     /// `taskkill`/`kill` falló; lleva su salida.
     #[error("no se pudo cerrar el proceso: {0}")]
     KillFailed(String),

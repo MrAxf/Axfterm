@@ -26,6 +26,24 @@ use crate::git::{CommitWizard, GitEvent, GitView};
 use crate::model::AppModel;
 use crate::ports::{PortsEvent, PortsView};
 
+/// Estado de una sección del dock en un proyecto SSH: sus archivos, git,
+/// contenedores y puertos viven en otra máquina y aún no hay adaptador
+/// remoto. La terminal sí funciona.
+pub(crate) fn ssh_unavailable(icon: &'static str) -> axf_ui::gpui::AnyElement {
+    axf_ui::components::EmptyState::new(
+        icon,
+        "No disponible en proyectos SSH",
+        "Esta sección aún no lee máquinas remotas; usa la terminal del proyecto.",
+    )
+    .compact()
+    .into_any_element()
+}
+
+/// `true` si el proyecto que sigue una sección del dock es SSH.
+pub(crate) fn is_ssh(model: &AppModel, project: Option<ProjectId>) -> bool {
+    project.is_some_and(|project| model.is_ssh_project(project))
+}
+
 /// Ancho del panel en la base de 14 px (se escala con la fuente).
 const PANEL_BASE_WIDTH: f32 = 280.0;
 

@@ -115,8 +115,10 @@ pub(crate) enum SidebarRow {
         id: ProjectId,
         /// Nombre visible.
         name: String,
-        /// Distro WSL u otro detalle del host.
+        /// Distro WSL o host SSH; `None` en proyectos locales.
         host: Option<String>,
+        /// Icono según el host (carpeta, Linux o servidor).
+        icon: &'static str,
         /// Desplegado.
         expanded: bool,
         /// Pestañas visibles bajo el proyecto con el filtro actual.
@@ -201,7 +203,11 @@ pub(crate) fn build_rows(
         rows.push(SidebarRow::Project {
             id: project.id,
             name: project.name.clone(),
-            host: project.host.wsl_distro().map(str::to_owned),
+            host: project
+                .host
+                .is_remote()
+                .then(|| project.host.label().to_owned()),
+            icon: host_icon(&project.host),
             expanded,
             count: entries.len(),
             urgent,
@@ -215,6 +221,15 @@ pub(crate) fn build_rows(
         }
     }
     rows
+}
+
+/// Icono de la fila de un proyecto según dónde viven sus archivos.
+pub(crate) fn host_icon(host: &axf_workspace::ProjectHost) -> &'static str {
+    match host {
+        axf_workspace::ProjectHost::Local => axf_ui::icons::FOLDER,
+        axf_workspace::ProjectHost::Wsl { .. } => axf_ui::icons::BRAND_LINUX,
+        axf_workspace::ProjectHost::Ssh { .. } => axf_ui::icons::SERVER,
+    }
 }
 
 #[cfg(test)]

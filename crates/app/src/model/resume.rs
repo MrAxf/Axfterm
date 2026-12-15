@@ -150,7 +150,7 @@ impl AppModel {
         let base = self
             .workspace
             .tab(tab)
-            .and_then(|tab| self.config.profile(&tab.profile_id))
+            .and_then(|tab| self.profile(&tab.profile_id))
             .and_then(|profile| profile.agent_command(spec.id.as_str()));
         let line = match agent.session_id.as_deref() {
             Some(id) => spec.resume_command(base, Some(id)),
@@ -169,7 +169,7 @@ impl AppModel {
         if let Some(command) = self
             .workspace
             .tab(tab)
-            .and_then(|tab| self.config.profile(&tab.profile_id))
+            .and_then(|tab| self.profile(&tab.profile_id))
             .and_then(|profile| profile.agent_command(spec.id.as_str()))
         {
             commands.push(command.to_owned());
@@ -194,20 +194,29 @@ impl AppModel {
             .filter(|_| self.resume.tracked.get(&tab) == Some(&session.id))
             .and_then(|agent| agent.session_id.clone());
         let project = self.workspace.project(info.project_id)?;
+        let profile = self.profile(&info.profile_id);
+        // Un agente por SSH guarda sus sesiones en la otra máquina: se
+        // reanuda con su «continuar», sin buscar el id en disco.
+        let remote = project.host.ssh_profile().is_some()
+            || profile.and_then(axf_config::Profile::ssh_host).is_some();
         let distro = match &project.host {
             ProjectHost::Wsl { distro } => Some(distro.clone()),
-            ProjectHost::Local => self
-                .config
-                .profile(&info.profile_id)
-                .and_then(axf_config::Profile::wsl_distro),
+            ProjectHost::Ssh { .. } => None,
+            ProjectHost::Local => profile.and_then(axf_config::Profile::wsl_distro),
         };
-        // Un proceso local informa de su directorio; uno de WSL no se ve.
-        let cwd = match distro {
-            None => session.cwd.clone().or_else(|| info.cwd.clone()),
-            Some(_) => info.cwd.clone().filter(|cwd| cwd.starts_with('/')),
+        // Un proceso local informa de su directorio; uno de WSL o SSH no se ve.
+        let cwd = match (&distro, remote) {
+            (None, false) => session.cwd.clone().or_else(|| info.cwd.clone()),
+            _ => info.cwd.clone().filter(|cwd| cwd.starts_with('/')),
         }
-        .unwrap_or_else(|| project.root.to_string_lossy().into_owned());
-        let job = has_session_files(session.kind()).then(|| ResolveJob {
+        .unwrap_or_else(|| {
+            if project.host.is_remote() {
+                axf_workspace::posix_text(&project.root)
+            } else {
+                project.root.to_string_lossy().into_owned()
+            }
+        });
+        let job = (!remote && has_session_files(session.kind())).then(|| ResolveJob {
             kind: session.kind().clone(),
             cwd: cwd.clone(),
             started: session.process_start(),

@@ -4,7 +4,7 @@
 use super::TerminalView;
 use super::input_handler::ImeAnchor;
 use crate::element::{CursorPaint, TerminalElement};
-use crate::{CopySelection, PasteSelection, TERMINAL_CONTEXT};
+use crate::{CopySelection, FindInTerminal, PasteSelection, TERMINAL_CONTEXT};
 use axf_ui::gpui::component::menu::ContextMenuExt as _;
 use axf_ui::gpui::{
     Context, ExternalPaths, InteractiveElement, IntoElement, ModifiersChangedEvent, MouseButton,
@@ -71,13 +71,23 @@ impl Render for TerminalView {
         };
 
         let exit_overlay =
-            ended.then(|| self.exit_overlay(metrics, &palette, background, exit_info));
+            ended.then(|| self.exit_overlay(metrics, &palette, background, exit_info, cx));
         let notice_overlay = self
             .notice
             .clone()
             .map(|notice| self.notice_overlay(metrics, notice, &palette, background, cx));
 
-        div()
+        // La barra de búsqueda va fuera del árbol de la terminal: su campo no
+        // hereda el contexto `Terminal` (Tab, pegar al PTY) ni sus clics.
+        let find_bar = self.find.as_ref().map(|find| {
+            div()
+                .absolute()
+                .top(padding + metrics.spacing_xs())
+                .right(padding + metrics.spacing_sm())
+                .child(find.bar.clone())
+        });
+
+        let terminal = div()
             .flex()
             .flex_col()
             .relative()
@@ -120,6 +130,15 @@ impl Render for TerminalView {
                 menu.menu("Copiar", Box::new(CopySelection))
                     .separator()
                     .menu("Pegar", Box::new(PasteSelection))
-            })
+                    .separator()
+                    .menu("Buscar…", Box::new(FindInTerminal))
+            });
+
+        div()
+            .relative()
+            .size_full()
+            .on_action(cx.listener(Self::find_action))
+            .child(terminal)
+            .children(find_bar)
     }
 }

@@ -58,4 +58,6 @@ pub enum TerminalViewEvent {
     SignalsPending,
     /// El usuario abrió un enlace (clic o modo pistas).
     OpenLink(OpenLink),
+    /// El usuario pulsó el botón del aviso de fin de proceso.
+    RestartRequested,
 }

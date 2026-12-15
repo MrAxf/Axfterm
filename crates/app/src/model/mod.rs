@@ -5,6 +5,7 @@
 //! observadores y programa el guardado de la sesión.
 
 mod agents;
+mod askpass;
 mod close;
 mod commands;
 mod containers;
@@ -21,6 +22,7 @@ mod quota;
 mod reload;
 mod resume;
 mod settings;
+mod ssh;
 #[cfg(feature = "studio")]
 mod studio;
 mod terminals;
@@ -35,6 +37,8 @@ use axf_workspace::{TabId, TerminalId, Workspace};
 use crate::history::HistoryStore;
 
 pub(crate) use agents::AgentHost;
+use askpass::AskpassHost;
+pub(crate) use askpass::{AskpassId, is_browse_tag};
 pub(crate) use close::{CloseSummary, CloseTarget};
 use containers::ContainerCliTracker;
 pub(crate) use containers::LifecycleCommand;
@@ -81,6 +85,12 @@ pub(crate) enum ModelEvent {
     RevealPending,
     /// Abrir el panel Git con lo que tocó el agente de la pestaña.
     ShowAgentChanges(TabId),
+    /// Volver a arrancar la terminal de la pestaña (botón «Reconectar»).
+    RestartTab(TabId),
+    /// `ssh` pide contraseña o passphrase: hay petición en `take_askpass`.
+    AskpassPending,
+    /// El `ssh` de esa petición ya no espera respuesta.
+    AskpassGone(AskpassId),
 }
 
 /// Estado compartido de la ventana.
@@ -136,6 +146,8 @@ pub(crate) struct AppModel {
     launched: HashMap<TabId, String>,
     /// Agentes que reabrir al arrancar.
     resume: ResumeTracker,
+    /// Login SSH con modal.
+    askpass: AskpassHost,
     /// La salida está en marcha.
     quitting: bool,
     /// Ruta de un enlace que el explorador debe revelar.
@@ -197,6 +209,7 @@ impl AppModel {
             restorable,
             launched: HashMap::new(),
             resume: ResumeTracker::default(),
+            askpass: AskpassHost::default(),
             quitting: false,
             pending_reveal: None,
             #[cfg(feature = "studio")]
@@ -209,6 +222,7 @@ impl AppModel {
         model.start_quota_refresh(cx);
         model.watch_config(cx);
         model.start_git(cx);
+        model.start_askpass(cx);
         model
     }
 
@@ -217,7 +231,7 @@ impl AppModel {
         &self,
         id: Option<&axf_config::ProfileId>,
     ) -> Option<&Profile> {
-        id.and_then(|id| self.config.profile(id))
+        id.and_then(|id| self.profile(id))
             .or_else(|| self.config.default_profile())
     }
 

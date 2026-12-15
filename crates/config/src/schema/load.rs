@@ -50,6 +50,18 @@ pub fn parse_str(source: &str, label: &str) -> Result<Config, ConfigError> {
     }
     let mut config: Config =
         toml::from_str(source).map_err(|error| parse_error(&error, source, label))?;
+    // Un perfil SSH no lleva `command`: se deriva de su tabla `ssh`.
+    if let Some(index) = config
+        .profiles
+        .iter()
+        .position(|profile| profile.ssh.is_some() && !profile.command.is_empty())
+    {
+        return Err(ConfigError::field(
+            format!("profiles[{index}].command"),
+            "un perfil con [profiles.ssh] no lleva command: se calcula solo",
+        ));
+    }
+    config.derive_ssh_commands();
     if config.terminal.default_profile.is_empty()
         && let Some(first) = config.profiles.first()
     {

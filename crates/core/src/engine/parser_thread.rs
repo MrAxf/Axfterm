@@ -1,6 +1,7 @@
 //! Hilo parser: recibe bytes del PTY y comandos de la vista por un canal
 //! acotado, los procesa por lotes y publica un `ScreenFrame` por lote.
 
+use super::search::{SearchDirection, SearchQuery};
 use super::terminal_core::TerminalCore;
 use super::trace::Trace;
 use super::{ScreenFrame, SelectionPoint, TerminalEvent};
@@ -38,6 +39,16 @@ pub enum ParserCommand {
     ClearSelection,
     /// Copiar la selección actual al portapapeles.
     CopySelection,
+    /// Devuelve el texto de la selección (semilla de la búsqueda).
+    SelectionText(async_channel::Sender<Option<String>>),
+    /// Abre o cambia la búsqueda.
+    Search(SearchQuery),
+    /// Salta a la coincidencia siguiente o anterior.
+    SearchStep(SearchDirection),
+    /// Vuelve a contar las coincidencias (salida nueva).
+    SearchRecount,
+    /// Cierra la búsqueda.
+    SearchClear,
     /// Foco entró o salió (DECSET 1004).
     Focus(bool),
     /// El PTY llegó a EOF (el proceso terminó o el canal se rompió).
@@ -81,6 +92,26 @@ impl SnapshotRequest {
     /// que guardar.
     pub async fn wait(self) -> Option<TerminalSnapshot> {
         self.receiver.recv().await.ok().flatten()
+    }
+}
+
+/// Petición del texto seleccionado en curso.
+pub struct SelectionTextRequest {
+    receiver: async_channel::Receiver<Option<String>>,
+}
+
+impl SelectionTextRequest {
+    /// Espera el texto; `None` sin selección o si el parser desapareció.
+    pub async fn wait(self) -> Option<String> {
+        self.receiver.recv().await.ok().flatten()
+    }
+}
+
+impl std::fmt::Debug for SelectionTextRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SelectionTextRequest")
+            .finish_non_exhaustive()
     }
 }
 
@@ -140,6 +171,37 @@ impl ParserHandle {
     /// Copia la selección; el texto llega como `TerminalEvent::Clipboard`.
     pub fn copy_selection(&self) -> bool {
         self.commands.try_send(ParserCommand::CopySelection).is_ok()
+    }
+
+    /// Pide el texto seleccionado sin pasar por el portapapeles.
+    pub fn selection_text(&self) -> Option<SelectionTextRequest> {
+        let (sender, receiver) = async_channel::bounded(1);
+        self.commands
+            .try_send(ParserCommand::SelectionText(sender))
+            .ok()?;
+        Some(SelectionTextRequest { receiver })
+    }
+
+    /// Abre o cambia la búsqueda.
+    pub fn search(&self, query: SearchQuery) -> bool {
+        self.commands.try_send(ParserCommand::Search(query)).is_ok()
+    }
+
+    /// Salta a la coincidencia siguiente o anterior.
+    pub fn search_step(&self, direction: SearchDirection) -> bool {
+        self.commands
+            .try_send(ParserCommand::SearchStep(direction))
+            .is_ok()
+    }
+
+    /// Pide un recuento de coincidencias.
+    pub fn search_recount(&self) -> bool {
+        self.commands.try_send(ParserCommand::SearchRecount).is_ok()
+    }
+
+    /// Cierra la búsqueda.
+    pub fn search_clear(&self) -> bool {
+        self.commands.try_send(ParserCommand::SearchClear).is_ok()
     }
 
     /// Informa al PTY del cambio de foco (solo si DECSET 1004 está activo).
@@ -249,6 +311,19 @@ pub fn spawn_parser(
                         }
                         ParserCommand::ClearSelection => core.clear_selection(),
                         ParserCommand::CopySelection => core.copy_selection(),
+                        ParserCommand::SelectionText(reply) => {
+                            let _ = reply.try_send(core.selection_text());
+                        }
+                        ParserCommand::Search(query) => {
+                            core.search_set(&query);
+                            force_full = true;
+                        }
+                        ParserCommand::SearchStep(direction) => {
+                            core.search_step(direction);
+                            force_full = true;
+                        }
+                        ParserCommand::SearchRecount => core.search_recount(),
+                        ParserCommand::SearchClear => core.search_clear(),
                         ParserCommand::Focus(focused) => core.focus(focused),
                         ParserCommand::Eof => {
                             core.push_event(TerminalEvent::Exited(None));

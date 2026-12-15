@@ -9,6 +9,7 @@ use super::font_features::{MAX_FONT_FEATURES, parse_font_feature};
 use super::git::{MAX_GIT_BINARY_CHARS, MAX_GIT_PAGER_CHARS};
 use super::keymap::MAX_KEYMAP_ENTRIES;
 use super::ranges;
+use super::ssh::{MAX_SSH_BINARY_CHARS, MAX_SSH_EXCLUDES, MAX_SSH_HOST_CHARS};
 use super::{CONFIG_SCHEMA_VERSION, Config, MAX_CUSTOM_AGENTS, MAX_SCROLLBACK_LINES};
 use crate::error::ConfigError;
 use crate::profiles::{
@@ -40,7 +41,23 @@ impl Config {
         self.validate_files()?;
         self.validate_containers()?;
         self.validate_ports()?;
-        self.validate_git()
+        self.validate_git()?;
+        self.validate_ssh()
+    }
+
+    fn validate_ssh(&self) -> Result<(), ConfigError> {
+        let ssh = &self.ssh;
+        check_line("ssh.binary", &ssh.binary, MAX_SSH_BINARY_CHARS)?;
+        if ssh.exclude.len() > MAX_SSH_EXCLUDES {
+            return Err(ConfigError::field(
+                "ssh.exclude",
+                format!("admite como mucho {MAX_SSH_EXCLUDES} hosts"),
+            ));
+        }
+        for host in &ssh.exclude {
+            check_line("ssh.exclude", host, MAX_SSH_HOST_CHARS)?;
+        }
+        Ok(())
     }
 
     fn validate_git(&self) -> Result<(), ConfigError> {
@@ -166,6 +183,11 @@ impl Config {
             profile.command_line().map_err(|error| {
                 ConfigError::field(format!("{prefix}.command"), error.to_string())
             })?;
+            if let Some(target) = &profile.ssh {
+                target.validate().map_err(|(field, message)| {
+                    ConfigError::field(format!("{prefix}.ssh.{field}"), message)
+                })?;
+            }
             if let Some(icon) = &profile.icon {
                 check_text(&format!("{prefix}.icon"), icon, MAX_PROFILE_COMMAND_CHARS)?;
             }

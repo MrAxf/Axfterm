@@ -5,7 +5,9 @@
 
 use crate::GridSize;
 use crate::engine::terminal_core::TerminalCore;
-use crate::engine::{ParserSetup, ResizeRequest, ScreenFrame, SelectionPoint};
+use crate::engine::{
+    ParserSetup, ResizeRequest, ScreenFrame, SearchDirection, SearchQuery, SelectionPoint,
+};
 use crate::graphics::GraphicsConfig;
 use crate::palette::AnsiPalette;
 use crate::pty::PtyWriter;
@@ -192,5 +194,30 @@ impl EngineBench {
     /// Construye un frame completo.
     pub fn frame(&mut self) -> ScreenFrame {
         self.core.frame(true, 0)
+    }
+
+    /// Abre o cambia la búsqueda.
+    pub fn search(&mut self, query: &SearchQuery) {
+        self.core.search_set(query);
+    }
+
+    /// Salta a la coincidencia siguiente o anterior.
+    pub fn search_step(&mut self, direction: SearchDirection) {
+        self.core.search_step(direction);
+    }
+
+    /// Pide un recuento para el próximo frame.
+    pub fn search_recount(&mut self) {
+        self.core.search_recount();
+    }
+
+    /// Cierra la búsqueda.
+    pub fn search_clear(&mut self) {
+        self.core.search_clear();
+    }
+
+    /// Desplazamiento actual del viewport hacia el historial.
+    pub fn display_offset(&self) -> usize {
+        self.core.term.grid().display_offset()
     }
 }

@@ -48,7 +48,7 @@ impl AppModel {
         };
         let tab = self.new_tab(project, None, pane, window, cx)?;
         let tab_info = self.workspace.tab(tab)?.clone();
-        let profile = self.config.profile(&tab_info.profile_id)?.clone();
+        let profile = self.profile(&tab_info.profile_id)?.clone();
         self.workspace.set_tab_title(tab, spec.label.clone());
         let line = launch_line(&spec, &profile);
         // Al cerrar, el historial se corta en esta línea.

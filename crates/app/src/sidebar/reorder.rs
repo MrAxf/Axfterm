@@ -282,15 +282,11 @@ impl SidebarView {
                 }),
             );
         match row {
-            SidebarRow::Project { id, name, host, .. } => {
+            SidebarRow::Project { id, name, icon, .. } => {
                 let drag = ProjectDrag {
                     project: *id,
                     name: name.clone().into(),
-                    icon: if host.is_some() {
-                        axf_ui::icons::BRAND_LINUX
-                    } else {
-                        axf_ui::icons::FOLDER
-                    },
+                    icon,
                 };
                 wrapper
                     .on_drag(drag, |drag, _, _, cx| {
@@ -405,6 +401,7 @@ mod tests {
             id: ProjectId::new(id),
             name: format!("p{id}"),
             host: None,
+            icon: axf_ui::icons::FOLDER,
             expanded: true,
             count: 0,
             urgent: None,

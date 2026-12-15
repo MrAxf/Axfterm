@@ -19,7 +19,7 @@ use super::SidebarView;
 use super::agent_card::AgentCard;
 use super::rows::{SidebarFilter, SidebarRow};
 use super::shell_card::ShellCard;
-use crate::actions::{AddProject, AddWslProject, RenameTab};
+use crate::actions::{AddProject, AddSshProject, AddWslProject, RenameTab};
 use crate::model::CloseTarget;
 use crate::tab_info;
 
@@ -148,6 +148,7 @@ impl SidebarView {
             id,
             name,
             host,
+            icon,
             expanded,
             count,
             urgent,
@@ -180,7 +181,7 @@ impl SidebarView {
                 .child(count.to_string())
                 .into_any_element(),
         };
-        // Rama git (si está activada) y distro WSL, en ese orden.
+        // Rama git (si está activada) y host remoto, en ese orden.
         let branch = self.model.read(cx).git_branch(project);
         let detail = match (&branch, host) {
             (Some(branch), Some(host)) => Some(format!("{branch} · {host}")),
@@ -192,11 +193,7 @@ impl SidebarView {
             .disclosure((!empty).then_some(*expanded))
             .disclosure_lane(true)
             .emphasis(true)
-            .icon(if host.is_some() {
-                icons::BRAND_LINUX
-            } else {
-                icons::FOLDER
-            })
+            .icon(icon)
             .when_some(detail, |row, detail| row.detail(detail))
             .when(empty && host.is_none() && branch.is_none(), |row| {
                 row.detail("Sin terminales")
@@ -305,10 +302,11 @@ fn add_project_menu(metrics: UiMetrics) -> impl IntoElement {
     )
     .dropdown_menu_with_anchor(Anchor::TopRight, |menu, _, _| {
         let menu = menu.menu("Carpeta local…", Box::new(AddProject));
-        if cfg!(windows) {
+        let menu = if cfg!(windows) {
             menu.menu("Carpeta de WSL…", Box::new(AddWslProject))
         } else {
             menu
-        }
+        };
+        menu.menu("Carpeta por SSH…", Box::new(AddSshProject))
     })
 }

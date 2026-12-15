@@ -2,7 +2,7 @@
 //! global de `axf_ui` y al estilo de las terminales.
 
 use axf_config::{Config, TerminalConfig, parse_font_feature};
-use axf_term_view::{TerminalStyle, terminal_font_features};
+use axf_term_view::{SearchColors, TerminalStyle, terminal_font_features};
 use axf_ui::fonts;
 use axf_ui::gpui::{App, px};
 use axf_ui::theme::{self, Theme, ThemeCatalog, ThemeState, builtin};
@@ -81,5 +81,9 @@ pub(crate) fn terminal_style(cx: &App, terminal: &TerminalConfig) -> TerminalSty
             state.metrics.scrollbar_width(false),
             state.metrics.scrollbar_width(true),
         ),
+        search: SearchColors {
+            matched: state.theme.ui.search_match,
+            active: state.theme.ui.search_match_active,
+        },
     }
 }

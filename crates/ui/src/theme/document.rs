@@ -119,6 +119,12 @@ pub struct ThemeUiDocument {
     /// Decoración git: en conflicto.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_conflict: Option<String>,
+    /// Búsqueda en la terminal: coincidencias.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_match: Option<String>,
+    /// Búsqueda en la terminal: coincidencia enfocada.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_match_active: Option<String>,
 }
 
 /// Sección `[terminal]`.
@@ -180,6 +186,8 @@ impl ThemeDocument {
                 git_modified: Some(hex(ui.git_modified)),
                 git_deleted: Some(hex(ui.git_deleted)),
                 git_conflict: Some(hex(ui.git_conflict)),
+                search_match: Some(hex(ui.search_match)),
+                search_match_active: Some(hex(ui.search_match_active)),
             },
             terminal: ThemeTerminalDocument {
                 foreground: hex(terminal.foreground),
@@ -330,6 +338,9 @@ fn resolve(document: ThemeDocument, source: &str, label: &str) -> Result<Theme, 
     let git_modified = fields.optional(ui.git_modified.as_deref(), "git_modified");
     let git_deleted = fields.optional(ui.git_deleted.as_deref(), "git_deleted");
     let git_conflict = fields.optional(ui.git_conflict.as_deref(), "git_conflict");
+    let search_match = fields.optional(ui.search_match.as_deref(), "search_match");
+    let search_match_active =
+        fields.optional(ui.search_match_active.as_deref(), "search_match_active");
 
     let terminal = &document.terminal;
     if terminal.ansi.len() != 16 {
@@ -408,6 +419,8 @@ fn resolve(document: ThemeDocument, source: &str, label: &str) -> Result<Theme, 
     ui_source.git_modified = git_modified;
     ui_source.git_deleted = git_deleted;
     ui_source.git_conflict = git_conflict;
+    ui_source.search_match = search_match;
+    ui_source.search_match_active = search_match_active;
 
     let terminal = TerminalPalette::new(
         term_foreground.to_hsla(),

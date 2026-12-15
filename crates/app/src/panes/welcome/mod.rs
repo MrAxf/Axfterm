@@ -119,21 +119,27 @@ pub(crate) fn render(model: &Entity<AppModel>, pane: PaneId, cx: &App) -> AnyEle
             )
         })
         .collect();
+    let profile_card = |profile: &axf_config::Profile, cx: &App| {
+        cards::profile_card(
+            model,
+            pane,
+            profile.id.clone(),
+            profile.name.clone(),
+            match &profile.ssh {
+                Some(target) => target.label(),
+                None => cards::short_command(&profile.command),
+            },
+            crate::icon_ids::profile(profile.icon.as_deref()),
+            cx,
+        )
+    };
     let profiles: Vec<AnyElement> = data
-        .config
-        .profiles
-        .iter()
-        .map(|profile| {
-            cards::profile_card(
-                model,
-                pane,
-                profile.id.clone(),
-                profile.name.clone(),
-                cards::short_command(&profile.command),
-                crate::icon_ids::profile(profile.icon.as_deref()),
-                cx,
-            )
-        })
+        .local_profiles()
+        .map(|profile| profile_card(profile, cx))
+        .collect();
+    let ssh_hosts: Vec<AnyElement> = data
+        .ssh_profiles()
+        .map(|profile| profile_card(profile, cx))
         .collect();
     let projects: Vec<AnyElement> = if compact {
         Vec::new()
@@ -190,6 +196,9 @@ pub(crate) fn render(model: &Entity<AppModel>, pane: PaneId, cx: &App) -> AnyEle
         blocks.push(section("Agentes", grid(agents, cx), cx));
     }
     blocks.push(section("Nueva terminal", grid(profiles, cx), cx));
+    if !ssh_hosts.is_empty() {
+        blocks.push(section("SSH", grid(ssh_hosts, cx), cx));
+    }
     // Proyectos y atajos comparten fila; en paneles estrechos se apilan.
     // Cada columna pide su ancho cómodo como base: si no caben las dos, se
     // apilan en vez de encogerse y desbordar.

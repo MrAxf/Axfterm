@@ -8,9 +8,11 @@
 
 mod actions;
 mod appearance;
+mod askpass_dialog;
 mod close_dialog;
 mod containers;
 mod explorer;
+mod folder_browser;
 mod fuzzy;
 mod git;
 mod history;
@@ -22,11 +24,14 @@ mod notifications;
 mod palette;
 mod panes;
 mod ports;
+mod posix;
 mod rename_dialog;
 mod right_dock;
 mod settings;
 mod sidebar;
 mod spawn_plan;
+mod ssh_dialog;
+mod ssh_wizard;
 mod statusbar;
 #[cfg(feature = "studio")]
 mod studio;
@@ -46,21 +51,23 @@ use axf_ui::gpui::{
 };
 
 use actions::{
-    CONFIRM_CLOSE_CONTEXT, CONTAINERS_CONTEXT, EXPLORER_CONTEXT, GIT_BRANCHES_CONTEXT,
-    GIT_COMMIT_CONTEXT, GIT_CONTEXT, GIT_GRAPH_CONTEXT, NOTIFICATIONS_CONTEXT, PALETTE_CONTEXT,
-    PORTS_CONTEXT, RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, WSL_CONTEXT,
+    ASKPASS_CONTEXT, CONFIRM_CLOSE_CONTEXT, CONTAINERS_CONTEXT, EXPLORER_CONTEXT,
+    FOLDER_BROWSER_CONTEXT, GIT_BRANCHES_CONTEXT, GIT_COMMIT_CONTEXT, GIT_CONTEXT,
+    GIT_GRAPH_CONTEXT, NOTIFICATIONS_CONTEXT, PALETTE_CONTEXT, PORTS_CONTEXT, RENAME_CONTEXT,
+    SETTINGS_CONTEXT, SIDEBAR_CONTEXT, SSH_CONTEXT, SSH_WIZARD_CONTEXT, WSL_CONTEXT,
     commit as commit_nav, containers as containers_nav, explorer as explorer_nav, git as git_nav,
     palette as palette_nav, ports as ports_nav, settings as settings_nav, sidebar as nav,
-    wsl as wsl_nav,
+    ssh_wizard as ssh_wizard_nav, wsl as wsl_nav,
 };
 use keymap::{ActiveKeymap, Keymap};
 use model::{AppModel, Startup};
 use workspace_view::WorkspaceView;
 
 /// Atajos internos (no configurables): navegación de paleta, sidebar y
-/// diálogos, y Tab/Shift+Tab para la terminal.
+/// diálogos, Tab/Shift+Tab para la terminal y las teclas de su barra de
+/// búsqueda.
 pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
-    vec![
+    let mut bindings = vec![
         KeyBinding::new("tab", SendTab, Some(TERMINAL_CONTEXT)),
         KeyBinding::new("shift-tab", SendBacktab, Some(TERMINAL_CONTEXT)),
         KeyBinding::new("down", palette_nav::Next, Some(PALETTE_CONTEXT)),
@@ -79,17 +86,34 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("enter", commit_nav::Advance, Some(GIT_COMMIT_CONTEXT)),
         KeyBinding::new("escape", commit_nav::Back, Some(GIT_COMMIT_CONTEXT)),
         KeyBinding::new("ctrl-enter", commit_nav::Confirm, Some(GIT_COMMIT_CONTEXT)),
+        KeyBinding::new("down", ssh_wizard_nav::Next, Some(SSH_WIZARD_CONTEXT)),
+        KeyBinding::new("up", ssh_wizard_nav::Previous, Some(SSH_WIZARD_CONTEXT)),
+        KeyBinding::new("enter", ssh_wizard_nav::Advance, Some(SSH_WIZARD_CONTEXT)),
+        KeyBinding::new("escape", ssh_wizard_nav::Back, Some(SSH_WIZARD_CONTEXT)),
+        KeyBinding::new(
+            "ctrl-enter",
+            ssh_wizard_nav::Confirm,
+            Some(SSH_WIZARD_CONTEXT),
+        ),
         KeyBinding::new("escape", palette_nav::Cancel, Some(RENAME_CONTEXT)),
+        KeyBinding::new("escape", palette_nav::Cancel, Some(SSH_CONTEXT)),
+        KeyBinding::new("escape", palette_nav::Cancel, Some(ASKPASS_CONTEXT)),
+        KeyBinding::new("enter", palette_nav::Accept, Some(ASKPASS_CONTEXT)),
+        KeyBinding::new("down", wsl_nav::Next, Some(SSH_CONTEXT)),
+        KeyBinding::new("up", wsl_nav::Previous, Some(SSH_CONTEXT)),
+        KeyBinding::new("ctrl-n", wsl_nav::Next, Some(SSH_CONTEXT)),
+        KeyBinding::new("ctrl-p", wsl_nav::Previous, Some(SSH_CONTEXT)),
+        KeyBinding::new("enter", palette_nav::Accept, Some(SSH_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(CONFIRM_CLOSE_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(NOTIFICATIONS_CONTEXT)),
         KeyBinding::new("enter", palette_nav::Accept, Some(CONFIRM_CLOSE_CONTEXT)),
-        KeyBinding::new("down", wsl_nav::Next, Some(WSL_CONTEXT)),
-        KeyBinding::new("up", wsl_nav::Previous, Some(WSL_CONTEXT)),
-        KeyBinding::new("ctrl-n", wsl_nav::Next, Some(WSL_CONTEXT)),
-        KeyBinding::new("ctrl-p", wsl_nav::Previous, Some(WSL_CONTEXT)),
-        KeyBinding::new("tab", wsl_nav::Descend, Some(WSL_CONTEXT)),
-        KeyBinding::new("alt-up", wsl_nav::Ascend, Some(WSL_CONTEXT)),
-        KeyBinding::new("shift-tab", wsl_nav::Ascend, Some(WSL_CONTEXT)),
+        KeyBinding::new("down", wsl_nav::Next, Some(FOLDER_BROWSER_CONTEXT)),
+        KeyBinding::new("up", wsl_nav::Previous, Some(FOLDER_BROWSER_CONTEXT)),
+        KeyBinding::new("ctrl-n", wsl_nav::Next, Some(FOLDER_BROWSER_CONTEXT)),
+        KeyBinding::new("ctrl-p", wsl_nav::Previous, Some(FOLDER_BROWSER_CONTEXT)),
+        KeyBinding::new("tab", wsl_nav::Descend, Some(FOLDER_BROWSER_CONTEXT)),
+        KeyBinding::new("alt-up", wsl_nav::Ascend, Some(FOLDER_BROWSER_CONTEXT)),
+        KeyBinding::new("shift-tab", wsl_nav::Ascend, Some(FOLDER_BROWSER_CONTEXT)),
         KeyBinding::new("escape", settings_nav::Cancel, Some(SETTINGS_CONTEXT)),
         KeyBinding::new("ctrl-s", settings_nav::Save, Some(SETTINGS_CONTEXT)),
         KeyBinding::new(
@@ -192,7 +216,9 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-c", ports_nav::CopyUrl, Some(PORTS_CONTEXT)),
         KeyBinding::new("ctrl-t", ports_nav::GoToTerminal, Some(PORTS_CONTEXT)),
         KeyBinding::new("escape", ports_nav::Escape, Some(PORTS_CONTEXT)),
-    ]
+    ];
+    bindings.extend(axf_term_view::find_bindings());
+    bindings
 }
 
 /// Lee todo lo necesario antes de abrir la ventana.
@@ -238,6 +264,12 @@ fn load_startup(paths: ConfigPaths) -> Startup {
     reason = "fallo fatal de arranque, antes de que exista una ventana"
 )]
 fn main() {
+    // `ssh` nos lanza como askpass de una pestaña: reenviar el prompt a la
+    // ventana y salir, sin logging ni GPUI.
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if axf_askpass::is_askpass_invocation(&raw_args) {
+        std::process::exit(axf_askpass::client::run(&raw_args));
+    }
     let paths = match ConfigPaths::resolve() {
         Ok(paths) => paths,
         Err(error) => {

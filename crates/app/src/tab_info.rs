@@ -15,12 +15,16 @@ use crate::sidebar::rows::TabEntry;
 
 /// Construye la entrada de una pestaña.
 pub(crate) fn entry(model: &AppModel, tab_id: TabId, tab: &Tab, cx: &App) -> TabEntry {
-    let profile = model.config.profile(&tab.profile_id);
+    let profile = model.profile(&tab.profile_id);
     let profile_icon = profile.and_then(|profile| profile.icon.clone());
     // La tarjeta tiene una línea fija para el contexto: el perfil se nombra
     // siempre (qué shell hay debajo), salvo si repite el título.
+    // Una pestaña SSH nombra el host: el agente que corra en ella está allí.
     let profile_name = profile
-        .map(|profile| profile.name.clone())
+        .map(|profile| match profile.ssh_host() {
+            Some(_) => format!("SSH · {}", profile.name),
+            None => profile.name.clone(),
+        })
         .filter(|name| name.trim() != tab.title.trim());
     let view = model.terminal_view(tab.terminal_id);
     let activity = if model.terminal_error(tab.terminal_id).is_some() {

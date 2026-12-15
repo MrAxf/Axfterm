@@ -87,6 +87,9 @@ impl ExplorerView {
             .compact()
             .into_any_element();
         }
+        if crate::right_dock::is_ssh(self.model.read(cx), self.project) {
+            return crate::right_dock::ssh_unavailable(icons::FOLDER);
+        }
         match self.tree.dir("") {
             None | Some(DirState::Loading) => {
                 return EmptyState::new(icons::LOADER, "Leyendo archivos…", "")

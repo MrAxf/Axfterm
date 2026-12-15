@@ -332,11 +332,15 @@ fn collect_items(model: &Entity<AppModel>, cx: &Context<'_, Palette>) -> Vec<Ite
             command: PaletteCommand::Agent(spec.id.clone()),
         });
     }
-    for profile in &model.config.profiles {
+    for profile in model.profiles() {
+        let label = match profile.ssh_host() {
+            Some(_) => format!("Nueva terminal: {} (SSH)", profile.name),
+            None => format!("Nueva terminal: {}", profile.name),
+        };
         items.push(Item {
             kind: Kind::Profile,
             status: None,
-            label: format!("Nueva terminal: {}", profile.name),
+            label,
             detail: Some(profile.command.clone()),
             icon: crate::icon_ids::profile(profile.icon.as_deref()),
             keys: None,

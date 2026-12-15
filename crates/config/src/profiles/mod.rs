@@ -5,11 +5,21 @@
 //! intermedio ni variables de entorno.
 
 mod discover;
+mod ssh;
+mod ssh_target;
 mod tokenize;
 mod wsl;
 
 pub use discover::{
     DetectedProfile, Discovery, DiscoveryHost, Platform, SystemHost, discover, discover_with,
+};
+pub use ssh::{
+    MAX_SSH_CONFIG_HOSTS, SSH_ICON, SshFs, SystemSshFs, ssh_config_hosts, ssh_config_hosts_with,
+    ssh_host_from, user_home, user_ssh_dir,
+};
+pub use ssh_target::{
+    DEFAULT_SSH_PORT, MAX_SSH_IDENTITY_CHARS, MAX_SSH_TARGET_CHARS, SshTarget, check_host,
+    check_identity, check_port, check_user,
 };
 pub use tokenize::{CommandError, CommandLine, tokenize};
 pub use wsl::{parse_wsl_distros, wsl_distro_from, wsl_distros};
@@ -122,7 +132,9 @@ pub struct Profile {
     pub id: ProfileId,
     /// Nombre visible (título inicial de la pestaña).
     pub name: String,
-    /// Una línea: ejecutable + argumentos.
+    /// Una línea: ejecutable + argumentos. En un perfil SSH no se escribe:
+    /// se deriva de [`Profile::ssh`] al cargar.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub command: String,
     /// Icono: id de catálogo (`brand/git`, `tabler/terminal-2`) o ruta a una
     /// imagen. Sin icono, la app usa el del ejecutable o uno genérico.
@@ -132,6 +144,10 @@ pub struct Profile {
     /// por id de agente. Sin entrada, se usa el comando del registro.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub agent_commands: BTreeMap<String, String>,
+    /// Destino SSH guardado (`[profiles.ssh]`). Si está, manda sobre
+    /// `command`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh: Option<SshTarget>,
 }
 
 impl Profile {
@@ -147,7 +163,32 @@ impl Profile {
             command: command.into(),
             icon: None,
             agent_commands: BTreeMap::new(),
+            ssh: None,
         }
+    }
+
+    /// Perfil SSH guardado; `command` se deriva con `binary`.
+    pub fn ssh(
+        id: impl Into<ProfileId>,
+        name: impl Into<String>,
+        target: SshTarget,
+        binary: &str,
+    ) -> Self {
+        let mut profile = Self::new(id, name, target.command(binary)).with_icon(SSH_ICON);
+        profile.ssh = Some(target);
+        profile
+    }
+
+    /// Recalcula `command` a partir de [`Profile::ssh`], si lo hay.
+    pub fn derive_command(&mut self, binary: &str) {
+        if let Some(target) = &self.ssh {
+            self.command = target.command(binary);
+        }
+    }
+
+    /// `true` si es un perfil SSH guardado.
+    pub fn is_ssh(&self) -> bool {
+        self.ssh.is_some()
     }
 
     /// Fija el icono.
@@ -180,6 +221,16 @@ impl Profile {
                     .to_owned()
             })
             .unwrap_or_default()
+    }
+
+    /// Host SSH que abre este perfil: el de `[profiles.ssh]` o, en un
+    /// comando `ssh` escrito a mano, su destino.
+    pub fn ssh_host(&self) -> Option<String> {
+        if let Some(target) = &self.ssh {
+            return Some(target.host.clone());
+        }
+        let line = self.command_line().ok()?;
+        ssh_host_from(&line.program, &line.args)
     }
 
     /// Distro WSL que arranca este perfil, si es un comando `wsl`.

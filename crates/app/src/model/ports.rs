@@ -106,18 +106,25 @@ impl AppModel {
             .map(|process| process.name.as_str())
     }
 
-    /// Cierra el proceso `pid` y sus descendientes en segundo plano. Avisa
-    /// del resultado y devuelve una tarea que termina cuando acaba.
+    /// Cierra el proceso `pid` y sus descendientes en segundo plano (dentro
+    /// de `distro` si es un proceso de WSL). Avisa del resultado y devuelve
+    /// una tarea que termina cuando acaba.
     pub(crate) fn kill_port_process(
         &mut self,
         pid: u32,
+        distro: Option<String>,
         label: String,
         cx: &mut Context<'_, Self>,
     ) -> Task<()> {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { axf_ports::kill_tree(pid) })
+                .spawn(async move {
+                    match distro {
+                        Some(distro) => axf_ports::wsl::kill(&distro, pid),
+                        None => axf_ports::kill_tree(pid),
+                    }
+                })
                 .await;
             this.update(cx, |model, cx| match result {
                 Ok(()) => model.notify_info(format!("«{label}» cerrado"), None, None, cx),

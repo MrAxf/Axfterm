@@ -356,9 +356,7 @@ impl AppModel {
         cx: &mut Context<'_, Self>,
     ) {
         let Some(profile) = self
-            .config
-            .profiles
-            .iter()
+            .profiles()
             .find(|profile| profile.wsl_distro().as_deref() == Some(distro.as_str()))
             .map(|profile| profile.id.clone())
         else {
@@ -373,6 +371,42 @@ impl AppModel {
             .add_project(&root, ProjectHost::wsl(distro), Some(profile))
         {
             Ok(project) => self.open_if_empty(project, window, cx),
+            Err(error) => self.notify_warning(error.to_string(), cx),
+        }
+    }
+
+    /// Añade un proyecto remoto que entra con el perfil SSH `profile` en la
+    /// carpeta `root` (`~`, `~/app`, `/srv/app`). Varios proyectos pueden
+    /// compartir perfil.
+    pub(crate) fn add_ssh_project(
+        &mut self,
+        profile: ProfileId,
+        root: String,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(name) = self
+            .profile(&profile)
+            .filter(|profile| profile.ssh_host().is_some())
+            .map(|profile| profile.name.clone())
+        else {
+            self.notify_warning(format!("No hay un perfil SSH «{profile}»."), cx);
+            return;
+        };
+        // Como en local y WSL, el proyecto se llama como su carpeta; solo la
+        // raíz (o `~`, en proyectos antiguos) toma el nombre del perfil.
+        let unnamed = matches!(root.trim_end_matches('/'), "~" | "");
+        let before = self.workspace.projects().len();
+        match self
+            .workspace
+            .add_project(&root, ProjectHost::ssh(profile.clone()), Some(profile))
+        {
+            Ok(project) => {
+                if unnamed && self.workspace.projects().len() > before {
+                    let _ = self.workspace.rename_project(project, &name);
+                }
+                self.open_if_empty(project, window, cx);
+            }
             Err(error) => self.notify_warning(error.to_string(), cx),
         }
     }
@@ -465,6 +499,7 @@ impl AppModel {
 
     /// Suelta las terminales cuya pestaña ya no existe.
     fn drop_orphan_terminals(&mut self, cx: &mut Context<'_, Self>) {
+        self.prune_askpass();
         let live: Vec<_> = self
             .workspace
             .tabs()

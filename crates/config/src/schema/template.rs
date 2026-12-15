@@ -146,6 +146,16 @@ conventional_commits = true
 # Sondeo sin watcher (WSL) o de respaldo (1000–60000 ms).
 refresh_ms = 2000
 
+[ssh]
+# Los perfiles SSH se crean con el asistente «Nuevo perfil SSH…» y se guardan
+# en [[profiles]] con una tabla [profiles.ssh] (host, user, port, identity).
+# Axfterm solo lanza `ssh` y pide la contraseña o la passphrase en un modal,
+# sin guardarla nunca.
+# Ejecutable de OpenSSH: "ssh" del PATH o una ruta.
+binary = "ssh"
+# Hosts de ~/.ssh/config que no se ofrecen al importar (los que solo sirven a git).
+exclude = ["github.com", "gitlab.com", "bitbucket.org", "ssh.dev.azure.com"]
+
 [keymap]
 # Atajos por acción: `"accion" = "atajo"` o una lista de atajos.
 # "tab.new" = "ctrl-shift-t"

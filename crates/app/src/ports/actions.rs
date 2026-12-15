@@ -60,8 +60,9 @@ impl PortsView {
                     return;
                 }
                 self.confirm = Some(Confirm::Kill {
-                    key: row.entry.key(),
+                    key: row.key(),
                     pid: row.entry.pid,
+                    distro: row.distro.clone(),
                     label: row.label(),
                 });
                 cx.notify();
@@ -71,12 +72,18 @@ impl PortsView {
 
     /// Ejecuta la acción confirmada.
     pub(super) fn accept_confirm(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(Confirm::Kill { key, pid, label }) = self.confirm.take() else {
+        let Some(Confirm::Kill {
+            key,
+            pid,
+            distro,
+            label,
+        }) = self.confirm.take()
+        else {
             return;
         };
-        let task = self
-            .model
-            .update(cx, |model, cx| model.kill_port_process(pid, label, cx));
+        let task = self.model.update(cx, |model, cx| {
+            model.kill_port_process(pid, distro, label, cx)
+        });
         self.busy.insert(key.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {

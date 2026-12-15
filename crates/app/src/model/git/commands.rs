@@ -24,7 +24,6 @@ impl AppModel {
         // Comillas del shell del perfil: simples en bash/zsh (y en WSL),
         // dobles en pwsh/cmd.
         let style = self
-            .config
             .profile(&tab_info.profile_id)
             .and_then(|profile| profile.command_line().ok())
             .map(|line| DropPathStyle::for_program(&line.program))

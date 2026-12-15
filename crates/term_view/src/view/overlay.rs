@@ -62,6 +62,7 @@ impl TerminalView {
         palette: &TerminalPalette,
         background: Hsla,
         exit_info: Option<ExitInfo>,
+        cx: &mut Context<'_, Self>,
     ) -> Div {
         let accent = match exit_info {
             Some(info) if info.success => palette.ansi(2),
@@ -71,9 +72,23 @@ impl TerminalView {
         let label = exit_info
             .map(ExitInfo::label)
             .unwrap_or_else(|| "proceso terminado".into());
-        banner(metrics, palette, background, accent, 0.94)
+        let banner = banner(metrics, palette, background, accent, 0.94)
             .bottom(metrics.spacing_sm())
-            .child(label)
+            .child(div().flex_1().overflow_hidden().child(label));
+        match self.restart_label {
+            Some(restart) => banner
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    banner_button(metrics, restart, accent.opacity(0.35), palette.foreground)
+                        .on_mouse_up(MouseButton::Left, cx.listener(Self::request_restart)),
+                ),
+            None => banner,
+        }
+    }
+
+    fn request_restart(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
+        cx.stop_propagation();
+        cx.emit(crate::TerminalViewEvent::RestartRequested);
     }
 
     /// Aviso descartable en la parte superior.

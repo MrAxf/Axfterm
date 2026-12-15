@@ -322,3 +322,31 @@ fn edits_survive_a_write_and_reload() {
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn ssh_profiles_are_added_and_replaced_by_id() {
+    let mut draft = draft();
+    let target = axf_config::SshTarget::new("prod");
+    let profile = axf_config::Profile::ssh("prod", "Prod", target, "ssh");
+    let id = draft.upsert_profile(profile.clone()).expect("añade");
+    assert_eq!(draft.config().profile(&id), Some(&profile));
+    let mut renamed = profile;
+    renamed.name = "Producción".into();
+    draft.upsert_profile(renamed).expect("reemplaza");
+    let count = draft
+        .config()
+        .profiles
+        .iter()
+        .filter(|profile| profile.id == id)
+        .count();
+    assert_eq!(count, 1);
+    assert_eq!(
+        draft
+            .config()
+            .profile(&id)
+            .map(|profile| profile.name.as_str()),
+        Some("Producción")
+    );
+    let bad = axf_config::Profile::ssh("bad", "Bad", axf_config::SshTarget::new("a b"), "ssh");
+    assert!(draft.upsert_profile(bad).is_err());
+}

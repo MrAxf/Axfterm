@@ -38,6 +38,37 @@ pub(crate) struct Demo {
     pub(crate) seed: Seed,
 }
 
+/// Perfiles SSH de muestra: (id, nombre, host, usuario, puerto).
+pub(crate) const SSH_PROFILES: &[(&str, &str, &str, Option<&str>, Option<u16>)] = &[
+    (
+        "prod",
+        "Producción",
+        "prod.example.com",
+        Some("deploy"),
+        None,
+    ),
+    ("staging", "Staging", "10.0.4.20", Some("ci"), Some(2222)),
+];
+
+/// Hosts de muestra de `~/.ssh/config` para el asistente.
+pub(crate) const SSH_CONFIG_HOSTS: &[&str] = &["bastion", "build-box", "nas"];
+
+/// Perfiles SSH de muestra en forma de [`axf_config::Profile`].
+pub(crate) fn ssh_profiles(binary: &str) -> Vec<axf_config::Profile> {
+    SSH_PROFILES
+        .iter()
+        .map(|(id, name, host, user, port)| {
+            let target = axf_config::SshTarget {
+                host: (*host).to_owned(),
+                user: user.map(str::to_owned),
+                port: *port,
+                identity: None,
+            };
+            axf_config::Profile::ssh(*id, *name, target, binary)
+        })
+        .collect()
+}
+
 /// Construye la demo con proyectos bajo `home/projects`.
 pub(crate) fn demo(home: &Path, config: &Config) -> anyhow::Result<Demo> {
     let profile = config
@@ -61,6 +92,12 @@ pub(crate) fn demo(home: &Path, config: &Config) -> anyhow::Result<Demo> {
     let atlas = project("atlas")?;
     let web = project("web-app")?;
     let infra = project("infra")?;
+    // Dos proyectos remotos sobre el mismo perfil, sin pestañas: no se
+    // lanza `ssh` al capturar.
+    let prod = SSH_PROFILES[0].0;
+    for root in ["~/deploy", "/srv/api"] {
+        workspace.add_project(root, ProjectHost::ssh(prod), Some(prod.into()))?;
+    }
     // Cada proyecto es su propio repo (si no, heredarían el que contenga
     // la carpeta de Studio); solo atlas tiene cambios.
     let atlas_root = home.join("projects").join("atlas");
@@ -220,4 +257,39 @@ pub(crate) fn started_at(age: Duration) -> SystemTime {
     SystemTime::now()
         .checked_sub(age)
         .unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
+/// Carpetas remotas de muestra para el explorador SSH: sin conectar.
+#[derive(Debug, Default)]
+pub(crate) struct StudioFolders;
+
+impl StudioFolders {
+    const HOME: &'static str = "/home/deploy";
+
+    fn children(dir: &str) -> &'static [&'static str] {
+        match dir {
+            "/" => &["etc", "home", "opt", "srv", "var"],
+            "/home" => &["deploy"],
+            Self::HOME => &[".config", "api", "backups", "infra", "scripts", "web"],
+            "/srv" => &["api", "static"],
+            _ => &[],
+        }
+    }
+}
+
+impl crate::folder_browser::FolderSource for StudioFolders {
+    fn home(&self) -> Result<String, String> {
+        Ok(Self::HOME.to_owned())
+    }
+
+    fn list(&self, dir: &str) -> Result<Vec<String>, String> {
+        Ok(Self::children(dir)
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect())
+    }
+
+    fn probe(&self, dir: &str) -> Result<String, String> {
+        Ok(dir.to_owned())
+    }
 }

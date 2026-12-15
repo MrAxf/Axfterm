@@ -146,6 +146,33 @@ fn wsl_project_round_trips_with_host_and_profile() {
 }
 
 #[test]
+fn ssh_projects_share_a_profile_and_round_trip() {
+    let root = temp_dir("ssh-roundtrip");
+    let mut workspace = Workspace::new();
+    let prod = || Some(ProfileId::new("prod"));
+    let app = workspace
+        .add_project("~/app", ProjectHost::ssh("prod"), prod())
+        .expect("proyecto SSH");
+    let api = workspace
+        .add_project("/srv/api", ProjectHost::ssh("prod"), prod())
+        .expect("otro proyecto con el mismo perfil");
+    assert_ne!(app, api);
+    let path = root.join("session.json");
+    save_session(&path, &workspace.to_session()).expect("guarda");
+    let restored = load_or_recover(&path).workspace;
+    let project = restored.project(app).expect("proyecto");
+    assert_eq!(project.host, ProjectHost::ssh("prod"));
+    assert_eq!(project.root.to_string_lossy(), "~/app");
+    assert_eq!(project.name, "app");
+    let project = restored.project(api).expect("proyecto");
+    assert_eq!(
+        project.host.ssh_profile().map(ProfileId::as_str),
+        Some("prod")
+    );
+    assert_eq!(project.root.to_string_lossy(), "/srv/api");
+}
+
+#[test]
 fn missing_file_loads_an_empty_workspace_without_warning() {
     let root = temp_dir("missing");
     let load = load_or_recover(&root.join("session.json"));

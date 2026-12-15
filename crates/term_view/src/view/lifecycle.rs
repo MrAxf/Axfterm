@@ -52,6 +52,7 @@ impl TerminalView {
             error: None,
             notice: None,
             link_context: options.link_context.clone(),
+            restart_label: options.restart_label,
             link_settings: options.links,
             link_cache: LinkCache::default(),
             hover_link: None,
@@ -59,6 +60,7 @@ impl TerminalView {
             pending_link_click: None,
             last_mouse: (None, Modifiers::default()),
             hints: None,
+            find: None,
             title: None,
             cwd: None,
             pid: None,
@@ -184,6 +186,7 @@ fn start(
         graphics,
         links: _,
         link_context: _,
+        restart_label: _,
     } = options;
     let (commands, inbox) = async_channel::bounded(64);
     // El PTY arranca con el mismo tamaño que la instantánea restaurada: si
@@ -238,6 +241,7 @@ fn start(
                     view.blink.reset(Instant::now());
                 }
                 view.handle_events(events, had_output, cx);
+                view.sync_find(had_output, cx);
                 cx.notify();
             });
             if updated.is_err() {

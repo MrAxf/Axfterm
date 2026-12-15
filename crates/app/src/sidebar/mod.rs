@@ -161,11 +161,21 @@ impl SidebarView {
 
     fn rows(&self, cx: &Context<'_, Self>) -> Vec<SidebarRow> {
         let model = self.model.read(cx);
-        build_rows(
+        let mut rows = build_rows(
             &model.workspace,
             |tab, data| tab_info::entry(model, tab, data, cx),
             self.filter,
-        )
+        );
+        // Un proyecto SSH muestra el nombre de su perfil, no su id.
+        for row in &mut rows {
+            if let SidebarRow::Project { id, host, .. } = row
+                && let Some(project) = model.workspace.project(*id)
+                && project.host.ssh_profile().is_some()
+            {
+                *host = Some(model.host_label(&project.host));
+            }
+        }
+        rows
     }
 
     fn move_cursor(&mut self, delta: isize, cx: &mut Context<'_, Self>) {

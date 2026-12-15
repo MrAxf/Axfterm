@@ -19,6 +19,7 @@ pub struct TextField {
     prefix_icon: Option<&'static str>,
     aria_label: Option<&'static str>,
     full_width: bool,
+    mask_toggle: bool,
 }
 
 impl TextField {
@@ -32,7 +33,15 @@ impl TextField {
             prefix_icon: None,
             aria_label: None,
             full_width: false,
+            mask_toggle: false,
         }
+    }
+
+    /// Botón para mostrar u ocultar un campo enmascarado (contraseñas). El
+    /// enmascarado se pide al crear el estado: `InputState::masked(true)`.
+    pub fn mask_toggle(mut self) -> Self {
+        self.mask_toggle = true;
+        self
     }
 
     /// Tamaño del control.
@@ -80,6 +89,7 @@ impl RenderOnce for TextField {
             .cleanable(self.cleanable)
             .with_size(self.size.kit_size())
             .when(self.full_width, |input| input.w_full())
+            .when(self.mask_toggle, |input| input.mask_toggle())
             .when_some(self.aria_label, |input, label| input.aria_label(label))
             .when_some(self.prefix_icon, |input, path| {
                 input.prefix(Icon::new(path).size(IconSize::Sm).color(ui.muted))

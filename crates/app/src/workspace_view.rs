@@ -2,18 +2,22 @@
 //! panel derecho (explorador), overlays (paleta, diálogos WSL y de renombrar) y avisos. Enruta las acciones de la app al
 //! modelo; no contiene lógica de dominio.
 
+use std::rc::Rc;
+
+use axf_config::ProfileId;
 use axf_ui::components::Toast;
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
     Animation, AnimationExt as _, AnyElement, AppContext as _, Context, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathPromptOptions,
-    Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    ease_out_quint,
+    Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    PathPromptOptions, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, ease_out_quint,
 };
 use axf_ui::theme;
 use axf_workspace::{Direction, SplitAxis};
 
 use crate::actions::{self, WORKSPACE_CONTEXT};
+use crate::askpass_dialog::{AskpassDialog, AskpassDialogEvent};
 use crate::close_dialog::CloseDialog;
 use crate::git::{CommitWizard, CommitWizardEvent};
 use crate::model::{AppModel, CloseTarget, ModelEvent};
@@ -26,6 +30,8 @@ use crate::settings::draft::SettingsSection;
 use crate::settings::{SettingsEvent, SettingsView};
 use crate::sidebar::rows::SidebarFilter;
 use crate::sidebar::{SidebarEvent, SidebarView};
+use crate::ssh_dialog::{SourceFactory, SshChoice, SshDialog, SshDialogEvent};
+use crate::ssh_wizard::{SshWizard, SshWizardEvent};
 use crate::statusbar::StatusBarView;
 use crate::titlebar::{self, TitlebarState};
 use crate::wsl_dialog::{WslDialog, WslDialogEvent};
@@ -48,6 +54,14 @@ enum Overlay {
     },
     Wsl {
         view: Entity<WslDialog>,
+        _subscription: Subscription,
+    },
+    Ssh {
+        view: Entity<SshDialog>,
+        _subscription: Subscription,
+    },
+    SshWizard {
+        view: Entity<SshWizard>,
         _subscription: Subscription,
     },
     Settings {
@@ -76,6 +90,9 @@ pub(crate) struct WorkspaceView {
     statusbar: Entity<StatusBarView>,
     right_dock: Entity<RightDockView>,
     overlay: Option<Overlay>,
+    /// Modal de login SSH: va por encima de cualquier otro overlay para no
+    /// cerrar, por ejemplo, unos ajustes sin guardar.
+    askpass: Option<(Entity<AskpassDialog>, Subscription)>,
     /// Popover de notificaciones abierto (no es modal: no oscurece).
     notifications: Option<(Entity<NotificationsView>, Subscription)>,
     sidebar_visible: bool,
@@ -134,6 +151,24 @@ impl WorkspaceView {
                             });
                         }
                     }
+                    ModelEvent::RestartTab(tab) => {
+                        model.update(cx, |model, cx| model.restart_terminal(*tab, window, cx));
+                    }
+                    ModelEvent::AskpassPending => {
+                        if this.askpass.is_none() {
+                            this.show_next_askpass(window, cx);
+                        }
+                    }
+                    ModelEvent::AskpassGone(id) => {
+                        let current = this
+                            .askpass
+                            .as_ref()
+                            .is_some_and(|(view, _)| view.read(cx).request_id() == *id);
+                        if current {
+                            this.askpass = None;
+                            this.show_next_askpass(window, cx);
+                        }
+                    }
                     ModelEvent::RevealPending => {
                         let reveal = model.update(cx, |model, _| model.take_pending_reveal());
                         if let Some((project, rel)) = reveal {
@@ -164,6 +199,7 @@ impl WorkspaceView {
             statusbar,
             right_dock,
             overlay: None,
+            askpass: None,
             notifications: None,
             sidebar_visible: true,
             statusbar_visible: true,
@@ -183,6 +219,56 @@ impl WorkspaceView {
                 .update(cx, |model, cx| model.activate_tab(tab, window, cx)),
             None => window.focus(&self.focus, cx),
         }
+    }
+
+    /// Devuelve el foco al overlay abierto (al cerrarse el modal de login).
+    fn focus_overlay(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let handle = match &self.overlay {
+            Some(Overlay::Ssh { view, .. }) => {
+                view.update(cx, |dialog, cx| dialog.restore_focus(window, cx));
+                return;
+            }
+            Some(Overlay::Palette { view, .. }) => view.focus_handle(cx),
+            Some(Overlay::Wsl { view, .. }) => view.focus_handle(cx),
+            Some(Overlay::SshWizard { view, .. }) => view.focus_handle(cx),
+            Some(Overlay::Settings { view, .. }) => view.focus_handle(cx),
+            Some(Overlay::Rename { view, .. }) => view.focus_handle(cx),
+            Some(Overlay::Close { view, .. }) => view.focus_handle(cx),
+            Some(Overlay::Commit { view, .. }) => view.focus_handle(cx),
+            None => return,
+        };
+        window.focus(&handle, cx);
+    }
+
+    /// Muestra la siguiente petición de login SSH, si la hay, y activa la
+    /// pestaña que la hace (las sesiones de exploración no tienen pestaña).
+    fn show_next_askpass(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(request) = self.model.update(cx, |model, _| model.take_askpass()) else {
+            self.askpass = None;
+            if self.overlay.is_none() {
+                self.focus_terminal(window, cx);
+            } else {
+                self.focus_overlay(window, cx);
+            }
+            cx.notify();
+            return;
+        };
+        let host = self.model.read(cx).askpass_host(request.tag);
+        if !crate::model::is_browse_tag(request.tag) {
+            let tab = axf_workspace::TabId::new(request.tag);
+            self.model
+                .update(cx, |model, cx| model.activate_tab(tab, window, cx));
+        }
+        let dialog = cx.new(|cx| AskpassDialog::new(request, host, window, cx));
+        let subscription =
+            cx.subscribe_in(&dialog, window, |this, _, event, window, cx| match event {
+                AskpassDialogEvent::Done => {
+                    this.askpass = None;
+                    this.show_next_askpass(window, cx);
+                }
+            });
+        self.askpass = Some((dialog, subscription));
+        cx.notify();
     }
 
     fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -368,6 +454,143 @@ impl WorkspaceView {
         }
     }
 
+    /// «Añadir proyecto SSH»: perfiles SSH guardados más «Nuevo perfil SSH…»
+    /// y, al elegir uno, el explorador de sus carpetas. Sin perfiles va
+    /// directo al asistente. Con `browse`, empieza explorando `selected`
+    /// (al volver del asistente con un perfil recién creado).
+    fn open_ssh_dialog(
+        &mut self,
+        selected: Option<ProfileId>,
+        browse: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let model = self.model.read(cx);
+        let hosts: Vec<SshChoice> = model
+            .ssh_profiles()
+            .map(|profile| SshChoice {
+                id: profile.id.clone(),
+                name: profile.name.clone(),
+                detail: model.ssh_target_label(&profile.id).unwrap_or_default(),
+            })
+            .collect();
+        if hosts.is_empty() {
+            self.open_ssh_wizard(true, window, cx);
+            return;
+        }
+        let sources = self.ssh_sources();
+        let dialog =
+            cx.new(|cx| SshDialog::new(hosts, selected.as_ref(), browse, sources, window, cx));
+        self.show_ssh_dialog(dialog, window, cx);
+    }
+
+    /// Sesiones de exploración de los perfiles, con el login en el modal.
+    fn ssh_sources(&self) -> SourceFactory {
+        let model = self.model.downgrade();
+        Rc::new(move |profile, cx| {
+            model
+                .update(cx, |model, _| model.ssh_browse_source(profile))
+                .ok()
+                .flatten()
+        })
+    }
+
+    fn show_ssh_dialog(
+        &mut self,
+        dialog: Entity<SshDialog>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let subscription =
+            cx.subscribe_in(&dialog, window, |this, _, event, window, cx| {
+                match event.clone() {
+                    SshDialogEvent::Cancel => this.close_overlay(window, cx),
+                    SshDialogEvent::Submit { profile, root } => {
+                        this.overlay = None;
+                        this.model.update(cx, |model, cx| {
+                            model.add_ssh_project(profile, root, window, cx);
+                        });
+                        cx.notify();
+                    }
+                    SshDialogEvent::NewProfile => this.open_ssh_wizard(true, window, cx),
+                }
+            });
+        self.overlay = Some(Overlay::Ssh {
+            view: dialog,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    /// Asistente «Nuevo perfil SSH». Con `for_project` se abrió desde
+    /// «Añadir proyecto SSH»: al guardar sigue explorando el perfil nuevo y
+    /// al cancelar vuelve a la lista (si hay perfiles).
+    fn open_ssh_wizard(
+        &mut self,
+        for_project: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let config = self.model.read(cx).config.clone();
+        let wizard = cx.new(|cx| SshWizard::new(config, window, cx));
+        let subscription = cx.subscribe_in(
+            &wizard,
+            window,
+            move |this, wizard, event, window, cx| match event.clone() {
+                SshWizardEvent::Cancel => {
+                    let any = this.model.read(cx).ssh_profiles().next().is_some();
+                    if for_project && any {
+                        this.open_ssh_dialog(None, false, window, cx);
+                    } else {
+                        this.close_overlay(window, cx);
+                    }
+                }
+                SshWizardEvent::Save(profile) => {
+                    this.save_ssh_profile(wizard.clone(), profile, for_project, window, cx);
+                }
+            },
+        );
+        self.overlay = Some(Overlay::SshWizard {
+            view: wizard,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    /// Escribe el perfil del asistente en `config.toml`. Si falla, el
+    /// asistente sigue abierto con el error.
+    fn save_ssh_profile(
+        &mut self,
+        wizard: Entity<SshWizard>,
+        profile: axf_config::Profile,
+        for_project: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        wizard.update(cx, |wizard, cx| wizard.set_saving(true, None, cx));
+        let name = profile.name.clone();
+        let task = self
+            .model
+            .update(cx, |model, cx| model.save_ssh_profile(profile, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            this.update_in(cx, |this, window, cx| match result {
+                Ok(id) if for_project => this.open_ssh_dialog(Some(id), true, window, cx),
+                Ok(_) => {
+                    this.close_overlay(window, cx);
+                    this.model.update(cx, |model, cx| {
+                        model.notify_info(format!("Perfil SSH «{name}» guardado."), None, None, cx);
+                    });
+                }
+                Err(error) => wizard.update(cx, |wizard, cx| {
+                    wizard.set_saving(false, Some(format!("No se pudo guardar: {error}")), cx);
+                }),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn open_wsl_dialog(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if !cfg!(windows) {
             return;
@@ -375,9 +598,7 @@ impl WorkspaceView {
         let mut distros: Vec<String> = self
             .model
             .read(cx)
-            .config
-            .profiles
-            .iter()
+            .profiles()
             .filter_map(axf_config::Profile::wsl_distro)
             .collect();
         distros.dedup();
@@ -511,6 +732,8 @@ impl Render for WorkspaceView {
         let overlay = self.overlay.as_ref().map(|overlay| match overlay {
             Overlay::Palette { view, .. } => view.clone().into_any_element(),
             Overlay::Wsl { view, .. } => view.clone().into_any_element(),
+            Overlay::Ssh { view, .. } => view.clone().into_any_element(),
+            Overlay::SshWizard { view, .. } => view.clone().into_any_element(),
             Overlay::Settings { view, .. } => view.clone().into_any_element(),
             Overlay::Rename { view, .. } => view.clone().into_any_element(),
             Overlay::Close { view, .. } => view.clone().into_any_element(),
@@ -573,6 +796,12 @@ impl Render for WorkspaceView {
                     this.add_project(window, cx)
                 }),
             )
+            .on_action(cx.listener(|this, _: &actions::AddSshProject, window, cx| {
+                this.open_ssh_dialog(None, false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &actions::NewSshProfile, window, cx| {
+                this.open_ssh_wizard(false, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &actions::AddWslProject, window, cx| {
                 this.open_wsl_dialog(window, cx)
             }))
@@ -755,6 +984,31 @@ impl Render for WorkspaceView {
                         ),
                 )
             })
+            .when_some(
+                self.askpass.as_ref().map(|(view, _)| view.clone()),
+                |this, dialog| {
+                    // Sin cierre al hacer clic fuera: ssh espera una respuesta.
+                    this.child(
+                        div()
+                            .id("askpass-backdrop")
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .justify_center()
+                            .pt(metrics.titlebar_height() * 2.5)
+                            .bg(ui.overlay.opacity(0.75))
+                            .occlude()
+                            .child(div().child(dialog).with_animation(
+                                "askpass-in",
+                                Animation::new(metrics.motion_base()).with_easing(ease_out_quint()),
+                                move |this, delta| {
+                                    this.opacity(delta)
+                                        .mt(-metrics.spacing_sm() * (1.0 - delta))
+                                },
+                            )),
+                    )
+                },
+            )
             .child(notices)
             .children(notifications)
     }

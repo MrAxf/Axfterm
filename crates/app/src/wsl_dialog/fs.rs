@@ -8,8 +8,38 @@ use axf_files::wsl::{
     COLD_TIMEOUT, TIMEOUT, WslError, classify, command as wsl, decode, parse_nul_names, run,
 };
 
+use crate::folder_browser::{FolderSource, finish_names};
+
 /// Tope defensivo de subcarpetas por carpeta.
 const MAX_DIRS: usize = 20_000;
+
+/// Carpetas de una distro para el explorador.
+#[derive(Clone, Debug)]
+pub(crate) struct WslSource {
+    distro: String,
+}
+
+impl WslSource {
+    pub(crate) fn new(distro: impl Into<String>) -> Self {
+        Self {
+            distro: distro.into(),
+        }
+    }
+}
+
+impl FolderSource for WslSource {
+    fn home(&self) -> Result<String, String> {
+        home_directory(&self.distro).map_err(|error| error.to_string())
+    }
+
+    fn list(&self, dir: &str) -> Result<Vec<String>, String> {
+        list_directories(&self.distro, dir).map_err(|error| error.to_string())
+    }
+
+    fn probe(&self, dir: &str) -> Result<String, String> {
+        probe_directory(&self.distro, dir).map_err(|error| error.to_string())
+    }
+}
 
 /// Home del usuario por defecto de la distro.
 pub(crate) fn home_directory(distro: &str) -> Result<String, WslError> {
@@ -114,31 +144,13 @@ pub(crate) fn probe_directory(distro: &str, path: &str) -> Result<String, WslErr
     }
 }
 
-fn finish(mut names: Vec<String>) -> Vec<String> {
-    names.retain(|name| !name.is_empty() && name != "." && name != "..");
-    names.sort_by(|left, right| {
-        left.to_lowercase()
-            .cmp(&right.to_lowercase())
-            .then_with(|| left.cmp(right))
-    });
-    names.dedup();
-    names.truncate(MAX_DIRS);
-    names
+fn finish(names: Vec<String>) -> Vec<String> {
+    finish_names(names, MAX_DIRS)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn names_are_sorted_case_insensitively_without_dots() {
-        let names = finish(
-            ["zeta", "Alfa", ".", "..", "alfa"]
-                .map(str::to_owned)
-                .to_vec(),
-        );
-        assert_eq!(names, ["Alfa", "alfa", "zeta"].map(str::to_owned).to_vec());
-    }
 
     #[cfg(windows)]
     #[test]

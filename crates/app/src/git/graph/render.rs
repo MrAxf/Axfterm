@@ -80,9 +80,13 @@ fn paint_cell(
     let lane = metrics.graph_lane();
     let stroke = metrics.graph_stroke();
     let x = |index: u16| bounds.left() + lane * (f32::from(index) + 0.5);
-    let top = bounds.top();
+    // El lienzo puede ser más bajo que la fila (borde del anillo de foco):
+    // las líneas se alargan hasta el borde real de la fila para que se
+    // unan con las de las filas vecinas sin huecos.
+    let overshoot = ((metrics.row_height() - bounds.size.height) / 2.0).max(px(0.0));
+    let top = bounds.top() - overshoot;
     let mid = bounds.top() + bounds.size.height / 2.0;
-    let bottom = bounds.bottom();
+    let bottom = bounds.bottom() + overshoot;
     let line = |from: (Pixels, Pixels), to: (Pixels, Pixels), color: Hsla, window: &mut Window| {
         let mut path = PathBuilder::stroke(stroke);
         path.move_to(point(from.0, from.1));
@@ -477,6 +481,9 @@ impl GitGraphView {
     }
 
     fn render_body(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        if crate::right_dock::is_ssh(self.model.read(cx), self.project) {
+            return crate::right_dock::ssh_unavailable(icons::GIT_COMMIT);
+        }
         if self.rows.is_empty() {
             let (icon, title, detail) = match (&self.error, self.loading, self.project) {
                 (_, _, None) => (icons::GIT_COMMIT, "Sin proyecto", String::new()),

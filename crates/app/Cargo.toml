@@ -15,12 +15,13 @@ path = "src/main.rs"
 [features]
 # Axfterm Studio: fixture de demostración y capturas PNG (scripts/studio.ps1).
 # Nunca se activa en release.
-studio = ["axf_ui/studio"]
+studio = ["axf_ui/studio", "axf_askpass/studio"]
 
 [dependencies]
 anyhow.workspace = true
 async-channel.workspace = true
 axf_agents.workspace = true
+axf_askpass.workspace = true
 axf_config.workspace = true
 axf_containers.workspace = true
 axf_git.workspace = true

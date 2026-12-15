@@ -46,12 +46,13 @@ impl PaneView {
             .collect();
         let active = pane.active;
         let active_index = active.and_then(|tab| pane.tabs.iter().position(|id| *id == tab));
-        let profiles: Vec<(axf_config::ProfileId, String)> = model
-            .config
-            .profiles
-            .iter()
-            .map(|profile| (profile.id.clone(), profile.name.clone()))
-            .collect();
+        // Los hosts SSH van aparte, tras los perfiles del usuario.
+        let profile_entry =
+            |profile: &axf_config::Profile| (profile.id.clone(), profile.name.clone());
+        let profiles: Vec<(axf_config::ProfileId, String)> =
+            model.local_profiles().map(profile_entry).collect();
+        let ssh_profiles: Vec<(axf_config::ProfileId, String)> =
+            model.ssh_profiles().map(profile_entry).collect();
         let agents: Vec<(axf_agents::AgentKind, String, &'static str)> = model
             .agents
             .registry()
@@ -202,7 +203,12 @@ impl PaneView {
                     .xsmall()
                     .tooltip("Perfiles, agentes y divisiones")
                     .dropdown_menu(move |mut menu, _, _| {
-                        for (id, name) in profiles.clone() {
+                        let ssh_start = profiles.len();
+                        let all = profiles.iter().chain(ssh_profiles.iter()).cloned();
+                        for (index, (id, name)) in all.enumerate() {
+                            if index == ssh_start {
+                                menu = menu.separator().label("SSH");
+                            }
                             let model = menu_model.clone();
                             menu = menu.item(PopupMenuItem::new(name).on_click(
                                 move |_, window, cx| {
@@ -219,6 +225,11 @@ impl PaneView {
                                 },
                             ));
                         }
+                        if ssh_profiles.is_empty() {
+                            menu = menu.separator().label("SSH");
+                        }
+                        menu =
+                            menu.menu("Nuevo perfil SSH…", Box::new(crate::actions::NewSshProfile));
                         menu = menu.separator().label("Agentes");
                         for (kind, label, icon) in agents.clone() {
                             let model = menu_model.clone();

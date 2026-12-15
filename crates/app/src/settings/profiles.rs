@@ -17,6 +17,7 @@ use axf_ui::{icons, theme};
 use super::controls::{error, hint, section_title};
 use super::draft::ProfileForm;
 use super::{Confirm, SettingsView};
+use crate::ssh_wizard::{SshWizard, SshWizardEvent};
 
 /// Acción de un botón de fila.
 type RowAction = Box<dyn Fn(&mut SettingsView, &mut Window, &mut Context<'_, SettingsView>)>;
@@ -147,7 +148,9 @@ impl SettingsView {
             .child(section_title(
                 "Perfiles",
                 "Cada perfil es una línea de comando sin shell intermedio. El primero de la \
-                 lista no es especial: el predeterminado se marca aparte.",
+                 lista no es especial: el predeterminado se marca aparte. Los perfiles SSH se \
+                 crean con el asistente y sirven para varios proyectos; la contraseña o la \
+                 passphrase se pide en un modal al conectar y nunca se guarda.",
                 cx,
             ))
             .when_some(self.profile_error.clone(), |this, message| {
@@ -162,14 +165,26 @@ impl SettingsView {
                     .children(rows),
             )
             .child(
-                div().pt(metrics.spacing_md()).child(
-                    Button::new("settings-profile-new", "Nuevo perfil")
-                        .icon(icons::PLUS)
-                        .disabled(self.editor.is_some())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_editor(None, window, cx);
-                        })),
-                ),
+                div()
+                    .flex()
+                    .gap(metrics.spacing_sm())
+                    .pt(metrics.spacing_md())
+                    .child(
+                        Button::new("settings-profile-new", "Nuevo perfil")
+                            .icon(icons::PLUS)
+                            .disabled(self.editor.is_some())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_editor(None, window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("settings-profile-new-ssh", "Nuevo perfil SSH…")
+                            .icon(icons::SERVER)
+                            .disabled(self.editor.is_some())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_ssh_wizard(None, window, cx);
+                            })),
+                    ),
             )
             .child(hint(
                 "Las pestañas abiertas conservan su perfil; los cambios se aplican al \
@@ -177,6 +192,32 @@ impl SettingsView {
                 cx,
             ))
             .into_any_element()
+    }
+
+    /// Asistente de perfil SSH sobre el panel: nuevo (`None`) o edición.
+    /// El resultado va al borrador y se guarda con el resto de ajustes.
+    fn open_ssh_wizard(
+        &mut self,
+        profile: Option<Profile>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let config = self.draft.config().clone();
+        let wizard = cx.new(|cx| match profile {
+            Some(profile) => SshWizard::edit(config, profile, window, cx),
+            None => SshWizard::new(config, window, cx),
+        });
+        let subscription = cx.subscribe_in(&wizard, window, |this, _, event, window, cx| {
+            if let SshWizardEvent::Save(profile) = event {
+                let result = this.draft.upsert_profile(profile.clone()).map(|_| ());
+                this.profile_action(result, cx);
+            }
+            this.ssh_wizard = None;
+            window.focus(&this.focus, cx);
+            cx.notify();
+        });
+        self.ssh_wizard = Some((wizard, subscription));
+        cx.notify();
     }
 
     fn profile_row(
@@ -254,7 +295,10 @@ impl SettingsView {
                             .text_ellipsis()
                             .text_size(metrics.text_xs())
                             .text_color(ui.subtle)
-                            .child(profile.command.clone()),
+                            .child(match &profile.ssh {
+                                Some(target) => format!("SSH · {}", target.label()),
+                                None => profile.command.clone(),
+                            }),
                     ),
             )
             .child(action(
@@ -298,7 +342,12 @@ impl SettingsView {
                 cx,
                 Box::new(move |this, window, cx| {
                     let profile = this.draft.config().profile(&d).cloned();
-                    this.open_editor(profile.as_ref(), window, cx);
+                    match profile {
+                        Some(profile) if profile.is_ssh() => {
+                            this.open_ssh_wizard(Some(profile), window, cx);
+                        }
+                        profile => this.open_editor(profile.as_ref(), window, cx),
+                    }
                 }),
             ))
             .child(action(

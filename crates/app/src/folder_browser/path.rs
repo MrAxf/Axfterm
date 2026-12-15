@@ -1,5 +1,6 @@
-//! Rutas POSIX del selector de carpetas WSL: interpretar lo escrito, unir,
-//! subir de nivel y filtrar subcarpetas. Lógica pura, sin procesos ni GPUI.
+//! Rutas POSIX del explorador de carpetas (WSL y SSH): interpretar lo
+//! escrito, unir, subir de nivel y filtrar subcarpetas. Lógica pura, sin
+//! procesos ni GPUI.
 //!
 //! El campo del diálogo contiene siempre una ruta: la parte hasta la última
 //! `/` es la carpeta que se lista y lo que sigue filtra sus subcarpetas, como
@@ -25,7 +26,7 @@ impl Query {
     }
 }
 
-/// Interpreta el campo. `~` es el home de la distro y una ruta relativa
+/// Interpreta el campo. `~` es el home de la máquina y una ruta relativa
 /// también parte del home (o de `/` si aún no se conoce).
 pub(crate) fn parse(input: &str, home: Option<&str>) -> Query {
     let base = home.unwrap_or("/");

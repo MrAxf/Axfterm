@@ -2,6 +2,63 @@
 
 Lo más reciente arriba.
 
+- 2026-12-15: M16, explorador de carpetas remotas. «Añadir proyecto SSH»
+  va en dos pasos: perfil y carpeta. El paso de carpeta conecta (login en el
+  modal de askpass, con etiquetas de exploración que no son pestañas) con
+  una sola sesión `ssh -T … sh` y navega con el explorador de WSL, extraído a
+  `FolderBrowser` (`folder_browser/`, `FolderSource` con `WslSource` y
+  `SshSource`). El proyecto toma el nombre de la carpeta. El asistente de
+  perfiles ya no se salta «Usuario»: Enter en un campo llegaba dos veces
+  (propagado como `Advance` y como `PressEnter`). Citado POSIX en
+  `posix.rs`. Escena `ssh-dialog-folders` en Studio.
+
+- 2026-12-15: M16, perfiles SSH guardados. Los perfiles SSH pasan a
+  `config.toml`: `[[profiles]]` con `[profiles.ssh]` (`host`, `user`,
+  `port`, `identity`) y `command` derivado al cargar. Asistente paso a paso
+  «Nuevo perfil SSH…» (`ssh.new_profile`, menú `+`, paleta, Ajustes ›
+  Perfiles y «Añadir proyecto SSH…»): origen (a mano o un `Host` de
+  `~/.ssh/config`), host, usuario, puerto, clave privada, nombre y resumen;
+  «Editar» en Ajustes lo reabre. Los hosts de `~/.ssh/config` ya no son
+  perfiles en memoria (se quitan `[ssh] discover` y la vigilancia de
+  `~/.ssh`). Un proyecto SSH apunta a un perfil
+  (`ProjectHost::Ssh { profile }`), así que varios proyectos comparten
+  perfil; la sidebar muestra su nombre. Escenas `ssh-wizard-*` en Studio.
+
+- 2026-12-15: M16, perfiles SSH. Cada `Host` sin comodines de
+  `~/.ssh/config` (con `Include`) es un perfil `ssh -t <host>` en memoria:
+  menú `+`, bienvenida, paleta y Ajustes › Perfiles (solo lectura, «Copiar a
+  mis perfiles»); sección `[ssh]` (`discover`, `binary`, `exclude`) y
+  relectura al cambiar `~/.ssh`. Proyectos SSH (`ProjectHost::Ssh`) desde
+  «Añadir proyecto SSH…»: las pestañas entran con `cd <raíz> && exec $SHELL
+  -l` y el dock muestra «No disponible en proyectos SSH». Login con modal:
+  crate nuevo `axf_askpass` (named pipe con DACL de dueño y token por
+  pestaña); `ssh` pide contraseña, passphrase o confirmación del host vía
+  `SSH_ASKPASS` y Axfterm la muestra en un modal sin guardarla. Botón
+  «Reconectar» en el aviso de fin de una pestaña SSH. Agentes remotos por
+  OSC 7501 y título; la tarjeta indica el host. Escenas `ssh-dialog` y
+  `askpass-*` en Studio.
+
+- 2026-12-15: plan: se retira M16 (integración de shell OSC 133); cada
+  shell gestiona su propio prompt e historial sin que Axfterm inyecte
+  scripts. Los perfiles SSH pasan a ser M16.
+
+- 2026-12-15: M15, buscar en el scrollback. `ctrl-shift-f` (acción
+  `terminal.find`, también en el menú contextual) abre una barra flotante
+  por terminal que busca en pantalla + historial con la regex de alacritty
+  en el hilo parser: literal, mayúsculas, palabra completa o regex,
+  coincidencias partidas por ajuste de línea, contador «3 de 27» (tope
+  10 000), `Intro`/`F3` y sus variantes con `Mayús` para saltar, `Esc` para
+  cerrar. Resaltado con los tokens nuevos `search_match` y
+  `search_match_active` y marcas en la scrollbar. La enfocada sigue anclada
+  aunque llegue salida. En pantalla alternativa solo se busca lo visible.
+  Escena `find` en Studio.
+
+- 2026-12-15: plan ampliado con M15 (buscar en el scrollback), M16
+  (integración de shell OSC 133) y M17 (perfiles SSH).
+
+- 2026-12-15: plan: se retira M15 (worktrees por agente); los propios
+  agentes gestionan sus worktrees.
+
 - 2026-12-15: release 0.10.0: grafo de commits con tarjeta al pasar el
   ratón, vista en árbol, secciones redimensionables en el panel Git y
   arreglo del paso de cambio incompatible del asistente de commit.

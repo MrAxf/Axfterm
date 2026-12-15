@@ -12,6 +12,7 @@ mod keymap;
 mod load;
 mod ports;
 pub mod ranges;
+mod ssh;
 mod template;
 mod validate;
 
@@ -26,6 +27,7 @@ pub use keymap::{KeyChords, KeymapConfig, MAX_KEYMAP_ENTRIES};
 pub(crate) use load::read_source;
 pub use load::{LoadedConfig, load, load_or_create, load_or_create_with, parse_str};
 pub use ports::PortsConfig;
+pub use ssh::{MAX_SSH_BINARY_CHARS, MAX_SSH_EXCLUDES, MAX_SSH_HOST_CHARS, SshConfig};
 pub use template::default_template;
 
 use crate::profiles::{Profile, ProfileId, fallback_profile};
@@ -74,6 +76,10 @@ pub struct Config {
     /// Git del panel derecho, explorador y sidebar.
     #[serde(default)]
     pub git: GitConfig,
+    /// `ssh` del sistema para los perfiles SSH e importación de
+    /// `~/.ssh/config`.
+    #[serde(default)]
+    pub ssh: SshConfig,
 }
 
 fn schema_version() -> u32 {
@@ -108,6 +114,7 @@ impl Config {
             containers: ContainersConfig::default(),
             ports: PortsConfig::default(),
             git: GitConfig::default(),
+            ssh: SshConfig::default(),
         }
     }
 
@@ -119,6 +126,47 @@ impl Config {
     /// Perfil por defecto (siempre existe en una config validada).
     pub fn default_profile(&self) -> Option<&Profile> {
         self.profile(&self.terminal.default_profile)
+    }
+
+    /// Recalcula el `command` de los perfiles SSH con `[ssh] binary`.
+    pub fn derive_ssh_commands(&mut self) {
+        let binary = self.ssh.binary.clone();
+        for profile in &mut self.profiles {
+            profile.derive_command(&binary);
+        }
+    }
+
+    /// Id libre para un perfil llamado `name`: su slug, o `slug-2`,
+    /// `slug-3`… si ya existe.
+    pub fn unique_profile_id(&self, name: &str) -> ProfileId {
+        let base = crate::profiles::slugify(name);
+        let taken = |candidate: &str| {
+            self.profiles
+                .iter()
+                .any(|profile| profile.id.as_str() == candidate)
+        };
+        if !taken(&base) {
+            return ProfileId::new(base);
+        }
+        (2..)
+            .map(|index| format!("{base}-{index}"))
+            .find(|candidate| !taken(candidate))
+            .map(ProfileId::new)
+            .unwrap_or_default()
+    }
+
+    /// Añade `profile` o sustituye al que tiene su id, con `command`
+    /// derivado si es SSH.
+    pub fn upsert_profile(&mut self, mut profile: Profile) {
+        profile.derive_command(&self.ssh.binary);
+        match self
+            .profiles
+            .iter_mut()
+            .find(|existing| existing.id == profile.id)
+        {
+            Some(existing) => *existing = profile,
+            None => self.profiles.push(profile),
+        }
     }
 }
 

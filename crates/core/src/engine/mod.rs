@@ -9,6 +9,7 @@
 //! - [`frame`]: traducción del damage a `ScreenFrame`.
 //! - [`parser_thread`]: hilo parser, lotes de comandos y `ParserHandle`.
 //! - [`listener`]: puente de eventos de alacritty (respuestas al PTY).
+//! - [`search`]: búsqueda en pantalla + historial (M15).
 //! - [`trace`]: volcados de diagnóstico opt-in por variables de entorno.
 
 use crate::graphics::{ImageId, ImagePixels, ImageSpan};
@@ -21,11 +22,16 @@ use std::sync::Arc;
 mod frame;
 mod listener;
 mod parser_thread;
+mod search;
 pub(crate) mod terminal_core;
 mod trace;
 
 pub use parser_thread::{
-    ParserCommand, ParserHandle, ParserSetup, ResizeRequest, SnapshotRequest, spawn_parser,
+    ParserCommand, ParserHandle, ParserSetup, ResizeRequest, SelectionTextRequest, SnapshotRequest,
+    spawn_parser,
+};
+pub use search::{
+    MARKER_BUCKETS, MAX_MATCHES, MatchSpan, SearchDirection, SearchFrame, SearchQuery, SearchStatus,
 };
 
 /// Tope de memoria del historial por terminal (ADR 0005).
@@ -264,6 +270,8 @@ pub struct ScreenFrame {
     pub history_size: usize,
     /// Selección visible.
     pub selection: Option<SelectionSpan>,
+    /// Búsqueda abierta: coincidencias visibles y recuento.
+    pub search: Option<SearchFrame>,
     /// Eventos ocurridos en este lote.
     pub events: Vec<TerminalEvent>,
 }

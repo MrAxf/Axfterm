@@ -293,34 +293,82 @@ Tabla de candidatos por plataforma, en segundo plano y escrita una sola vez:
       `git.open_diff`. Config `[git]` (`enabled`, `binary`, `pager`,
       `explorer_decorations`) y sección «Git» en Ajustes.
 
-16. **M15 Worktrees por agente** (depende de M14). Lanzar agentes en paralelo
-    sobre el mismo repo sin que se pisen.
-    - **Acción** `agents.open_in_worktree` y, en la paleta, «Abrir agente en
-      worktree nuevo: …» (también en el menú del `+` y en la bienvenida). Un
-      diálogo pide la rama (propuesta `axf/<agente>-<n>`) y la base (por
-      defecto, la rama actual). `axf_git` ejecuta `git worktree add -b` en
-      segundo plano y después se llama a `launch_agent` con el cwd del
-      worktree.
-    - **Ubicación** con plantilla `[git] worktree_dir =
-      "{root}/../{repo}.worktrees/{branch}"`. Opcionalmente,
-      `worktree_copy = [".env"]` copia archivos ignorados y
-      `worktree_setup = "npm ci"` se escribe en la pestaña antes del agente.
-    - **Sidebar**: los worktrees cuelgan de su proyecto como subgrupo (siguen
-      siendo clasificación de la sidebar, regla 8). Las pestañas se agrupan
-      por el worktree de su cwd, y también aparecen los creados fuera de
-      Axfterm (`worktree list`). El modelo guarda `Worktree { id, project,
-      path, branch, base }` en la sesión.
-    - **Ciclo de vida**: la tarjeta del agente muestra el diff contra la
-      base. Las acciones del subgrupo son «Ver cambios» (panel Git sobre ese
-      worktree), «Fusionar en <base>» (abre una pestaña con `git merge` o
-      `rebase` visible, nunca en silencio) y «Eliminar worktree»
-      (`git worktree remove` + `git branch -d`, con confirmación si hay
-      cambios sin guardar o sin fusionar; nunca `--force` sin preguntar).
-    - **Panel Git**: un selector de worktree sigue por defecto al de la
-      pestaña enfocada.
-    - **Restaurar**: si un worktree desapareció fuera de Axfterm, sus pestañas
-      se reabren en la raíz del proyecto con un aviso.
-    - WSL igual que local, vía `wsl.exe git`.
+16. **M15 Buscar en el scrollback** (hecho, 2026-12-15). Encontrar texto en
+    la salida de una terminal, incluido el historial restaurado, sin salir
+    del teclado. Decisiones al implementarlo:
+    - **Motor** (`core/src/engine/search.rs`): `RegexSearch`, `search_next`
+      y `RegexIter` de alacritty en el hilo parser, que ya unen las filas
+      partidas por ajuste. Literal por defecto (se escapa); mayúsculas con
+      bandera en línea `(?i)`/`(?-i)`, que anula el *smart case* de alacritty;
+      palabra completa con el límite ASCII `(?-u:\b)`, porque el DFA perezoso
+      no admite el de Unicode. Cada frame lleva las coincidencias visibles; el
+      recuento (total, índice, marcas) solo viaja al cambiar la consulta, al
+      navegar o cuando la vista lo pide. El tope es una constante
+      (`MAX_MATCHES`, 10 000), no una opción de config.
+    - **Anclaje**: la enfocada se guarda en coordenadas del grid y, tras cada
+      lote, se desplaza lo que creció el historial (o lo que alacritty movió
+      el viewport para fijarlo si el historial está lleno) y se comprueba que
+      sigue coincidiendo; si no, o tras un resize, se reelige la primera
+      visible. Al abrir se enfoca la más reciente por encima del final del
+      viewport y la vista la centra a un tercio si estaba fuera.
+    - **Vista**: `FindBar` (`term_view/src/find/`) es su propia entidad y se
+      pinta fuera del árbol de la terminal, así que su campo no hereda el
+      contexto `Terminal`. Consulta con *debounce* de 120 ms y recuento tras
+      salida nueva cada 250 ms. Velos `search_match` (de `warning`) y
+      `search_match_active` (de `accent`, con contorno), sobrescribibles en
+      el tema; la scrollbar no se desvanece mientras la barra está abierta y
+      lleva las marcas.
+    - **Teclado**: `terminal.find` (`ctrl-shift-f`, también en el menú
+      contextual) abre o reenfoca la barra con la selección como texto;
+      `Intro`/`Mayús+Intro` y `F3`/`Mayús+F3` saltan; `Esc` cierra y, si el
+      viewport estaba abajo al abrir, vuelve al cursor. Las teclas de la barra
+      viven en el contexto `TerminalFind`: con la barra cerrada no quitan
+      nada al PTY (regla 4).
+    - **Pantalla alternativa**: sin historial; se busca en lo visible y la
+      barra muestra «Solo pantalla visible».
+    - Studio: escena `find`.
+
+17. **M16 Perfiles SSH** (hecho). Abrir terminales en máquinas remotas con
+    el `ssh` del sistema (OpenSSH de Windows), sin gestionar claves ni
+    guardar contraseñas. Axfterm no abre conexiones por su cuenta; solo lanza
+    el binario que el usuario ya usa (regla 7).
+    - **Login con modal**: cada pestaña SSH lleva `SSH_ASKPASS` (el propio
+      ejecutable), `SSH_ASKPASS_REQUIRE=force` y un token propio. `ssh` lanza
+      el askpass con el prompt; este lo reenvía por un named pipe local
+      (`axf_askpass`, DACL de dueño, sin clientes remotos) y la ventana lo
+      muestra en un modal: contraseña, passphrase o confirmación del host.
+      La respuesta se envía y se borra; nada se cachea, así que cada sesión
+      nueva («Reconectar» en el aviso de fin, `ctrl-shift-r`) vuelve a
+      preguntar. Fuera de Windows aún no hay canal y los prompts siguen en la
+      terminal.
+    - **Perfiles SSH guardados**: `[[profiles]]` con una tabla
+      `[profiles.ssh]` (`host`, `user`, `port`, `identity`); el `command` no
+      se escribe, se deriva al cargar (`ssh -t [-p N] [-i clave]
+      [user@]host` con `[ssh] binary`). Se crean con el asistente «Nuevo
+      perfil SSH…» (`ssh.new_profile`, `ssh_wizard/`): origen (a mano o un
+      `Host` de `~/.ssh/config`, con `Include`, sin los de `[ssh] exclude`)
+      → host → usuario → puerto → clave privada → nombre → resumen. Solo se
+      guarda la ruta de la clave. Aparecen en el menú del `+` y en la
+      bienvenida (grupo «SSH»), en la paleta y en Ajustes › Perfiles, donde
+      «Editar» reabre el asistente.
+    - **Proyectos remotos**: `ProjectHost::Ssh { profile }` apunta a un
+      perfil SSH (varios proyectos pueden compartirlo) con raíz POSIX remota
+      o `~`/`~/…`, desde «Añadir proyecto SSH…» (`project.add_ssh`), en dos
+      pasos: elige perfil (o crea uno) y luego la carpeta con el explorador
+      compartido con WSL (`folder_browser/`). Para explorar se abre **una**
+      sesión `ssh -T … sh` sin ventana que recibe las órdenes por stdin con
+      marcas de fin (el OpenSSH de Windows no tiene `ControlMaster`); su login
+      va al mismo modal con una etiqueta askpass de exploración, y se corta al
+      volver o cerrar. El proyecto se llama como la carpeta elegida (la raíz
+      `/`, como el perfil). Las pestañas se lanzan
+      con el perfil del proyecto y `"cd <raíz> && exec $SHELL -l"`; la
+      restauración de sesión respeta el perfil. Las secciones del dock
+      (explorador, Git, contenedores, puertos) muestran «No disponible en
+      proyectos SSH» hasta que tengan un adaptador remoto como el de WSL, que
+      queda fuera de este hito.
+    - **Agentes**: el escaneo local de procesos solo ve `ssh.exe`, así que un
+      agente remoto se detecta por OSC 7501 y título, no por proceso. La
+      tarjeta indica el host.
 
 ## Rediseño visual («capas con profundidad»)
 

@@ -18,10 +18,11 @@ pub mod snapshot;
 pub mod testing;
 
 pub use engine::{
-    Attrs, CellColor, CursorShape, CursorSnapshot, HyperlinkSpan, ModeFlags, MouseMode,
-    ParserCommand, ParserHandle, ParserSetup, ResizeRequest, RowUpdate, ScreenFrame,
-    SelectionPoint, SelectionSpan, SnapshotCell, SnapshotRequest, TerminalEvent,
-    effective_scrollback, spawn_parser,
+    Attrs, CellColor, CursorShape, CursorSnapshot, HyperlinkSpan, MARKER_BUCKETS, MAX_MATCHES,
+    MatchSpan, ModeFlags, MouseMode, ParserCommand, ParserHandle, ParserSetup, ResizeRequest,
+    RowUpdate, ScreenFrame, SearchDirection, SearchFrame, SearchQuery, SearchStatus,
+    SelectionPoint, SelectionSpan, SelectionTextRequest, SnapshotCell, SnapshotRequest,
+    TerminalEvent, effective_scrollback, spawn_parser,
 };
 pub use graphics::{GraphicsConfig, ImageId, ImagePixels, ImageSpan};
 pub use osc::{ProgramState, ProgramStatus, file_uri_to_path};

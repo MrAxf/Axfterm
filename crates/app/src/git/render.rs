@@ -444,6 +444,9 @@ impl GitView {
             .compact()
             .into_any_element();
         }
+        if crate::right_dock::is_ssh(self.model.read(cx), self.project) {
+            return crate::right_dock::ssh_unavailable(icons::GIT_BRANCH);
+        }
         if !self.model.read(cx).config.git.enabled {
             return EmptyState::new(
                 icons::GIT_BRANCH,

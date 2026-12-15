@@ -234,6 +234,16 @@ impl GridPainter<'_> {
 
 /// Scrollbar overlay del historial, centrada en el carril derecho (el
 /// padding de la vista) para no tapar texto.
+/// Borde izquierdo de la scrollbar: centrada en el padding y, si no cabe,
+/// pegada al borde interior.
+pub(super) fn scrollbar_x(bounds: Bounds<Pixels>, paint: ScrollbarPaint) -> Pixels {
+    if paint.lane >= paint.width {
+        bounds.right() + (paint.lane - paint.width) / 2.0
+    } else {
+        bounds.right() - paint.width
+    }
+}
+
 pub(super) fn paint_scrollbar(
     bounds: Bounds<Pixels>,
     rows: usize,
@@ -255,12 +265,7 @@ pub(super) fn paint_scrollbar(
     };
 
     let width = paint.width;
-    // Centrada en el padding; si no cabe, pegada al borde interior.
-    let x = if paint.lane >= width {
-        bounds.right() + (paint.lane - width) / 2.0
-    } else {
-        bounds.right() - width
-    };
+    let x = scrollbar_x(bounds, paint);
     let y = bounds.origin.y;
     let radius = width / 2.0;
     let foreground = metrics.palette.foreground;

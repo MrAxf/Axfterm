@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 /// Intervalo entre repintados del desvanecido.
 const FADE_FRAME: Duration = Duration::from_millis(32);
+/// Opacidad mínima de la barra con la búsqueda abierta.
+const SEARCH_OPACITY: f32 = 0.7;
 
 /// Estado de interacción de la barra.
 #[derive(Debug, Default)]
@@ -83,6 +85,13 @@ impl TerminalView {
             self.scrollbar
                 .last_activity
                 .map_or(0.0, |at| scrollbar::opacity(at.elapsed()))
+        };
+        // Con la búsqueda abierta la barra no se desvanece: lleva las marcas
+        // de las coincidencias.
+        let opacity = if self.find.is_some() {
+            opacity.max(SEARCH_OPACITY)
+        } else {
+            opacity
         };
         (opacity > 0.0).then(|| {
             let (rest, hover) = self.style.scrollbar_width;
