@@ -2,6 +2,10 @@
 
 Lo más reciente arriba.
 
+- 2026-12-15: release 0.11.0: buscar en el scrollback, perfiles SSH con
+  asistente, login en modal y explorador de carpetas remotas, y puertos
+  dentro de WSL.
+
 - 2026-12-15: M16, explorador de carpetas remotas. «Añadir proyecto SSH»
   va en dos pasos: perfil y carpeta. El paso de carpeta conecta (login en el
   modal de askpass, con etiquetas de exploración que no son pestañas) con
