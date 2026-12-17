@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-17: release 0.12.0: control por CLI (`axf`) con skill para agentes y
+  paneles por proyecto.
+
 - 2026-12-17: M17, control por CLI. `axf` (crates `axf_cli`, `axf_control` y
   `axf_ipc`, este extraído de askpass) ve proyectos, terminales y agentes;
   abre, crea, lee y cierra terminales; ejecuta comandos, y lanza agentes con
