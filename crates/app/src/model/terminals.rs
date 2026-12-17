@@ -84,6 +84,8 @@ impl AppModel {
                 // La pestaña pudo cerrarse mientras tanto.
                 if matches!(model.terminals.get(&terminal), Some(TerminalSlot::Loading)) {
                     model.terminals.remove(&terminal);
+                    // Mientras cargaba se pudo pasar a otra pestaña o proyecto.
+                    let focus = focus && model.workspace.focused().tab == Some(tab_id);
                     model.start_terminal(tab_id, snapshot, focus, window, cx);
                     if focus {
                         cx.emit(ModelEvent::FocusTerminal(terminal));
@@ -147,6 +149,7 @@ impl AppModel {
             let env = self.askpass_env(tab_id);
             plan.spec.env.extend(env);
         }
+        self.add_control_env(&mut plan.spec, tab_id, &tab, &profile);
         let style = appearance::terminal_style(cx, &self.config.terminal);
         let options = TerminalOptions {
             restore,
@@ -214,6 +217,7 @@ impl AppModel {
     pub(super) fn drop_terminal(&mut self, terminal: TerminalId, cx: &mut Context<'_, Self>) {
         self.terminals.remove(&terminal);
         self.restorable.remove(&terminal);
+        self.prune_control();
         if self.history.is_enabled() {
             let store = self.history.clone();
             cx.background_executor()

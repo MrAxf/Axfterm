@@ -8,19 +8,24 @@
 //!   Axfterm) y SYSTEM; sin la lectura para «Todos» del descriptor por
 //!   defecto.
 //!
-//! Fuera de Windows aún no hay canal: el servidor no arranca y los prompts se
-//! quedan en la terminal.
+//! Fuera de Windows aún no hay canal: el servidor no arranca.
 
-/// Nombre del canal para un sufijo aleatorio.
-pub(crate) fn endpoint_name(suffix: &str) -> String {
-    format!(r"\\.\pipe\axfterm-askpass-{}-{suffix}", std::process::id())
+use crate::IpcError;
+
+/// Nombre de canal nuevo para `service` (`askpass`, `control`).
+pub fn endpoint_name(service: &str) -> Result<String, IpcError> {
+    let suffix = crate::token::random_hex(8)?;
+    Ok(format!(
+        r"\\.\pipe\axfterm-{service}-{}-{suffix}",
+        std::process::id()
+    ))
 }
 
 #[cfg(windows)]
-pub(crate) use windows::{Connection, Listener, connect};
+pub use windows::{Connection, Listener, connect};
 
 #[cfg(not(windows))]
-pub(crate) use unsupported::{Connection, Listener, connect};
+pub use unsupported::{Connection, Listener, connect};
 
 #[cfg(windows)]
 mod windows {
@@ -43,7 +48,7 @@ mod windows {
         PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe, WaitNamedPipeW,
     };
 
-    use crate::AskpassError;
+    use crate::IpcError;
 
     /// Dueño y SYSTEM, sin herencia.
     const SDDL: &str = "D:P(A;;GA;;;OW)(A;;GA;;;SY)";
@@ -60,7 +65,7 @@ mod windows {
     struct Descriptor(PSECURITY_DESCRIPTOR);
 
     impl Descriptor {
-        fn new() -> Result<Self, AskpassError> {
+        fn new() -> Result<Self, IpcError> {
             let sddl = wide(SDDL);
             let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
             // SAFETY: `sddl` es UTF-16 terminado en NUL y vive durante la
@@ -93,7 +98,7 @@ mod windows {
     }
 
     /// Crea una instancia del pipe a la espera de un cliente.
-    fn create_instance(name: &[u16], first: bool) -> Result<OwnedHandle, AskpassError> {
+    fn create_instance(name: &[u16], first: bool) -> Result<OwnedHandle, IpcError> {
         let descriptor = Descriptor::new()?;
         let attributes = SECURITY_ATTRIBUTES {
             nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
@@ -130,7 +135,7 @@ mod windows {
     }
 
     /// Servidor: siempre deja una instancia libre esperando.
-    pub(crate) struct Listener {
+    pub struct Listener {
         name: Vec<u16>,
         next: OwnedHandle,
     }
@@ -143,14 +148,14 @@ mod windows {
 
     impl Listener {
         /// Crea la primera instancia; falla si el nombre ya existe.
-        pub(crate) fn bind(endpoint: &str) -> Result<Self, AskpassError> {
+        pub fn bind(endpoint: &str) -> Result<Self, IpcError> {
             let name = wide(endpoint);
             let next = create_instance(&name, true)?;
             Ok(Self { name, next })
         }
 
         /// Espera al siguiente cliente (bloqueante).
-        pub(crate) fn accept(&mut self) -> Result<Connection, AskpassError> {
+        pub fn accept(&mut self) -> Result<Connection, IpcError> {
             // SAFETY: `self.next` es un handle de pipe válido; sin
             // `OVERLAPPED` la llamada es síncrona.
             let ok = unsafe { ConnectNamedPipe(self.next.as_raw_handle(), std::ptr::null_mut()) };
@@ -168,11 +173,16 @@ mod windows {
 
     /// Conexión con un cliente.
     #[derive(Debug)]
-    pub(crate) struct Connection(pub(crate) File);
+    pub struct Connection(File);
 
     impl Connection {
+        /// Archivo para leer y escribir.
+        pub fn file(&self) -> &std::fs::File {
+            &self.0
+        }
+
         /// `true` si el cliente cerró su extremo.
-        pub(crate) fn is_closed(&self) -> bool {
+        pub fn is_closed(&self) -> bool {
             let mut available = 0u32;
             // SAFETY: handle válido mientras viva `self`; sin búfer de
             // lectura, solo se piden los bytes disponibles.
@@ -191,7 +201,7 @@ mod windows {
     }
 
     /// Abre el canal como cliente, esperando si está ocupado.
-    pub(crate) fn connect(endpoint: &str) -> Result<File, AskpassError> {
+    pub fn connect(endpoint: &str) -> Result<File, IpcError> {
         let name = wide(endpoint);
         let mut attempt = 0;
         loop {
@@ -220,33 +230,42 @@ mod windows {
 
 #[cfg(not(windows))]
 mod unsupported {
-    use crate::AskpassError;
+    use crate::IpcError;
 
     /// Sin canal fuera de Windows.
     #[derive(Debug)]
-    pub(crate) struct Listener;
+    pub struct Listener;
 
     impl Listener {
-        pub(crate) fn bind(_: &str) -> Result<Self, AskpassError> {
-            Err(AskpassError::Unsupported)
+        /// Siempre falla.
+        pub fn bind(_: &str) -> Result<Self, IpcError> {
+            Err(IpcError::Unsupported)
         }
 
-        pub(crate) fn accept(&mut self) -> Result<Connection, AskpassError> {
-            Err(AskpassError::Unsupported)
+        /// Siempre falla.
+        pub fn accept(&mut self) -> Result<Connection, IpcError> {
+            Err(IpcError::Unsupported)
         }
     }
 
     /// Sin canal fuera de Windows.
     #[derive(Debug)]
-    pub(crate) struct Connection(pub(crate) std::fs::File);
+    pub struct Connection(std::fs::File);
 
     impl Connection {
-        pub(crate) fn is_closed(&self) -> bool {
+        /// Archivo para leer y escribir.
+        pub fn file(&self) -> &std::fs::File {
+            &self.0
+        }
+
+        /// Sin cliente.
+        pub fn is_closed(&self) -> bool {
             true
         }
     }
 
-    pub(crate) fn connect(_: &str) -> Result<std::fs::File, AskpassError> {
-        Err(AskpassError::Unsupported)
+    /// Siempre falla.
+    pub fn connect(_: &str) -> Result<std::fs::File, IpcError> {
+        Err(IpcError::Unsupported)
     }
 }

@@ -47,20 +47,32 @@ impl Workspace {
         let mut project = Project::with_host(id, root, host, name);
         project.default_profile = default_profile;
         self.projects.push(project);
+        // El primer proyecto se queda con el panel en blanco.
+        self.current.get_or_insert(id);
         Ok(id)
     }
 
-    /// Elimina un proyecto y todas sus pestañas.
+    /// Elimina un proyecto, sus paneles y todas sus pestañas. Si era el
+    /// actual, se muestra el siguiente de la sidebar o, si era el último, el
+    /// anterior.
     ///
     /// Devuelve las pestañas destruidas para que la app cierre sus PTYs.
     pub fn remove_project(&mut self, project: ProjectId) -> Result<Vec<TabId>, WorkspaceError> {
-        if self.project(project).is_none() {
-            return Err(WorkspaceError::UnknownProject(project));
-        }
+        let index = self
+            .projects
+            .iter()
+            .position(|entry| entry.id == project)
+            .ok_or(WorkspaceError::UnknownProject(project))?;
+        let next = self
+            .projects
+            .get(index + 1)
+            .or_else(|| self.projects.get(index.checked_sub(1)?))
+            .map(|entry| entry.id);
         let tabs = self.tabs_of_project(project);
         for tab in &tabs {
             self.close_tab(*tab)?;
         }
+        self.discard_layout(project, next)?;
         self.projects.retain(|entry| entry.id != project);
         self.collapsed.remove(&project);
         self.dock.expanded.remove(&project);

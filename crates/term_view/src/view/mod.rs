@@ -38,7 +38,8 @@ use crate::options::TerminalStyle;
 use crate::render_state::RenderState;
 use crate::signal::{TerminalSignal, TerminalViewEvent};
 use axf_core::{
-    ExitInfo, ParserHandle, SelectionPoint, SnapshotRequest, TerminalSession, normalize_paste,
+    ExitInfo, ParserHandle, SelectionPoint, SnapshotRequest, TerminalSession, TextRequest,
+    normalize_paste,
 };
 use axf_ui::gpui::{
     App, Bounds, Context, EventEmitter, FocusHandle, Focusable, Modifiers, Pixels, Point,
@@ -187,6 +188,22 @@ impl TerminalView {
     /// Pide una instantánea del buffer para guardarla al cerrar.
     pub fn request_snapshot(&self) -> Option<SnapshotRequest> {
         self.parser.as_ref().and_then(ParserHandle::snapshot)
+    }
+
+    /// Pide el texto de la pantalla (`None`) o de sus últimas `lines` líneas,
+    /// con historial. No altera lo que se ve.
+    pub fn request_text(&self, lines: Option<usize>) -> Option<TextRequest> {
+        self.parser.as_ref()?.read_text(lines)
+    }
+
+    /// `true` si la aplicación pidió las flechas en modo aplicación.
+    pub fn app_cursor(&self) -> bool {
+        self.state.borrow().mode.app_cursor
+    }
+
+    /// `true` si la aplicación ocupa la pantalla alternativa.
+    pub fn alt_screen(&self) -> bool {
+        self.state.borrow().mode.alt_screen
     }
 
     /// Escribe bytes crudos en el PTY (sin normalizar).

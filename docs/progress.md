@@ -2,6 +2,24 @@
 
 Lo más reciente arriba.
 
+- 2026-12-17: M17, control por CLI. `axf` (crates `axf_cli`, `axf_control` y
+  `axf_ipc`, este extraído de askpass) ve proyectos, terminales y agentes;
+  abre, crea, lee y cierra terminales; ejecuta comandos, y lanza agentes con
+  prompt. Solo dentro de Axfterm: cada pestaña local o WSL recibe
+  `AXFTERM_ENV=1`, canal y token propios. Lo creado queda en segundo plano.
+  Sección `[control]`; `axf.exe` en el zip y el MSI; skill pública en
+  `skills/axfterm/`.
+
+- 2026-12-17: paneles por proyecto. Cada proyecto tiene su layout de paneles
+  y su foco; se ve el del actual y los demás quedan ocultos con sus
+  terminales en marcha. Clic en un proyecto de la sidebar lo selecciona (y
+  si ya lo está, lo pliega), `project.next`/`project.previous`
+  (`ctrl-alt-pagedown`/`ctrl-alt-pageup`) lo recorren, y el actual va
+  resaltado. Un proyecto sin terminales muestra la bienvenida. `session.json`
+  pasa a la versión 2; la 1 se reparte al leerla conservando la disposición.
+  Las pestañas restauradas de un proyecto oculto arrancan al visitarlo.
+  Escenas `project-other` y `project-empty` en Studio.
+
 - 2026-12-15: release 0.11.0: buscar en el scrollback, perfiles SSH con
   asistente, login en modal y explorador de carpetas remotas, y puertos
   dentro de WSL.

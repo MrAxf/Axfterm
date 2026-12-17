@@ -40,13 +40,16 @@ UI. El código original es solo referencia; este workspace no depende de él.
 | `crates/containers` | `axf_containers` | CLI de contenedores local/WSL, inspección, pertenencia a proyectos, árbol de Compose | `files` |
 | `crates/git` | `axf_git` | CLI git local/WSL, estado porcelain, numstat, worktrees, instantáneas de agente, vigilancia de `.git` | `files` |
 | `crates/ports` | `axf_ports` | puertos TCP en escucha (tabla de sockets del sistema), URL, pertenencia por árbol de procesos, cierre del proceso dueño, puertos dentro de WSL | `files` |
-| `crates/askpass` | `axf_askpass` | askpass de `ssh`: named pipe local con tokens por pestaña que lleva cada prompt de contraseña/passphrase al modal y la respuesta de vuelta, sin guardarla; modo cliente del ejecutable | — |
+| `crates/ipc` | `axf_ipc` | named pipe local con DACL de dueño y tokens por pestaña | — |
+| `crates/control` | `axf_control` | control desde las terminales: protocolo, servidor y cliente | `ipc` |
+| `crates/cli` | `axf_cli` | binario `axf`: órdenes, salida y esperas | `control` |
+| `crates/askpass` | `axf_askpass` | askpass de `ssh`: named pipe local con tokens por pestaña que lleva cada prompt de contraseña/passphrase al modal y la respuesta de vuelta, sin guardarla; modo cliente del ejecutable | `ipc` |
 | `crates/workspace` | `axf_workspace` | proyectos, `PaneTree`, paneles, pestañas, foco, sesión | `config`, `core` |
 | `crates/ui` | `axf_ui` | **único que declara `gpui-kit`**; temas, métricas, iconos, componentes | — |
 | `crates/term_view` | `axf_term_view` | `TerminalView`/`TerminalElement`, input, IME, ratón, selección | `core`, `ui` |
 | `crates/app` | `axfterm` | binario: ventana, sidebar, paneles, acciones, keymap, paleta | todos |
 
-`core`, `agents`, `config`, `files`, `containers`, `git`, `ports`, `askpass` y `workspace` no conocen GPUI. Todo GPUI se importa
+`core`, `agents`, `config`, `files`, `containers`, `git`, `ports`, `ipc`, `control`, `cli`, `askpass` y `workspace` no conocen GPUI. Todo GPUI se importa
 como `axf_ui::gpui`.
 
 ## Restricciones de producto
@@ -58,7 +61,9 @@ como `axf_ui::gpui`.
 5. Nunca bloquear el hilo de UI: PTY, disco, procesos y red fuera de él.
 6. Windows primero; código de plataforma tras `cfg` o adaptadores.
 7. Sin telemetría ni red. Detección de agentes local.
-8. Proyectos = clasificación de la sidebar; sin selector de proyecto en el área central.
+8. Cada proyecto tiene su propio layout de paneles; se ve el del proyecto actual y
+   los demás siguen en marcha ocultos. Se elige en la sidebar (o con atajo); sin
+   selector de proyecto en el área central.
 
 ## Convenciones
 
@@ -79,6 +84,13 @@ pwsh -File scripts/cargo-low.ps1 test -p axf_core  # un crate
 
 Usar siempre el wrapper `scripts/cargo-low.ps1` (prioridad baja, serializado),
 ejecutado desde la raíz del repo.
+
+## Control desde las terminales
+
+`axf` solo funciona dentro de una terminal de Axfterm (`AXFTERM_ENV=1`). La app
+lo busca junto a su ejecutable: en desarrollo, compilar también `-p axf_cli`. La
+skill pública está en `skills/axfterm/`; si cambian las órdenes, se actualiza.
+Ni tokens, ni prompts, ni texto de terminales van al log.
 
 ## Estado y plan
 

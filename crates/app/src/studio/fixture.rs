@@ -1,5 +1,5 @@
-//! Workspace de demostración de Studio: tres proyectos, tres paneles y
-//! agentes sintéticos en todos los estados interesantes.
+//! Workspace de demostración de Studio: tres proyectos con sus paneles (tres
+//! en el que se ve) y agentes sintéticos en todos los estados interesantes.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -113,24 +113,31 @@ pub(crate) fn demo(home: &Path, config: &Config) -> anyhow::Result<Demo> {
         .open_tab(atlas, profile.clone(), "claude", None)?
         .tab;
     let right = workspace.split_pane(first, SplitAxis::Horizontal, Branch::Second, None)?;
-    let opencode = workspace
-        .open_tab(web, profile.clone(), "opencode", Some(right))?
-        .tab;
-    let server = workspace
-        .open_tab(web, profile.clone(), "dev server", Some(right))?
+    let tests = workspace
+        .open_tab(atlas, profile.clone(), "tests", Some(right))?
         .tab;
     let bottom = workspace.split_pane(right, SplitAxis::Vertical, Branch::Second, None)?;
     let codex = workspace
-        .open_tab(infra, profile.clone(), "codex", Some(bottom))?
+        .open_tab(atlas, profile.clone(), "codex", Some(bottom))?
         .tab;
+
+    let opencode = workspace
+        .open_tab(web, profile.clone(), "opencode", None)?
+        .tab;
+    let side = workspace.split_pane(
+        workspace.focused().pane,
+        SplitAxis::Horizontal,
+        Branch::Second,
+        None,
+    )?;
+    let server = workspace
+        .open_tab(web, profile.clone(), "dev server", Some(side))?
+        .tab;
+
     let gemini = workspace
-        .open_tab(infra, profile.clone(), "gemini", Some(bottom))?
+        .open_tab(infra, profile.clone(), "gemini", None)?
         .tab;
-    let copilot = workspace
-        .open_tab(infra, profile, "copilot", Some(bottom))?
-        .tab;
-    workspace.focus_tab(server)?;
-    workspace.focus_tab(codex)?;
+    let copilot = workspace.open_tab(infra, profile, "copilot", None)?.tab;
     workspace.focus_tab(shell)?;
 
     let agents = vec![
@@ -184,7 +191,7 @@ pub(crate) fn demo(home: &Path, config: &Config) -> anyhow::Result<Demo> {
         workspace,
         seed: Seed {
             agents,
-            shells: vec![shell, server],
+            shells: vec![shell, tests, server],
             agent_changes: Some((claude, atlas, atlas_root)),
         },
     })

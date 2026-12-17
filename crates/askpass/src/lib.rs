@@ -7,7 +7,7 @@
 //! escribe la respuesta en su salida estándar para `ssh`.
 //!
 //! Nada se guarda: cada respuesta vive lo justo para enviarse y se borra de
-//! memoria ([`zeroize`]). El canal es un named pipe local con acceso solo
+//! memoria ([`zeroize`]). El canal (`axf_ipc`) es un named pipe local con acceso solo
 //! para el usuario, y cada pestaña lleva un token propio; un cliente sin
 //! token válido no recibe nada. Nunca se registra un prompt ni una respuesta.
 //!
@@ -15,14 +15,12 @@
 
 pub mod client;
 mod error;
-mod pipe;
 mod protocol;
 pub mod server;
-mod token;
 
+pub use axf_ipc::Token;
 pub use error::AskpassError;
 pub use server::{AskpassEvent, AskpassRequest, AskpassServer, RequestId};
-pub use token::Token;
 pub use zeroize::Zeroizing;
 
 /// Variable con el nombre del canal local del servidor.

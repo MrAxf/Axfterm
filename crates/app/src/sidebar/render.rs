@@ -149,6 +149,7 @@ impl SidebarView {
             name,
             host,
             icon,
+            current,
             expanded,
             count,
             urgent,
@@ -193,6 +194,8 @@ impl SidebarView {
             .disclosure((!empty).then_some(*expanded))
             .disclosure_lane(true)
             .emphasis(true)
+            .selected(*current)
+            .dimmed(!*current)
             .icon(icon)
             .when_some(detail, |row, detail| row.detail(detail))
             .when(empty && host.is_none() && branch.is_none(), |row| {
@@ -230,8 +233,8 @@ impl SidebarView {
             .on_toggle(move |_, _, cx| {
                 toggle.update(cx, |model, cx| model.toggle_project(project, cx));
             })
-            .on_click(move |_, _, cx| {
-                click.update(cx, |model, cx| model.toggle_project(project, cx));
+            .on_click(move |_, window, cx| {
+                click.update(cx, |model, cx| model.press_project(project, window, cx));
             })
             .into_any_element()
     }

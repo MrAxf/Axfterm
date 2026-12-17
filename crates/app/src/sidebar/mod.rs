@@ -204,7 +204,7 @@ impl SidebarView {
             }
             Some(RowKey::Project(project)) => {
                 self.model
-                    .update(cx, |model, cx| model.toggle_project(project, cx));
+                    .update(cx, |model, cx| model.press_project(project, window, cx));
             }
             None => {}
         }

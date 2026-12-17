@@ -338,7 +338,7 @@ fn removing_a_project_closes_its_tabs_and_keeps_others() {
 }
 
 #[test]
-fn current_project_is_derived_from_focus() {
+fn focusing_a_tab_selects_its_project() {
     let (mut workspace, project_a, tab_a) = workspace_with_project("focus-a");
     let project_b = add_local(&mut workspace, "focus-b");
     let tab_b = open(&mut workspace, project_b, None);
@@ -346,12 +346,12 @@ fn current_project_is_derived_from_focus() {
     assert_eq!(workspace.current_project(), Some(project_b));
     workspace.focus_tab(tab_a.tab).expect("enfoca a");
     assert_eq!(workspace.current_project(), Some(project_a));
-    workspace.reorder_tab(tab_b.tab, 0).expect("reordena");
+    workspace
+        .focus_pane(tab_b.pane)
+        .expect("enfoca el panel de b");
     assert_eq!(workspace.current_project(), Some(project_b));
-    assert_eq!(
-        workspace.pane(tab_a.pane).expect("panel").tabs,
-        vec![tab_b.tab, tab_a.tab]
-    );
+    assert_eq!(workspace.focused().tab, Some(tab_b.tab));
+    assert_ne!(tab_a.pane, tab_b.pane, "cada proyecto tiene sus paneles");
 }
 
 #[test]
@@ -430,7 +430,7 @@ fn repair_drops_dangling_tabs_and_orphan_panes() {
         .expect("panel")
         .tabs
         .clear();
-    workspace.focus.tab = Some(TabId::new(9999));
+    workspace.visible.focus = PaneId::new(9999);
     workspace.repair();
 
     assert!(workspace.tab(tab.tab).is_none());
@@ -595,4 +595,227 @@ fn sidebar_order_survives_the_session_and_is_repaired() {
         repaired.sidebar_tabs_of_project(project),
         vec![second, first]
     );
+}
+
+/// Dos proyectos: `a` con dos paneles y `b`, el visible, con uno.
+fn two_projects(name: &str) -> (Workspace, [ProjectId; 2], [NewTab; 3]) {
+    let (mut workspace, a, left) = workspace_with_project(&format!("{name}-a"));
+    let right = workspace
+        .split_pane(left.pane, SplitAxis::Horizontal, Branch::Second, None)
+        .expect("divide");
+    let right = open(&mut workspace, a, Some(right));
+    workspace.set_split_ratio(&[], 0.3);
+    workspace.focus_tab(left.tab).expect("foco");
+    let b = add_local(&mut workspace, &format!("{name}-b"));
+    let other = open(&mut workspace, b, None);
+    (workspace, [a, b], [left, right, other])
+}
+
+#[test]
+fn each_project_keeps_its_own_layout() {
+    let (mut workspace, [a, b], [left, right, other]) = two_projects("own-layout");
+    assert_eq!(workspace.current_project(), Some(b));
+    assert_eq!(workspace.layout().leaves(), vec![other.pane]);
+    assert_eq!(workspace.tabs_of_project(a), vec![left.tab, right.tab]);
+
+    workspace.select_project(a).expect("vuelve a a");
+    assert_eq!(workspace.layout().leaves(), vec![left.pane, right.pane]);
+    assert_eq!(workspace.layout().ratio_at(&[]), Some(0.3));
+    assert_eq!(workspace.focused().tab, Some(left.tab));
+    assert_eq!(workspace.tabs_of_project(b), vec![other.tab]);
+    assert_eq!(
+        workspace.select_project(ProjectId::new(999)),
+        Err(WorkspaceError::UnknownProject(ProjectId::new(999)))
+    );
+}
+
+#[test]
+fn a_project_without_tabs_shows_an_empty_pane() {
+    let (mut workspace, a, tab) = workspace_with_project("empty-select-a");
+    let empty = add_local(&mut workspace, "empty-select-b");
+    assert_eq!(workspace.current_project(), Some(a), "añadir no cambia");
+
+    workspace.select_project(empty).expect("selecciona");
+    assert_eq!(workspace.current_project(), Some(empty));
+    assert_eq!(workspace.focused().tab, None);
+    assert_ne!(workspace.focused().pane, tab.pane);
+    assert_eq!(workspace.tab_count(), 1);
+}
+
+#[test]
+fn closing_hidden_tabs_does_not_touch_the_visible_project() {
+    let (mut workspace, [a, b], [left, right, other]) = two_projects("close-hidden");
+    let focus = workspace.focused();
+    workspace.close_tab(left.tab).expect("cierra oculta");
+    assert_eq!(workspace.focused(), focus);
+    assert_eq!(workspace.current_project(), Some(b));
+    assert_eq!(workspace.layout().leaves(), vec![other.pane]);
+
+    assert_eq!(workspace.close_pane(right.pane), Ok(vec![right.tab]));
+    assert_eq!(workspace.focused(), focus);
+    workspace.select_project(a).expect("selecciona");
+    assert_eq!(workspace.layout().leaves(), vec![right.pane]);
+    assert_eq!(workspace.focused().tab, None);
+}
+
+#[test]
+fn closing_the_last_tab_stays_in_the_project() {
+    let (mut workspace, [_, b], [_, _, other]) = two_projects("close-last");
+    workspace.close_tab(other.tab).expect("cierra");
+    assert_eq!(workspace.current_project(), Some(b));
+    assert_eq!(workspace.focused().tab, None);
+}
+
+#[test]
+fn tabs_do_not_cross_projects() {
+    let (mut workspace, [a, b], [left, _, other]) = two_projects("cross");
+    let before = workspace.clone();
+    let error = Err(WorkspaceError::CrossProjectMove {
+        tab: left.tab,
+        project: b,
+    });
+    assert_eq!(workspace.move_tab(left.tab, other.pane, 0), error);
+    assert_eq!(
+        workspace
+            .split_pane(
+                other.pane,
+                SplitAxis::Vertical,
+                Branch::First,
+                Some(left.tab)
+            )
+            .map(|_| ()),
+        error
+    );
+    assert_eq!(
+        workspace.open_tab(a, profile(), PROFILE_TITLE, Some(other.pane)),
+        Err(WorkspaceError::ForeignPane {
+            pane: other.pane,
+            project: a
+        })
+    );
+    assert_eq!(workspace, before);
+}
+
+#[test]
+fn removing_projects_discards_their_panes() {
+    let (mut workspace, [a, b], [left, _, other]) = two_projects("remove-layout");
+    let c = add_local(&mut workspace, "remove-layout-c");
+
+    // El actual: pasa al siguiente.
+    workspace.remove_project(b).expect("quita el actual");
+    assert_eq!(workspace.current_project(), Some(c));
+    assert!(workspace.pane(other.pane).is_none());
+
+    // Uno oculto: el actual no cambia.
+    workspace.remove_project(a).expect("quita el oculto");
+    assert_eq!(workspace.current_project(), Some(c));
+    assert!(workspace.pane(left.pane).is_none());
+
+    // El último: queda un panel en blanco que adopta el próximo proyecto.
+    workspace.remove_project(c).expect("quita el último");
+    assert_eq!(workspace.current_project(), None);
+    let blank = workspace.focused().pane;
+    assert_eq!(workspace.panes.len(), 1);
+    let d = add_local(&mut workspace, "remove-layout-d");
+    assert_eq!(workspace.current_project(), Some(d));
+    assert_eq!(open(&mut workspace, d, None).pane, blank);
+}
+
+#[test]
+fn removing_the_last_project_in_order_selects_the_previous() {
+    let (mut workspace, [a, b], [left, ..]) = two_projects("remove-previous");
+    workspace.remove_project(b).expect("quita");
+    assert_eq!(workspace.current_project(), Some(a));
+    assert_eq!(workspace.focused().tab, Some(left.tab));
+}
+
+#[test]
+fn neighbor_project_follows_the_sidebar_and_wraps() {
+    let mut workspace = Workspace::new();
+    assert_eq!(workspace.neighbor_project(1), None);
+    let a = add_local(&mut workspace, "cycle-a");
+    assert_eq!(workspace.neighbor_project(1), None, "no hay otro");
+    let b = add_local(&mut workspace, "cycle-b");
+    let c = add_local(&mut workspace, "cycle-c");
+    assert_eq!(workspace.neighbor_project(1), Some(b));
+    assert_eq!(workspace.neighbor_project(-1), Some(c));
+    workspace.select_project(c).expect("selecciona");
+    assert_eq!(workspace.neighbor_project(1), Some(a));
+}
+
+#[test]
+fn repair_relocates_tabs_from_foreign_layouts() {
+    let (mut workspace, [a, b], [left, right, other]) = two_projects("repair-foreign");
+    // La pestaña de `b` aparece en un panel de `a`.
+    let tabs = std::mem::take(&mut workspace.panes.get_mut(&other.pane).expect("panel").tabs);
+    workspace
+        .panes
+        .get_mut(&left.pane)
+        .expect("panel")
+        .tabs
+        .extend(tabs);
+    workspace.repair();
+    assert_eq!(workspace.tabs_of_project(a), vec![left.tab, right.tab]);
+    assert_eq!(workspace.tabs_of_project(b), vec![other.tab]);
+    assert_eq!(workspace.focused().tab, Some(other.tab));
+}
+
+#[test]
+fn repair_merges_the_layouts_of_duplicate_projects() {
+    let (mut workspace, [a, b], [left, right, other]) = two_projects("repair-merge");
+    let root = workspace.project(a).expect("proyecto").root.clone();
+    for project in &mut workspace.projects {
+        project.root = root.clone();
+    }
+    workspace.repair();
+    assert!(workspace.project(b).is_none());
+    assert_eq!(workspace.current_project(), Some(a));
+    let mut tabs = workspace.tabs_of_project(a);
+    tabs.sort();
+    assert_eq!(tabs, vec![left.tab, right.tab, other.tab]);
+    assert_eq!(workspace.tab_count(), 3);
+}
+
+#[test]
+fn repair_separates_layouts_that_share_panes() {
+    let (mut workspace, [a, b], [left, right, other]) = two_projects("repair-shared");
+    let layout = workspace.visible.clone();
+    workspace.parked.insert(a, layout);
+    workspace
+        .panes
+        .get_mut(&other.pane)
+        .expect("panel")
+        .tabs
+        .extend([left.tab, right.tab]);
+    workspace.repair();
+    assert_eq!(workspace.tabs_of_project(b), vec![other.tab]);
+    assert_eq!(workspace.tabs_of_project(a), vec![left.tab, right.tab]);
+    let again = Workspace::from_session(workspace.to_session());
+    assert_eq!(again, workspace, "restaurar es idempotente");
+}
+
+#[test]
+fn background_tabs_do_not_move_the_focus() {
+    let (mut workspace, project, first) = workspace_with_project("background");
+    let hidden = add_local(&mut workspace, "background-hidden");
+    let before = workspace.focused();
+
+    let same = workspace
+        .open_tab_background(project, profile(), PROFILE_TITLE)
+        .expect("en el proyecto visible");
+    let other = workspace
+        .open_tab_background(hidden, profile(), PROFILE_TITLE)
+        .expect("en uno que nunca se ha visto");
+    assert_eq!(workspace.focused(), before);
+    assert_eq!(before.tab, Some(first.tab));
+    assert_eq!(workspace.current_project(), Some(project));
+    assert_eq!(workspace.pane_of_tab(same.tab), Some(first.pane));
+    assert_eq!(workspace.tabs_of_project(hidden), vec![other.tab]);
+
+    workspace.select_project(hidden).expect("selecciona");
+    assert_eq!(workspace.focused().tab, Some(other.tab), "panel vacío");
+    assert!(matches!(
+        workspace.open_tab_background(ProjectId::new(99), profile(), PROFILE_TITLE),
+        Err(WorkspaceError::UnknownProject(_))
+    ));
 }

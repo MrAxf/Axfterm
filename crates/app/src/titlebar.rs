@@ -2,7 +2,8 @@
 //!
 //! - Izquierda: controles de ventana del lado izquierdo (semáforos de macOS,
 //!   Linux configurado así), logo y nombre de la app.
-//! - Centro: «proyecto / terminal» de la pestaña enfocada; arrastra la ventana.
+//! - Centro: «proyecto / terminal» (solo el proyecto si no hay terminal);
+//!   arrastra la ventana.
 //! - Derecha: los controles de ventana.
 //!
 //! Sin botones de la app: la paleta y el toggle de la sidebar viven en su
@@ -27,8 +28,8 @@ use window_controls::Side;
 /// Datos que pinta la barra.
 #[derive(Debug)]
 pub(crate) struct TitlebarState {
-    /// Proyecto y terminal enfocados.
-    pub(crate) context: Option<(String, String)>,
+    /// Proyecto actual y su terminal enfocada, si tiene.
+    pub(crate) context: Option<(String, Option<String>)>,
 }
 
 /// Pinta la barra.
@@ -94,7 +95,11 @@ fn left(metrics: UiMetrics, ui: UiTokens, window: &Window, cx: &App) -> AnyEleme
         .into_any_element()
 }
 
-fn center(context: Option<(String, String)>, metrics: UiMetrics, ui: UiTokens) -> AnyElement {
+fn center(
+    context: Option<(String, Option<String>)>,
+    metrics: UiMetrics,
+    ui: UiTokens,
+) -> AnyElement {
     let title = context.map(|(project, terminal)| {
         div()
             .flex()
@@ -106,15 +111,17 @@ fn center(context: Option<(String, String)>, metrics: UiMetrics, ui: UiTokens) -
             .whitespace_nowrap()
             .text_size(metrics.titlebar_font_size())
             .child(div().flex_shrink_0().text_color(ui.subtle).child(project))
-            .child(div().flex_shrink_0().text_color(ui.subtle).child("/"))
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .text_color(ui.muted)
-                    .child(terminal),
-            )
+            .when_some(terminal, |this, terminal| {
+                this.child(div().flex_shrink_0().text_color(ui.subtle).child("/"))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_color(ui.muted)
+                            .child(terminal),
+                    )
+            })
     });
     drag_area("title-drag-center")
         .flex()

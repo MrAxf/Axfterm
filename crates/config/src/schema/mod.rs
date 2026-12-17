@@ -5,6 +5,7 @@
 //! ignore en silencio, y los rangos se validan sin recortes silenciosos.
 
 mod containers;
+mod control;
 mod files;
 mod font_features;
 mod git;
@@ -17,6 +18,7 @@ mod template;
 mod validate;
 
 pub use containers::{ContainersConfig, MAX_CONTAINER_CLI_CHARS};
+pub use control::ControlConfig;
 pub use files::{
     ActionCwd, FileAction, FileRule, FilesConfig, MAX_ACTION_COMMAND_CHARS, MAX_FILE_PATTERNS,
     MAX_FILE_RULES, MAX_PATTERN_CHARS, MAX_RULE_ACTIONS,
@@ -73,6 +75,9 @@ pub struct Config {
     /// Puertos en escucha del panel derecho.
     #[serde(default)]
     pub ports: PortsConfig,
+    /// Control desde las propias terminales (`axf`).
+    #[serde(default)]
+    pub control: ControlConfig,
     /// Git del panel derecho, explorador y sidebar.
     #[serde(default)]
     pub git: GitConfig,
@@ -113,6 +118,7 @@ impl Config {
             files: FilesConfig::default(),
             containers: ContainersConfig::default(),
             ports: PortsConfig::default(),
+            control: ControlConfig::default(),
             git: GitConfig::default(),
             ssh: SshConfig::default(),
         }

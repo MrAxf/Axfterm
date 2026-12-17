@@ -119,6 +119,8 @@ pub(crate) enum SidebarRow {
         host: Option<String>,
         /// Icono según el host (carpeta, Linux o servidor).
         icon: &'static str,
+        /// Es el proyecto actual: sus paneles son los que se ven.
+        current: bool,
         /// Desplegado.
         expanded: bool,
         /// Pestañas visibles bajo el proyecto con el filtro actual.
@@ -208,6 +210,7 @@ pub(crate) fn build_rows(
                 .is_remote()
                 .then(|| project.host.label().to_owned()),
             icon: host_icon(&project.host),
+            current: workspace.current_project() == Some(project.id),
             expanded,
             count: entries.len(),
             urgent,
@@ -337,6 +340,30 @@ mod tests {
             }
             SidebarRow::Tab { .. } => panic!("cabecera esperada"),
         }
+    }
+
+    #[test]
+    fn only_the_current_project_is_marked() {
+        let mut fx = fixture();
+        let current = |workspace: &Workspace, rows: Vec<SidebarRow>| {
+            let marked: Vec<_> = rows
+                .iter()
+                .filter_map(|row| match row {
+                    SidebarRow::Project {
+                        id, current: true, ..
+                    } => Some(*id),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(marked, Vec::from_iter(workspace.current_project()));
+            marked
+        };
+        let rows = build_rows(&fx.workspace, entry_for(&fx), SidebarFilter::All);
+        assert_eq!(current(&fx.workspace, rows), vec![fx.web]);
+        fx.workspace.select_project(fx.api).expect("proyecto");
+        fx.workspace.set_expanded(fx.api, false).expect("proyecto");
+        let rows = build_rows(&fx.workspace, entry_for(&fx), SidebarFilter::All);
+        assert_eq!(current(&fx.workspace, rows), vec![fx.api]);
     }
 
     #[test]

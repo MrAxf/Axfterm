@@ -39,12 +39,20 @@ pub enum WorkspaceError {
     /// Un nombre de proyecto vacío no es válido.
     #[error("el nombre del proyecto no puede estar vacío")]
     EmptyProjectName,
-    /// Una terminal solo se reordena dentro de su proyecto.
-    #[error("la pestaña {tab} no pertenece al proyecto {project}")]
+    /// Una terminal solo se mueve dentro de su proyecto.
+    #[error("una terminal no se puede mover a otro proyecto")]
     CrossProjectMove {
         /// Pestaña que se intentó mover.
         tab: TabId,
         /// Proyecto de destino.
+        project: ProjectId,
+    },
+    /// El panel es de otro proyecto.
+    #[error("el panel {pane} no pertenece al proyecto {project}")]
+    ForeignPane {
+        /// Panel pedido.
+        pane: PaneId,
+        /// Proyecto de la pestaña.
         project: ProjectId,
     },
     /// No hay un panel donde colocar la pestaña.

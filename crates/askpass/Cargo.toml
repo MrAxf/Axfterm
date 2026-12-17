@@ -15,16 +15,12 @@ studio = []
 [dependencies]
 # Peticiones del servidor hacia la UI sin bloquearla.
 async-channel.workspace = true
-getrandom.workspace = true
+axf_ipc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 zeroize.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-# Named pipe local con DACL propia.
-windows-sys.workspace = true
 
 [lints]
 workspace = true

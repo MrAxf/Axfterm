@@ -93,14 +93,15 @@ Tabla de candidatos por plataforma, en segundo plano y escrita una sola vez:
 ### Workspace y UI
 - **Ventana**: barra de título fina personalizada en tres zonas: a la izquierda, con el ancho de la sidebar, controles de ventana de ese lado (macOS, Linux configurado así), marca, nombre y, juntos en el borde de la sidebar, botón de la paleta y toggle; en el centro `{proyecto} / {terminal}`; a la derecha alertas, ajustes y controles de ventana. Sin pestañas en la barra de título. La búsqueda de terminales vive solo en la paleta.
 - **Grupos de paneles estilo VS Code**: `PaneGroupView` renderiza el `PaneTree`; cada `PaneView` tiene **su propia tira de pestañas** (icono de perfil/agente, título, punto de estado, cerrar en hover, `+` con menú de perfiles). Split por atajo (`Ctrl+\`, `Ctrl+Shift+\`), por menú contextual y arrastrando una pestaña a los bordes (zonas 25 %, geometría pura testeada en `app/src/pane/drop_zone.rs`). Divisores redimensionables, foco con borde de acento sutil, navegación direccional `Alt+flechas`.
-- **Sidebar densa**: proyectos plegables (`▾ atlas  +`), una línea por terminal: icono, título, punto/glifo de estado (spinner Working, ⚠ atención, ✓ terminado, ✕ error). Acciones en hover (renombrar, cerrar, mover). Filtro segmentado **Todo | Agentes | Shells** + campo de texto (`/` para enfocar). En «Agentes», orden por urgencia. Proyecto plegado muestra el estado más urgente. Pie: «Añadir proyecto» (carpeta local o, solo Windows, carpeta WSL con selector de distro).
+- **Paneles por proyecto**: cada proyecto tiene su `PaneTree` y su foco (`workspace/project_layout.rs`); solo se ve el del actual y los demás siguen en marcha ocultos. Una terminal no se mueve a los paneles de otro proyecto. Enfocar una pestaña (tarjeta, paleta, aviso, `Ctrl+Shift+A`) selecciona su proyecto. Sin terminales se ve la bienvenida, sin arrancar nada.
+- **Sidebar densa**: el proyecto actual va resaltado y los demás atenuados; clic lo selecciona y, si ya es el actual, lo pliega (la flecha siempre pliega); `Ctrl+Alt+RePág`/`AvPág` pasan al anterior/siguiente. Proyectos plegables (`▾ atlas  +`), una línea por terminal: icono, título, punto/glifo de estado (spinner Working, ⚠ atención, ✓ terminado, ✕ error). Acciones en hover (renombrar, cerrar, mover). Filtro segmentado **Todo | Agentes | Shells** + campo de texto (`/` para enfocar). En «Agentes», orden por urgencia. Proyecto plegado muestra el estado más urgente. Pie: «Añadir proyecto» (carpeta local o, solo Windows, carpeta WSL con selector de distro).
 - **Paleta mínima `Ctrl+K`**: acciones del registro + saltar a terminal; fuzzy portado de `app/src/fuzzy.rs`.
 - **Atajos**: registro único de acciones (`app/src/actions.rs`) del que salen keymap, menú contextual y paleta; `[keymap]` en config con validación de teclas reservadas a la terminal.
 - **Notificación**: pestaña/proyecto con atención → badge en sidebar + `Ctrl+Shift+A` salta al siguiente; toast in-app opcional.
 
 ### Config y sesión
 - `config.toml` v1 nuevo: `[ui] theme, font_*`, `[terminal] default_profile, scrollback_lines`, `[[profiles]]`, `[agents] custom/overrides`, `[keymap]`. Directorio separado `%APPDATA%\axfterm-next\` (y `-dev` en debug) para no chocar con la Axfterm actual. Hot reload con `notify`; error conserva la última config válida.
-- `session.json` v1: proyectos (host Local/WSL, raíz, perfil), `PaneTree`, paneles, pestañas (`profile_id`, título, cwd), foco, contadores de ID. Al reabrir se relanzan los perfiles en su cwd con su historial (`history/<epoch>-<terminal>.snap`), se vuelve a escribir el texto que quedó sin enviar y se reabre el agente que estaba abierto en su misma sesión (`Tab.resume`: id por OSC 7501, ficheros locales de Claude/Codex o argv). Se controla con `terminal.restore_history` y `agents.resume_on_restore`.
+- `session.json` v2 (la v1, con un árbol compartido, se reparte entre sus proyectos al leerla): proyectos (host Local/WSL, raíz, perfil), proyecto actual, un `PaneTree` por proyecto, paneles, pestañas (`profile_id`, título, cwd), foco, contadores de ID. Al reabrir se relanzan los perfiles en su cwd con su historial (`history/<epoch>-<terminal>.snap`), se vuelve a escribir el texto que quedó sin enviar y se reabre el agente que estaba abierto en su misma sesión (`Tab.resume`: id por OSC 7501, ficheros locales de Claude/Codex o argv). Se controla con `terminal.restore_history` y `agents.resume_on_restore`.
 
 ## Hitos (cada uno compila, tests verdes, clippy limpio)
 
@@ -370,6 +371,19 @@ Tabla de candidatos por plataforma, en segundo plano y escrita una sola vez:
       agente remoto se detecta por OSC 7501 y título, no por proceso. La
       tarjeta indica el host.
 
+18. **M17 Control por CLI** (hecho). `axf` maneja la ventana desde sus propias
+    terminales, pensado para agentes de IA.
+    - Binario de consola aparte (`crates/cli`): `axfterm.exe` es de subsistema
+      gráfico. Canal: named pipe con token por pestaña (`axf_ipc`, compartido
+      con askpass; `axf_control`). Sin canal fuera de Axfterm ni en SSH.
+    - Entorno por pestaña: `AXFTERM_ENV=1`, ids, canal, token y `AXFTERM_CLI`;
+      en WSL cruza por `WSLENV`. `[control] enabled` lo apaga.
+    - Las esperas sondean desde el cliente. El prompt se pega en la TUI y solo
+      se pulsa Enter si aparece en pantalla.
+    - Skill en `skills/axfterm/`; la instala el usuario.
+    - Fuera: añadir proyectos, dividir paneles, código de salida de un comando
+      suelto (no hay integración de shell).
+
 ## Rediseño visual («capas con profundidad»)
 
 Objetivo: que la UI deje de verse plana sin perder la regla de que todo color
@@ -416,7 +430,7 @@ Revisión con capturas de Studio; correcciones sin funciones nuevas.
 | Término | Qué es |
 |---|---|
 | terminal | una pestaña (shell o agente); «Nueva terminal», «Cerrar terminal» |
-| panel | un grupo de pestañas dentro del área central; «Dividir», «Cerrar panel» |
+| panel | un grupo de pestañas del proyecto actual en el área central; «Dividir», «Cerrar panel» |
 | barra lateral | la lista de proyectos de la izquierda |
 | panel derecho | el dock de Archivos, Contenedores y Puertos |
 | proyecto | una carpeta de la barra lateral; se añade con «Añadir proyecto…» |

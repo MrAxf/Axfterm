@@ -131,6 +131,7 @@ impl WorkspaceView {
                             None => window.focus(&this.focus, cx),
                         }
                     }
+                    ModelEvent::FocusWorkspace => window.focus(&this.focus, cx),
                     ModelEvent::AppearanceChanged => {
                         model.update(cx, |model, cx| model.restyle_terminals(window, cx));
                     }
@@ -669,11 +670,14 @@ impl WorkspaceView {
 
     fn titlebar_state(&self, cx: &Context<'_, Self>) -> TitlebarState {
         let model = self.model.read(cx);
-        let context = model.workspace.focused().tab.and_then(|tab| {
-            let tab = model.workspace.tab(tab)?;
-            let project = model.workspace.project(tab.project_id)?;
-            Some((project.name.clone(), tab.title.clone()))
-        });
+        let workspace = &model.workspace;
+        let context = workspace
+            .current_project()
+            .and_then(|project| workspace.project(project))
+            .map(|project| {
+                let tab = workspace.focused().tab.and_then(|tab| workspace.tab(tab));
+                (project.name.clone(), tab.map(|tab| tab.title.clone()))
+            });
         TitlebarState { context }
     }
 
@@ -878,6 +882,18 @@ impl Render for WorkspaceView {
                     model.focus_direction(Direction::Down, window, cx)
                 });
             }))
+            .on_action(cx.listener(|this, _: &actions::NextProject, window, cx| {
+                this.with_model(window, cx, |model, window, cx| {
+                    model.cycle_project(1, window, cx)
+                });
+            }))
+            .on_action(
+                cx.listener(|this, _: &actions::PreviousProject, window, cx| {
+                    this.with_model(window, cx, |model, window, cx| {
+                        model.cycle_project(-1, window, cx)
+                    });
+                }),
+            )
             .on_action(cx.listener(|this, _: &actions::NextAttention, window, cx| {
                 this.with_model(window, cx, |model, window, cx| {
                     match model.next_attention() {

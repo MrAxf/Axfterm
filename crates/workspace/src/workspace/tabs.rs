@@ -6,7 +6,7 @@ use axf_config::ProfileId;
 use crate::tab::{AgentResume, Tab, TabResume};
 use crate::{PaneId, ProjectId, TabId, TerminalId, WorkspaceError};
 
-use super::{Focus, Workspace};
+use super::Workspace;
 
 /// Resultado de crear una pestaña: la app arranca el PTY de `terminal`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,8 +20,9 @@ pub struct NewTab {
 }
 
 impl Workspace {
-    /// Abre una pestaña del proyecto al final de `pane` (o del panel
-    /// enfocado) y le da el foco. `title` es el título inicial, normalmente el
+    /// Abre una pestaña del proyecto al final de `pane` (o de su panel
+    /// enfocado), selecciona el proyecto y le da el foco. `pane` debe ser de
+    /// ese proyecto. `title` es el título inicial, normalmente el
     /// nombre del perfil. Despliega el proyecto en la sidebar.
     pub fn open_tab(
         &mut self,
@@ -33,10 +34,16 @@ impl Workspace {
         if self.project(project).is_none() {
             return Err(WorkspaceError::UnknownProject(project));
         }
-        let pane = pane.unwrap_or(self.focus.pane);
-        if !self.panes.contains_key(&pane) {
-            return Err(WorkspaceError::UnknownPane(pane));
+        if let Some(pane) = pane {
+            if !self.panes.contains_key(&pane) {
+                return Err(WorkspaceError::UnknownPane(pane));
+            }
+            if self.project_of_pane(pane) != Some(project) {
+                return Err(WorkspaceError::ForeignPane { pane, project });
+            }
         }
+        self.select_project(project)?;
+        let pane = pane.unwrap_or(self.visible.focus);
         let tab = self.ids.take_tab();
         let terminal = self.ids.take_terminal();
         self.tabs
@@ -44,6 +51,43 @@ impl Workspace {
         self.place_tab(tab, pane, usize::MAX)?;
         self.sidebar_order.push(tab);
         self.collapsed.remove(&project);
+        Ok(NewTab {
+            tab,
+            terminal,
+            pane,
+        })
+    }
+
+    /// Abre una pestaña al final del panel enfocado del proyecto sin cambiar
+    /// de proyecto, de foco ni de pestaña activa. Solo se ve de inmediato si
+    /// ese panel estaba vacío.
+    pub fn open_tab_background(
+        &mut self,
+        project: ProjectId,
+        profile: ProfileId,
+        title: impl Into<String>,
+    ) -> Result<NewTab, WorkspaceError> {
+        if self.project(project).is_none() {
+            return Err(WorkspaceError::UnknownProject(project));
+        }
+        let pane = match self.layout_of(project) {
+            Some(layout) => layout.focus,
+            None => {
+                let layout = self.new_layout();
+                let pane = layout.focus;
+                self.parked.insert(project, layout);
+                pane
+            }
+        };
+        let tab = self.ids.take_tab();
+        let terminal = self.ids.take_terminal();
+        self.panes
+            .get_mut(&pane)
+            .ok_or(WorkspaceError::UnknownPane(pane))?
+            .push_tab_background(tab);
+        self.tabs
+            .insert(tab, Tab::new(project, terminal, profile, title));
+        self.sidebar_order.push(tab);
         Ok(NewTab {
             tab,
             terminal,
@@ -86,7 +130,8 @@ impl Workspace {
         })
     }
 
-    /// Cierra una pestaña. Si su panel queda vacío y no es el último, colapsa.
+    /// Cierra una pestaña. Si su panel queda vacío y no es el último de su
+    /// proyecto, colapsa. No cambia de proyecto.
     pub fn close_tab(&mut self, tab: TabId) -> Result<(), WorkspaceError> {
         let pane = self
             .pane_of_tab(tab)
@@ -96,14 +141,12 @@ impl Workspace {
         }
         self.tabs.remove(&tab);
         self.sidebar_order.retain(|id| *id != tab);
-        if !self.collapse_if_empty(pane) && self.focus.pane == pane {
-            self.focus_on_pane(pane);
-        }
+        self.collapse_if_empty(pane);
         Ok(())
     }
 
-    /// Mueve una pestaña a `index` (acotado) de otro panel o del mismo, y la
-    /// enfoca. No toca `project_id`, `terminal_id` ni el PTY. Si el panel
+    /// Mueve una pestaña a `index` (acotado) de otro panel de su proyecto o
+    /// del mismo, y la enfoca. No toca `project_id`, `terminal_id` ni el PTY. Si el panel
     /// origen queda vacío, colapsa.
     pub fn move_tab(
         &mut self,
@@ -117,6 +160,7 @@ impl Workspace {
         if !self.panes.contains_key(&target) {
             return Err(WorkspaceError::UnknownPane(target));
         }
+        self.check_same_project(tab, target)?;
         if let Some(state) = self.panes.get_mut(&source) {
             state.remove_tab(tab);
         }
@@ -293,10 +337,6 @@ impl Workspace {
             .get_mut(&pane)
             .ok_or(WorkspaceError::UnknownPane(pane))?
             .insert_tab(index, tab);
-        self.focus = Focus {
-            pane,
-            tab: Some(tab),
-        };
-        Ok(())
+        self.focus_pane(pane)
     }
 }

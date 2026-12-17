@@ -41,6 +41,13 @@ pub enum ParserCommand {
     CopySelection,
     /// Devuelve el texto de la selección (semilla de la búsqueda).
     SelectionText(async_channel::Sender<Option<String>>),
+    /// Devuelve el texto de la pantalla activa o de sus últimas líneas.
+    ReadText {
+        /// Últimas líneas con historial; `None` es la pantalla visible.
+        lines: Option<usize>,
+        /// Por donde se responde.
+        reply: async_channel::Sender<String>,
+    },
     /// Abre o cambia la búsqueda.
     Search(SearchQuery),
     /// Salta a la coincidencia siguiente o anterior.
@@ -104,6 +111,26 @@ impl SelectionTextRequest {
     /// Espera el texto; `None` sin selección o si el parser desapareció.
     pub async fn wait(self) -> Option<String> {
         self.receiver.recv().await.ok().flatten()
+    }
+}
+
+/// Petición del texto de la terminal en curso.
+pub struct TextRequest {
+    receiver: async_channel::Receiver<String>,
+}
+
+impl TextRequest {
+    /// Espera el texto; `None` si el parser desapareció.
+    pub async fn wait(self) -> Option<String> {
+        self.receiver.recv().await.ok()
+    }
+}
+
+impl std::fmt::Debug for TextRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("TextRequest")
+            .finish_non_exhaustive()
     }
 }
 
@@ -180,6 +207,16 @@ impl ParserHandle {
             .try_send(ParserCommand::SelectionText(sender))
             .ok()?;
         Some(SelectionTextRequest { receiver })
+    }
+
+    /// Pide el texto de la pantalla activa (`None`) o de sus últimas líneas.
+    /// Devuelve `None` si la cola está llena o el parser cerró.
+    pub fn read_text(&self, lines: Option<usize>) -> Option<TextRequest> {
+        let (reply, receiver) = async_channel::bounded(1);
+        self.commands
+            .try_send(ParserCommand::ReadText { lines, reply })
+            .ok()?;
+        Some(TextRequest { receiver })
     }
 
     /// Abre o cambia la búsqueda.
@@ -313,6 +350,9 @@ pub fn spawn_parser(
                         ParserCommand::CopySelection => core.copy_selection(),
                         ParserCommand::SelectionText(reply) => {
                             let _ = reply.try_send(core.selection_text());
+                        }
+                        ParserCommand::ReadText { lines, reply } => {
+                            let _ = reply.try_send(core.text(lines));
                         }
                         ParserCommand::Search(query) => {
                             core.search_set(&query);

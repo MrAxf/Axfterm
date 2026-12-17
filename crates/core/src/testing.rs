@@ -150,6 +150,11 @@ impl EngineBench {
         }
     }
 
+    /// Texto de la pantalla activa o de sus últimas líneas.
+    pub fn text(&self, lines: Option<usize>) -> String {
+        self.core.text(lines)
+    }
+
     /// Exporta el estado actual para probar el roundtrip.
     pub fn snapshot(&mut self) -> TerminalSnapshot {
         self.core.snapshot()

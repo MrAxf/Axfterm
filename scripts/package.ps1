@@ -40,6 +40,7 @@ try {
     }
     $version = $match.Groups[1].Value
     $exe = Join-Path $repoRoot 'target/release/axfterm.exe'
+    $cli = Join-Path $repoRoot 'target/release/axf.exe'
     $dist = Join-Path $repoRoot 'dist'
     $stem = "Axfterm-$version-win-x64"
     $zip = Join-Path $dist "$stem.zip"
@@ -49,13 +50,15 @@ try {
     if (-not $SkipBuild) {
         # Sin `debug_assertions`, `axf_config` ya elige el canal estable
         # (`axfterm-next`); no hace falta ninguna feature.
-        & (Join-Path $PSScriptRoot 'cargo-low.ps1') build --release -p axfterm
+        & (Join-Path $PSScriptRoot 'cargo-low.ps1') build --release -p axfterm -p axf_cli
         if ($LASTEXITCODE -ne 0) {
             throw "Fallo la build release (exit $LASTEXITCODE)."
         }
     }
-    if (-not (Test-Path $exe)) {
-        throw "No existe $exe. Ejecuta sin -SkipBuild."
+    foreach ($binary in @($exe, $cli)) {
+        if (-not (Test-Path $binary)) {
+            throw "No existe $binary. Ejecuta sin -SkipBuild."
+        }
     }
     # El icono del ejecutable es el que se empaqueta: si el release salió sin
     # recursos (rc.exe ausente) o con un .ico distinto, no se genera nada.
@@ -70,6 +73,8 @@ try {
         }
         New-Item -ItemType Directory -Path $staging -Force | Out-Null
         Copy-Item $exe (Join-Path $staging 'axfterm.exe')
+        # CLI de control: la app lo busca junto a su ejecutable.
+        Copy-Item $cli (Join-Path $staging 'axf.exe')
         Copy-Item $icon (Join-Path $staging 'axfterm.ico')
         # ConPTY vendorizada: deja pasar Sixel y kitty graphics (ver
         # crates/app/assets/conpty/README.md).

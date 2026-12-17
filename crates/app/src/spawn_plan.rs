@@ -146,23 +146,53 @@ fn tab_env(
         .collect();
     if wsl && !env.is_empty() {
         let current = inherited("WSLENV").unwrap_or_default();
-        let mut entries: Vec<String> = current
-            .split(':')
-            .filter(|entry| !entry.is_empty())
-            .map(str::to_owned)
-            .collect();
-        for (name, _) in &env {
-            // Una entrada puede llevar banderas (`NOMBRE/u`).
-            let listed = entries
-                .iter()
-                .any(|entry| entry.split('/').next() == Some(name.as_str()));
-            if !listed {
-                entries.push(name.clone());
-            }
-        }
-        env.push(("WSLENV".to_owned(), entries.join(":")));
+        let names = env.iter().map(|(name, _)| name.as_str());
+        let listed = wslenv_with(&current, names);
+        env.push(("WSLENV".to_owned(), listed));
     }
     env
+}
+
+/// `WSLENV` con `entries` (`NOMBRE` o `NOMBRE/p`) añadidas a las de `current`.
+fn wslenv_with<'a>(current: &str, entries: impl Iterator<Item = &'a str>) -> String {
+    // Una entrada puede llevar banderas (`NOMBRE/u`).
+    let name = |entry: &str| entry.split('/').next().unwrap_or_default().to_owned();
+    let mut listed: Vec<String> = current
+        .split(':')
+        .filter(|entry| !entry.is_empty())
+        .map(str::to_owned)
+        .collect();
+    for entry in entries {
+        if !listed.iter().any(|known| name(known) == name(entry)) {
+            listed.push(entry.to_owned());
+        }
+    }
+    listed.join(":")
+}
+
+/// Variables de control de la pestaña: mandan sobre las heredadas y en WSL
+/// cruzan a la distro (la ruta del CLI, traducida).
+pub(crate) fn add_control_env(spec: &mut SpawnSpec, vars: Vec<(String, String)>, wsl: bool) {
+    if wsl && !vars.is_empty() {
+        let position = spec.env.iter().position(|(name, _)| name == "WSLENV");
+        let current = match position {
+            Some(index) => spec.env.remove(index).1,
+            None => std::env::var("WSLENV").unwrap_or_default(),
+        };
+        let entries: Vec<String> = vars
+            .iter()
+            .map(|(name, _)| {
+                if name == axf_control::CLI_ENV {
+                    format!("{name}/p")
+                } else {
+                    name.clone()
+                }
+            })
+            .collect();
+        let listed = wslenv_with(&current, entries.iter().map(String::as_str));
+        spec.env.push(("WSLENV".to_owned(), listed));
+    }
+    spec.env.extend(vars);
 }
 
 #[cfg(test)]
@@ -271,6 +301,26 @@ mod tests {
             plan(&profile("pwsh"), &project, None, &[]),
             Err(SpawnPlanError::NotWsl { .. })
         ));
+    }
+
+    #[test]
+    fn control_env_crosses_to_wsl_next_to_agent_env() {
+        let vars = vec![
+            (axf_control::ENV_FLAG.to_owned(), "1".to_owned()),
+            (axf_control::CLI_ENV.to_owned(), r"C:\axf.exe".to_owned()),
+        ];
+        let mut spec = SpawnSpec::new("wsl.exe", Vec::new());
+        spec.env = tab_env(&flicker(), true, |_| None);
+        add_control_env(&mut spec, vars.clone(), true);
+        let wslenv: Vec<_> = spec.env.iter().filter(|(n, _)| n == "WSLENV").collect();
+        assert_eq!(wslenv.len(), 1);
+        assert_eq!(
+            wslenv[0].1,
+            "CLAUDE_CODE_NO_FLICKER:AXFTERM_ENV:AXFTERM_CLI/p"
+        );
+        let mut local = SpawnSpec::new("pwsh", Vec::new());
+        add_control_env(&mut local, vars.clone(), false);
+        assert_eq!(local.env, vars);
     }
 
     fn flicker() -> Vec<(String, String)> {

@@ -94,7 +94,7 @@ impl AppModel {
 
     /// Pestañas de `target` cuya shell ejecuta algún programa (según el último
     /// escaneo de procesos) o tiene un agente en marcha.
-    fn active_terminals(&self, target: CloseTarget, cx: &App) -> Vec<ActiveTerminal> {
+    pub(super) fn active_terminals(&self, target: CloseTarget, cx: &App) -> Vec<ActiveTerminal> {
         let tabs = match target {
             CloseTarget::Tab(tab) => vec![tab],
             CloseTarget::Pane(pane) => self

@@ -10,6 +10,7 @@
 //! - [`parser_thread`]: hilo parser, lotes de comandos y `ParserHandle`.
 //! - [`listener`]: puente de eventos de alacritty (respuestas al PTY).
 //! - [`search`]: búsqueda en pantalla + historial (M15).
+//! - [`text`]: texto plano de la pantalla y su historial.
 //! - [`trace`]: volcados de diagnóstico opt-in por variables de entorno.
 
 use crate::graphics::{ImageId, ImagePixels, ImageSpan};
@@ -24,11 +25,12 @@ mod listener;
 mod parser_thread;
 mod search;
 pub(crate) mod terminal_core;
+mod text;
 mod trace;
 
 pub use parser_thread::{
     ParserCommand, ParserHandle, ParserSetup, ResizeRequest, SelectionTextRequest, SnapshotRequest,
-    spawn_parser,
+    TextRequest, spawn_parser,
 };
 pub use search::{
     MARKER_BUCKETS, MAX_MATCHES, MatchSpan, SearchDirection, SearchFrame, SearchQuery, SearchStatus,

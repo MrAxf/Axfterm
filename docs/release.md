@@ -24,7 +24,7 @@ Genera en `dist/`:
 
 | Artefacto | Contenido |
 | --- | --- |
-| `Axfterm-<versión>-win-x64.zip` | `axfterm.exe`, `axfterm.ico`, `conpty.dll`, `OpenConsole.exe`, README, NOTICE y licencias |
+| `Axfterm-<versión>-win-x64.zip` | `axfterm.exe`, `axf.exe`, `axfterm.ico`, `conpty.dll`, `OpenConsole.exe`, README, NOTICE y licencias |
 | `Axfterm-<versión>-win-x64.msi` | Instalación per-user, menú Inicio, `App Paths` y «Abrir con Axfterm» |
 | `SHA256SUMS.txt` | SHA-256 de cada artefacto |
 
@@ -41,6 +41,10 @@ Genera en `dist/`:
 `.exe` porque la del sistema filtra Sixel y kitty graphics. `crates/app/build.rs`
 los copia a `target/<perfil>/` y el zip y el MSI los incluyen. Se actualizan
 con `scripts/update-conpty.ps1`.
+
+`axf.exe` (`crates/cli`) es el CLI de control. Va junto a `axfterm.exe`, que lo
+busca ahí y lo añade al `PATH` de sus terminales; el instalador no toca el
+`PATH` del usuario. Sin él, la app arranca con el control desactivado.
 
 `scripts/verify-exe-icon.ps1` comprueba que cada imagen del `.ico` está
 íntegra dentro del `.exe`; `package.ps1` aborta si no coincide.

@@ -17,53 +17,51 @@ pub struct Focus {
 }
 
 impl Workspace {
-    /// Foco actual.
+    /// Foco actual, siempre en el proyecto visible.
     pub fn focused(&self) -> Focus {
-        self.focus
+        let pane = self.visible.focus;
+        Focus {
+            pane,
+            tab: self.panes.get(&pane).and_then(|pane| pane.active),
+        }
     }
 
-    /// Enfoca una pestaña viva y la activa en su panel.
+    /// Enfoca una pestaña viva y la activa en su panel. Si es de otro
+    /// proyecto, lo selecciona.
     pub fn focus_tab(&mut self, tab: TabId) -> Result<(), WorkspaceError> {
         let pane = self
             .pane_of_tab(tab)
             .ok_or(WorkspaceError::UnknownTab(tab))?;
-        let pane_state = self
-            .panes
-            .get_mut(&pane)
-            .ok_or(WorkspaceError::UnknownPane(pane))?;
-        pane_state.active = Some(tab);
-        self.focus = Focus {
-            pane,
-            tab: Some(tab),
-        };
+        self.focus_pane(pane)?;
+        if let Some(state) = self.panes.get_mut(&pane) {
+            state.active = Some(tab);
+        }
         Ok(())
     }
 
-    /// Enfoca un panel y su pestaña activa.
+    /// Enfoca un panel y su pestaña activa. Si es de otro proyecto, lo
+    /// selecciona.
     pub fn focus_pane(&mut self, pane: PaneId) -> Result<(), WorkspaceError> {
         if !self.panes.contains_key(&pane) {
             return Err(WorkspaceError::UnknownPane(pane));
         }
-        self.focus_on_pane(pane);
+        if let Some(project) = self.project_of_pane(pane) {
+            self.select_project(project)?;
+        }
+        self.visible.focus = pane;
         Ok(())
     }
 
     /// Panel vecino de `pane` en la dirección pedida (geometría del layout).
     pub fn neighbor(&self, pane: PaneId, direction: Direction) -> Option<PaneId> {
-        self.layout.neighbor(pane, direction)
+        self.visible.tree.neighbor(pane, direction)
     }
 
     /// Mueve el foco al panel vecino del enfocado. Devuelve el panel nuevo, o
     /// `None` si no hay vecino en esa dirección (el foco no cambia).
     pub fn focus_neighbor(&mut self, direction: Direction) -> Option<PaneId> {
-        let next = self.neighbor(self.focus.pane, direction)?;
-        self.focus_on_pane(next);
+        let next = self.neighbor(self.visible.focus, direction)?;
+        self.visible.focus = next;
         Some(next)
-    }
-
-    /// Enfoca un panel que se sabe vivo.
-    pub(super) fn focus_on_pane(&mut self, pane: PaneId) {
-        let active = self.panes.get(&pane).and_then(|pane| pane.active);
-        self.focus = Focus { pane, tab: active };
     }
 }

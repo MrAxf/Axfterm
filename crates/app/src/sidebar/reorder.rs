@@ -402,6 +402,7 @@ mod tests {
             name: format!("p{id}"),
             host: None,
             icon: axf_ui::icons::FOLDER,
+            current: false,
             expanded: true,
             count: 0,
             urgent: None,

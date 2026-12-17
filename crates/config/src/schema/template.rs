@@ -129,6 +129,12 @@ refresh_ms = 3000
 # Mostrar también los puertos de procesos del sistema en «todos».
 show_system = false
 
+[control]
+# Permite manejar Axfterm desde sus propias terminales con el CLI `axf`: lo
+# usan los agentes de IA con la skill «axfterm». Canal local, solo para tu
+# usuario y con un token por terminal. Se aplica al reiniciar Axfterm.
+enabled = true
+
 [git]
 # Panel Git del dock, decoraciones del explorador y rama en la sidebar. git
 # se ejecuta en local o, en proyectos WSL, dentro de la distro. Las consultas

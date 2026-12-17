@@ -27,14 +27,14 @@ pub use profiles::{
 };
 pub use schema::ranges;
 pub use schema::{
-    ActionCwd, AgentsConfig, CONFIG_SCHEMA_VERSION, Config, ContainersConfig, CursorStyle,
-    CustomAgent, FileAction, FileRule, FilesConfig, GitConfig, KeyChords, KeymapConfig,
-    LoadedConfig, MAX_ACTION_COMMAND_CHARS, MAX_CONFIG_BYTES, MAX_CONTAINER_CLI_CHARS,
-    MAX_CUSTOM_AGENTS, MAX_FILE_PATTERNS, MAX_FILE_RULES, MAX_FONT_FEATURES, MAX_GIT_BINARY_CHARS,
-    MAX_GIT_PAGER_CHARS, MAX_KEYMAP_ENTRIES, MAX_PATTERN_CHARS, MAX_RULE_ACTIONS,
-    MAX_SCROLLBACK_LINES, MAX_SSH_BINARY_CHARS, MAX_SSH_EXCLUDES, MAX_SSH_HOST_CHARS, PortsConfig,
-    SshConfig, TerminalConfig, UiConfig, default_template, load, load_or_create,
-    load_or_create_with, parse_font_feature, parse_str,
+    ActionCwd, AgentsConfig, CONFIG_SCHEMA_VERSION, Config, ContainersConfig, ControlConfig,
+    CursorStyle, CustomAgent, FileAction, FileRule, FilesConfig, GitConfig, KeyChords,
+    KeymapConfig, LoadedConfig, MAX_ACTION_COMMAND_CHARS, MAX_CONFIG_BYTES,
+    MAX_CONTAINER_CLI_CHARS, MAX_CUSTOM_AGENTS, MAX_FILE_PATTERNS, MAX_FILE_RULES,
+    MAX_FONT_FEATURES, MAX_GIT_BINARY_CHARS, MAX_GIT_PAGER_CHARS, MAX_KEYMAP_ENTRIES,
+    MAX_PATTERN_CHARS, MAX_RULE_ACTIONS, MAX_SCROLLBACK_LINES, MAX_SSH_BINARY_CHARS,
+    MAX_SSH_EXCLUDES, MAX_SSH_HOST_CHARS, PortsConfig, SshConfig, TerminalConfig, UiConfig,
+    default_template, load, load_or_create, load_or_create_with, parse_font_feature, parse_str,
 };
 pub use watch::{ConfigWatcher, DEBOUNCE, WatchError, WatchEvent, watch};
 pub use write::{

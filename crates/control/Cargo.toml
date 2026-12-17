@@ -1,0 +1,21 @@
+[package]
+name = "axf_control"
+description = "Control de Axfterm desde sus propias terminales: protocolo, servidor y cliente del CLI `axf`"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Peticiones del servidor hacia la UI sin bloquearla.
+async-channel.workspace = true
+axf_ipc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

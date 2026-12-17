@@ -22,7 +22,7 @@ pub use engine::{
     MatchSpan, ModeFlags, MouseMode, ParserCommand, ParserHandle, ParserSetup, ResizeRequest,
     RowUpdate, ScreenFrame, SearchDirection, SearchFrame, SearchQuery, SearchStatus,
     SelectionPoint, SelectionSpan, SelectionTextRequest, SnapshotCell, SnapshotRequest,
-    TerminalEvent, effective_scrollback, spawn_parser,
+    TerminalEvent, TextRequest, effective_scrollback, spawn_parser,
 };
 pub use graphics::{GraphicsConfig, ImageId, ImagePixels, ImageSpan};
 pub use osc::{ProgramState, ProgramStatus, file_uri_to_path};

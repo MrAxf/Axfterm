@@ -1,0 +1,20 @@
+[package]
+name = "axf_ipc"
+description = "Canal local de Axfterm: named pipe con acceso solo para el dueño y tokens por pestaña"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+getrandom.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Named pipe local con DACL propia.
+windows-sys.workspace = true
+
+[lints]
+workspace = true

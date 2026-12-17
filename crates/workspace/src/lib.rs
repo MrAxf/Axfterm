@@ -29,4 +29,4 @@ pub use session::{
 };
 pub use tab::{AgentResume, Tab, TabResume};
 pub use window::{WindowState, fit_rect};
-pub use workspace::{Focus, NewTab, Workspace};
+pub use workspace::{Focus, NewTab, ProjectLayout, Workspace};

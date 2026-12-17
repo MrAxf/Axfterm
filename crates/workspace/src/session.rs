@@ -19,14 +19,21 @@ use crate::layout::PaneTree;
 use crate::pane::Pane;
 use crate::project::Project;
 use crate::tab::Tab;
-use crate::workspace::Focus;
+use crate::workspace::{Focus, ProjectLayout};
 use crate::{DockState, PaneId, ProjectId, TabId, WindowState, Workspace};
 
 #[cfg(test)]
 mod tests;
 
 /// Versión del esquema de `session.json` que escribe esta build.
-pub const SESSION_VERSION: u32 = 1;
+///
+/// La 2 guarda un layout por proyecto. Se subió para que una build anterior
+/// rechace el archivo en vez de perder las pestañas de los ocultos.
+pub const SESSION_VERSION: u32 = 2;
+
+/// Versión con un único layout compartido por todos los proyectos; se lee y
+/// se reparte en [`Workspace::from_session`].
+pub(crate) const SHARED_LAYOUT_VERSION: u32 = 1;
 
 /// Tope de tamaño de `session.json`; por encima se trata como dañado.
 pub const MAX_SESSION_BYTES: u64 = 4 * 1024 * 1024;
@@ -42,9 +49,15 @@ pub struct WorkspaceSession {
     pub version: u32,
     /// Proyectos en orden de sidebar.
     pub projects: Vec<Project>,
-    /// Árbol de paneles.
+    /// Proyecto visible.
+    #[serde(default)]
+    pub current: Option<ProjectId>,
+    /// Árbol de paneles del proyecto visible.
     pub layout: PaneTree,
-    /// Paneles hoja.
+    /// Layouts de los proyectos ocultos.
+    #[serde(default)]
+    pub parked: BTreeMap<ProjectId, ProjectLayout>,
+    /// Paneles hoja de todos los layouts.
     pub panes: BTreeMap<PaneId, Pane>,
     /// Pestañas.
     pub tabs: BTreeMap<TabId, Tab>,
@@ -105,7 +118,8 @@ pub fn load_session(path: &Path) -> Result<Option<WorkspaceSession>, SessionErro
         .get("version")
         .and_then(serde_json::Value::as_u64)
         .ok_or(SessionError::MissingVersion)?;
-    if version != u64::from(SESSION_VERSION) {
+    let supported = u64::from(SHARED_LAYOUT_VERSION)..=u64::from(SESSION_VERSION);
+    if !supported.contains(&version) {
         return Err(SessionError::UnsupportedVersion(version));
     }
     Ok(Some(serde_json::from_value(value)?))

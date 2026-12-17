@@ -293,19 +293,18 @@ fn stress_four_panes_twenty_tabs_three_projects_round_trip() {
     }
     let leaves = workspace.layout().leaves();
     assert_eq!(leaves.len(), 4);
+    // El primer proyecto reparte las suyas en cuatro paneles; los demás van
+    // a su propio layout.
     while workspace.tab_count() < 20 {
         let count = workspace.tab_count();
+        let project = projects[count % projects.len()];
+        let pane = (project == projects[0]).then(|| leaves[count % leaves.len()]);
         workspace
-            .open_tab(
-                projects[count % projects.len()],
-                profile(),
-                "PowerShell",
-                Some(leaves[count % leaves.len()]),
-            )
+            .open_tab(project, profile(), "PowerShell", pane)
             .expect("pestaña");
     }
 
-    // Mezcla de proyectos en un panel y movimiento entre paneles.
+    // Movimiento entre paneles, de vuelta en el primer proyecto.
     let first = workspace.tabs_of_project(projects[0])[0];
     workspace.move_tab(first, leaves[3], 0).expect("mueve");
 
@@ -341,4 +340,84 @@ fn window_state_round_trips_and_old_sessions_load_without_it() {
     let restored = load_or_recover(&path).workspace;
     assert_eq!(restored.window(), Some(&state));
     assert_eq!(restored, workspace);
+}
+
+/// Sesión de la versión 1: dos paneles con pestañas de `a` y `b` mezcladas y
+/// un tercero solo de `b`.
+fn shared_session(name: &str) -> (WorkspaceSession, [ProjectId; 3], [TabId; 4]) {
+    let mut workspace = Workspace::new();
+    let mut project = |suffix: &str| {
+        workspace
+            .add_project(
+                temp_dir(&format!("{name}-{suffix}")),
+                ProjectHost::Local,
+                None,
+            )
+            .expect("proyecto")
+    };
+    let (a, b, empty) = (project("a"), project("b"), project("empty"));
+    let left = workspace.focused().pane;
+    let middle = workspace
+        .split_pane(left, SplitAxis::Horizontal, Branch::Second, None)
+        .expect("split");
+    let right = workspace
+        .split_pane(middle, SplitAxis::Vertical, Branch::Second, None)
+        .expect("split");
+    let mut open = |pane| {
+        workspace
+            .open_tab(a, profile(), "PowerShell", Some(pane))
+            .expect("pestaña")
+            .tab
+    };
+    let tabs = [open(left), open(left), open(middle), open(right)];
+    workspace.focus_tab(tabs[0]).expect("foco");
+    let mut session = workspace.to_session();
+    session.version = SHARED_LAYOUT_VERSION;
+    session.current = None;
+    for tab in [tabs[1], tabs[3]] {
+        session.tabs.get_mut(&tab).expect("pestaña").project_id = b;
+    }
+    (session, [a, b, empty], tabs)
+}
+
+#[test]
+fn shared_layout_sessions_are_split_by_project() {
+    let (session, [a, b, empty], tabs) = shared_session("shared-split");
+    let path = temp_dir("shared-split").join("session.json");
+    save_session(&path, &session).expect("guarda");
+    let mut value = read_json(&path);
+    let object = value.as_object_mut().expect("objeto");
+    object.remove("current");
+    object.remove("parked");
+    write_json(&path, &value);
+
+    let load = load_or_recover(&path);
+    assert!(load.warning.is_none());
+    let mut restored = load.workspace;
+    assert_eq!(restored.tab_count(), 4, "no se pierde ninguna pestaña");
+    assert_eq!(restored.current_project(), Some(a));
+    assert_eq!(restored.focused().tab, Some(tabs[0]));
+    assert_eq!(restored.tabs_of_project(a), vec![tabs[0], tabs[2]]);
+    assert_eq!(restored.layout().leaves().len(), 2);
+    assert_eq!(restored.layout().axis_at(&[]), Some(SplitAxis::Horizontal));
+
+    let panes = restored.layout().leaves();
+    restored.select_project(b).expect("selecciona");
+    assert_eq!(restored.tabs_of_project(b), vec![tabs[1], tabs[3]]);
+    assert_eq!(restored.focused().tab, Some(tabs[1]));
+    assert_eq!(restored.layout().leaves().len(), 2);
+    assert!(
+        restored
+            .layout()
+            .leaves()
+            .iter()
+            .all(|pane| !panes.contains(pane))
+    );
+    restored.select_project(empty).expect("selecciona");
+    assert_eq!(restored.focused().tab, None);
+
+    // Guardada de nuevo ya es de la versión actual y no cambia.
+    save_session(&path, &restored.to_session()).expect("guarda");
+    assert_eq!(read_json(&path)["version"], SESSION_VERSION);
+    assert_eq!(load_or_recover(&path).workspace, restored);
 }

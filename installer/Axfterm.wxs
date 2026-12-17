@@ -29,6 +29,9 @@
       <Component Id="AxftermExe" Guid="A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D">
         <File Id="AxftermExe" Source="$(var.ProjectRoot)\target\release\axfterm.exe" KeyPath="yes" />
       </Component>
+      <Component Id="AxfCli" Guid="5C0D9E71-3B6F-4A28-8E54-D17A9F62C3B8">
+        <File Id="AxfCli" Source="$(var.ProjectRoot)\target\release\axf.exe" KeyPath="yes" />
+      </Component>
       <Component Id="AxftermConPty" Guid="0B7E6C2A-4D19-4F3B-9A85-6E2C1D7F3A40">
         <File Id="ConPtyDll" Source="$(var.ProjectRoot)\crates\app\assets\conpty\x64\conpty.dll" KeyPath="yes" />
         <File Id="OpenConsoleExe" Source="$(var.ProjectRoot)\crates\app\assets\conpty\x64\OpenConsole.exe" />

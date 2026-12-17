@@ -1,9 +1,9 @@
 //! Panel vacío: pantalla de bienvenida con agentes, perfiles, proyectos y
 //! atajos.
 //!
-//! Con el workspace vacío se muestra completa, con la cabecera del logotipo;
-//! un panel vacío junto a otros con pestañas usa la versión compacta (agentes,
-//! perfiles y atajos). El contenido se centra si cabe y hace scroll si no.
+//! Con el proyecto actual sin terminales se muestra completa, con la cabecera
+//! del logotipo; un panel vacío junto a otros con pestañas usa la versión
+//! compacta (agentes, perfiles y atajos). El contenido se centra si cabe y hace scroll si no.
 
 mod cards;
 mod hero;
@@ -97,7 +97,8 @@ pub(crate) fn render(model: &Entity<AppModel>, pane: PaneId, cx: &App) -> AnyEle
     let ui = theme::tokens(cx);
     let keymap = cx.try_global::<ActiveKeymap>();
     let data = model.read(cx);
-    let compact = data.workspace.tab_count() > 0;
+    let current = data.workspace.current_project();
+    let compact = current.is_some_and(|project| data.workspace.project_has_tabs(project));
 
     let agents: Vec<AnyElement> = data
         .agents
@@ -147,11 +148,11 @@ pub(crate) fn render(model: &Entity<AppModel>, pane: PaneId, cx: &App) -> AnyEle
         data.workspace
             .projects()
             .iter()
+            .filter(|project| Some(project.id) != current)
             .take(MAX_PROJECTS)
             .map(|project| {
                 cards::project_row(
                     model,
-                    pane,
                     project.id,
                     project.name.clone(),
                     crate::statusbar::home_relative(&project.root.to_string_lossy()),
@@ -190,7 +191,10 @@ pub(crate) fn render(model: &Entity<AppModel>, pane: PaneId, cx: &App) -> AnyEle
 
     let mut blocks: Vec<Div> = Vec::new();
     if !compact {
-        blocks.push(div().child(hero::hero(cx)));
+        let project = current
+            .and_then(|project| data.workspace.project(project))
+            .map(|project| project.name.clone());
+        blocks.push(div().child(hero::hero(project, cx)));
     }
     if !agents.is_empty() {
         blocks.push(section("Agentes", grid(agents, cx), cx));
@@ -211,7 +215,7 @@ pub(crate) fn render(model: &Entity<AppModel>, pane: PaneId, cx: &App) -> AnyEle
     if !projects.is_empty() {
         footer = footer.child(column(
             section(
-                "Proyectos",
+                "Otros proyectos",
                 div()
                     .flex()
                     .flex_col()

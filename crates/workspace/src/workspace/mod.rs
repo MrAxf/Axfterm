@@ -1,15 +1,16 @@
-//! Agregado `Workspace`: proyectos, árbol de paneles, pestañas y foco.
+//! Agregado `Workspace`: proyectos, su layout de paneles, pestañas y foco.
 //!
 //! Todas las operaciones conservan los invariantes del modelo: una pestaña
-//! pertenece a un único panel, el foco apunta a un panel vivo y a su pestaña
-//! activa, siempre hay al menos un panel y solo el último puede quedar vacío.
-//! El proyecto actual no se guarda: se deriva del foco.
+//! pertenece a un único panel del layout de su proyecto, cada layout tiene al
+//! menos un panel y enfoca uno vivo con su pestaña activa. Solo se ve el
+//! layout del proyecto actual; el resto espera con sus pestañas intactas.
 //!
 //! Las operaciones se reparten por responsabilidad: [`projects`], [`tabs`],
-//! [`panes`] y [`focus`]; [`restore`] convierte desde y hacia la sesión.
+//! [`panes`], [`focus`] y [`project_layout`]; [`restore`] convierte desde y hacia la sesión.
 
 mod focus;
 mod panes;
+mod project_layout;
 mod projects;
 mod restore;
 mod tabs;
@@ -17,7 +18,7 @@ mod tabs;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::ids::IdCounters;
 use crate::layout::PaneTree;
@@ -27,6 +28,7 @@ use crate::tab::Tab;
 use crate::{DockState, PaneId, ProjectId, TabId, TerminalId, WindowState};
 
 pub use focus::Focus;
+pub use project_layout::ProjectLayout;
 pub use tabs::NewTab;
 
 /// Modelo puro del workspace de una ventana.
@@ -34,14 +36,17 @@ pub use tabs::NewTab;
 pub struct Workspace {
     /// Proyectos en orden de sidebar.
     projects: Vec<Project>,
-    /// Árbol de paneles.
-    layout: PaneTree,
+    /// Proyecto cuyos paneles se ven; `None` solo si no hay proyectos.
+    current: Option<ProjectId>,
+    /// Layout del proyecto actual (un panel en blanco si no hay ninguno).
+    visible: ProjectLayout,
+    /// Layouts ocultos de los demás proyectos. Faltan los que nunca se han
+    /// visto ni tienen pestañas.
+    parked: BTreeMap<ProjectId, ProjectLayout>,
     /// Pestañas por ID.
     tabs: HashMap<TabId, Tab>,
-    /// Paneles hoja por ID.
+    /// Paneles hoja de todos los layouts, por ID.
     panes: HashMap<PaneId, Pane>,
-    /// Foco actual.
-    focus: Focus,
     /// Proyectos plegados en la sidebar (por defecto, todos desplegados).
     collapsed: BTreeSet<ProjectId>,
     /// Orden de las terminales en la sidebar, propio e independiente del de
@@ -70,10 +75,11 @@ impl Workspace {
         let pane = ids.take_pane();
         Self {
             projects: Vec::new(),
-            layout: PaneTree::leaf(pane),
+            current: None,
+            visible: ProjectLayout::single(pane),
+            parked: BTreeMap::new(),
             tabs: HashMap::new(),
             panes: HashMap::from([(pane, Pane::empty())]),
-            focus: Focus { pane, tab: None },
             collapsed: BTreeSet::new(),
             sidebar_order: Vec::new(),
             dock: DockState::default(),
@@ -117,19 +123,20 @@ impl Workspace {
         self.projects.iter().find(|project| project.id == id)
     }
 
-    /// Árbol de paneles.
+    /// Árbol de paneles del proyecto actual.
     pub fn layout(&self) -> &PaneTree {
-        &self.layout
+        &self.visible.tree
     }
 
-    /// Panel por ID.
+    /// Panel por ID, visible u oculto.
     pub fn pane(&self, id: PaneId) -> Option<&Pane> {
         self.panes.get(&id)
     }
 
-    /// Paneles en orden de lectura del layout.
+    /// Paneles visibles en orden de lectura del layout.
     pub fn panes(&self) -> impl Iterator<Item = (PaneId, &Pane)> + '_ {
-        self.layout
+        self.visible
+            .tree
             .leaves()
             .into_iter()
             .filter_map(|id| self.panes.get(&id).map(|pane| (id, pane)))
@@ -150,14 +157,6 @@ impl Workspace {
         self.tabs.len()
     }
 
-    /// Proyecto actual, derivado de la pestaña enfocada.
-    pub fn current_project(&self) -> Option<ProjectId> {
-        self.focus
-            .tab
-            .and_then(|tab| self.tabs.get(&tab))
-            .map(|tab| tab.project_id)
-    }
-
     /// Pestaña que usa una terminal concreta.
     pub fn tab_for_terminal(&self, terminal: TerminalId) -> Option<TabId> {
         self.tabs
@@ -176,13 +175,12 @@ impl Workspace {
 
     /// Pestañas de un proyecto en orden de layout y de tab strip.
     pub fn tabs_of_project(&self, project: ProjectId) -> Vec<TabId> {
-        self.panes()
-            .flat_map(|(_, pane)| pane.tabs.iter().copied())
-            .filter(|tab| {
-                self.tabs
-                    .get(tab)
-                    .is_some_and(|tab| tab.project_id == project)
-            })
+        self.layout_of(project)
+            .map(|layout| layout.tree.leaves())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|pane| self.panes.get(pane))
+            .flat_map(|pane| pane.tabs.iter().copied())
             .collect()
     }
 

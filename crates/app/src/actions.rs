@@ -47,6 +47,8 @@ actions!(
         AddProject,
         AddWslProject,
         AddSshProject,
+        NextProject,
+        PreviousProject,
         NewSshProfile,
         NewTab,
         CloseTab,
@@ -596,6 +598,18 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
         true
     ),
     spec!("project.add_ssh", "Añadir proyecto SSH…", [], AddSshProject),
+    spec!(
+        "project.next",
+        "Proyecto siguiente",
+        ["ctrl-alt-pagedown"],
+        NextProject
+    ),
+    spec!(
+        "project.previous",
+        "Proyecto anterior",
+        ["ctrl-alt-pageup"],
+        PreviousProject
+    ),
     spec!("ssh.new_profile", "Nuevo perfil SSH…", [], NewSshProfile),
     spec!(
         "palette.open",
@@ -679,6 +693,8 @@ const ACTION_ICONS: &[(&str, &str)] = &[
     ("git.", icons::GIT_BRANCH),
     ("project.add_wsl", icons::BRAND_LINUX),
     ("project.add_ssh", icons::SERVER),
+    ("project.next", icons::CHEVRON_DOWN),
+    ("project.previous", icons::CHEVRON_UP),
     ("ssh.", icons::SERVER),
     ("project.", icons::FOLDER_PLUS),
     ("palette.", icons::SEARCH),

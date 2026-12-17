@@ -1,0 +1,22 @@
+[package]
+name = "axf_cli"
+description = "`axf`: maneja Axfterm desde sus propias terminales"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "axf"
+path = "src/main.rs"
+
+[dependencies]
+axf_control.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

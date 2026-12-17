@@ -28,6 +28,7 @@ impl WorkspaceView {
         if let Some(view) = self.studio_focused_terminal(cx) {
             view.update(cx, |view, cx| view.close_find(window, cx));
         }
+        self.studio_select_project(0, window, cx);
         self.notifications = None;
         self.set_sidebar_visible(true, cx);
         self.model.update(cx, |model, cx| {
@@ -89,6 +90,31 @@ impl WorkspaceView {
             .and_then(|tab| model.workspace.tab(tab))
             .and_then(|tab| model.terminal_view(tab.terminal_id))
             .cloned()
+    }
+
+    /// Segundo proyecto seleccionado: sus paneles en lugar de los del primero.
+    pub(crate) fn studio_other_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.studio_select_project(1, window, cx);
+    }
+
+    /// Último proyecto, sin terminales: bienvenida con su nombre.
+    pub(crate) fn studio_empty_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let last = self.model.read(cx).workspace.projects().len() - 1;
+        self.studio_select_project(last, window, cx);
+    }
+
+    fn studio_select_project(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.model.update(cx, |model, cx| {
+            let project = model.workspace.projects().get(index).map(|entry| entry.id);
+            if let Some(project) = project {
+                model.select_project(project, window, cx);
+            }
+        });
     }
 
     /// Sidebar plegada en su raíl.

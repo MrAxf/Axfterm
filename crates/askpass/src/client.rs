@@ -11,7 +11,7 @@ use std::io::{BufReader, Write as _};
 use zeroize::Zeroizing;
 
 use crate::protocol::{self, Reply, Request};
-use crate::{AskpassError, ENDPOINT_ENV, TOKEN_ENV, pipe};
+use crate::{AskpassError, ENDPOINT_ENV, TOKEN_ENV};
 
 /// Ejecuta el modo askpass con los argumentos del proceso (sin el
 /// ejecutable). Devuelve el código de salida.
@@ -53,7 +53,7 @@ pub fn ask(
     token: &str,
     prompt: &str,
 ) -> Result<Option<Zeroizing<String>>, AskpassError> {
-    let mut file = pipe::connect(endpoint)?;
+    let mut file = axf_ipc::connect(endpoint)?;
     protocol::write_line(
         &mut file,
         &Request::new(token.to_owned(), prompt.to_owned()),

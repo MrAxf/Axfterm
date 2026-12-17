@@ -5,6 +5,7 @@ use super::kill::kill_process_tree;
 use crate::TerminalError;
 use crate::engine::ParserCommand;
 use portable_pty::{CommandBuilder, MasterPty, PtySize, SlavePty, native_pty_system};
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -19,6 +20,10 @@ pub struct SpawnSpec {
     /// Variables de entorno extra `(nombre, valor)`, aplicadas tal cual sobre
     /// el entorno heredado.
     pub env: Vec<(String, String)>,
+    /// Variables heredadas que el programa no debe ver.
+    pub env_remove: Vec<String>,
+    /// Carpetas que se añaden al final de `PATH`.
+    pub path_append: Vec<PathBuf>,
 }
 
 impl SpawnSpec {
@@ -28,6 +33,8 @@ impl SpawnSpec {
             program: program.into(),
             args,
             env: Vec::new(),
+            env_remove: Vec::new(),
+            path_append: Vec::new(),
         }
     }
 
@@ -39,6 +46,23 @@ impl SpawnSpec {
             format!("{} {}", self.program, self.args.join(" "))
         }
     }
+}
+
+/// `PATH` con `extra` al final; `None` si no cambia. Va detrás para no tapar
+/// ningún programa del usuario.
+fn appended_path(current: Option<&OsStr>, extra: &[PathBuf]) -> Option<OsString> {
+    let mut paths: Vec<PathBuf> = current
+        .map(|path| std::env::split_paths(path).collect())
+        .unwrap_or_default();
+    let before = paths.len();
+    for dir in extra {
+        if !paths.contains(dir) {
+            paths.push(dir.clone());
+        }
+    }
+    (paths.len() > before)
+        .then(|| std::env::join_paths(paths).ok())
+        .flatten()
 }
 
 /// Tamaño del PTY en celdas y píxeles.
@@ -127,6 +151,12 @@ impl TerminalSession {
         command.env("COLORTERM", "truecolor");
         command.env("TERM_PROGRAM", "axfterm");
         command.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
+        for name in &spec.env_remove {
+            command.env_remove(name);
+        }
+        if let Some(path) = appended_path(command.get_env("PATH"), &spec.path_append) {
+            command.env("PATH", path);
+        }
         for (name, value) in &spec.env {
             command.env(name, value);
         }
@@ -497,6 +527,18 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(session.try_wait().is_some(), "el árbol no terminó");
+    }
+
+    #[test]
+    fn extra_folders_go_last_in_path_once() {
+        let base = std::env::temp_dir();
+        let (own, extra) = (base.join("propia"), base.join("axf"));
+        let current = std::env::join_paths([&own]).expect("PATH");
+        let path = appended_path(Some(&current), std::slice::from_ref(&extra)).expect("cambia");
+        let paths: Vec<PathBuf> = std::env::split_paths(&path).collect();
+        assert_eq!(paths, vec![own, extra.clone()]);
+        assert_eq!(appended_path(Some(&path), &[extra]), None);
+        assert_eq!(appended_path(Some(&path), &[]), None);
     }
 
     #[cfg(windows)]

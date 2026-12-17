@@ -259,6 +259,17 @@ impl PaneTree {
         Some(node)
     }
 
+    /// Cambia el ID de cada hoja según `rename`.
+    pub(crate) fn rename_leaves(&mut self, rename: &impl Fn(PaneId) -> PaneId) {
+        match self {
+            Self::Leaf(id) => *id = rename(*id),
+            Self::Split { first, second, .. } => {
+                first.rename_leaves(rename);
+                second.rename_leaves(rename);
+            }
+        }
+    }
+
     /// Sanea ratios y elimina hojas duplicadas (sesión corrupta).
     ///
     /// Devuelve `false` si el árbol no se pudo reparar y debe reiniciarse.

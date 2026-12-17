@@ -222,6 +222,7 @@ impl AppModel {
             .filter(|(_, pid, _)| pid.is_some_and(|pid| tree.has_children(pid)))
             .map(|(tab, _, _)| *tab)
             .collect();
+        self.control.note_scan();
         self.observe_container_cli(&tree, &tabs);
         self.observe_processes(snapshot, &tabs);
         if !self.agents.enabled || self.agents.frozen {

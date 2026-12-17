@@ -1,5 +1,7 @@
-//! Grupo de paneles: pinta el `PaneTree` con divisores redimensionables y
-//! delega cada hoja en su `PaneView` (tira de pestañas + terminal).
+//! Grupo de paneles: pinta el `PaneTree` del proyecto actual con divisores
+//! redimensionables y delega cada hoja en su `PaneView` (tira de pestañas +
+//! terminal). Los paneles de los demás proyectos conservan su vista sin
+//! pintarse; sus terminales viven en el modelo y siguen en marcha.
 
 pub(crate) mod drag;
 pub(crate) mod drop_zone;
@@ -187,9 +189,11 @@ impl PaneGroupView {
 
 impl Render for PaneGroupView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let layout = self.model.read(cx).workspace.layout().clone();
-        let leaves = layout.leaves();
-        self.panes.retain(|pane, _| leaves.contains(pane));
+        let workspace = &self.model.read(cx).workspace;
+        let layout = workspace.layout().clone();
+        self.panes.retain(|pane, _| workspace.pane(*pane).is_some());
+        // Se rellena al pintar: las rutas del layout anterior ya no valen.
+        self.split_bounds.borrow_mut().clear();
         div()
             .size_full()
             .min_w_0()

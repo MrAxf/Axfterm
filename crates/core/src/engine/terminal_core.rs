@@ -257,6 +257,11 @@ impl TerminalCore {
             .map(|text| strip_placeholders(&text))
     }
 
+    /// Texto de la pantalla activa o de sus últimas `lines` líneas.
+    pub(crate) fn text(&self, lines: Option<usize>) -> String {
+        super::text::grid_text(self.term.grid(), lines)
+    }
+
     pub(crate) fn focus(&mut self, focused: bool) {
         if !self.term.mode().contains(TermMode::FOCUS_IN_OUT) {
             return;

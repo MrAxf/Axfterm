@@ -71,6 +71,14 @@ const SCENES: &[(&str, Scene)] = &[
     ("palette", Scene::Palette),
     ("palette-end", Scene::PaletteEnd),
     (
+        "project-other",
+        Scene::Hook(WorkspaceView::studio_other_project),
+    ),
+    (
+        "project-empty",
+        Scene::Hook(WorkspaceView::studio_empty_project),
+    ),
+    (
         "dock-containers",
         Scene::Action(|| Box::new(FocusContainers)),
     ),

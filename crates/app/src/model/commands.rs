@@ -12,11 +12,28 @@ use axf_workspace::{Branch, Direction, PaneId, ProjectHost, ProjectId, SplitAxis
 use super::{AppModel, ModelEvent};
 use crate::panes::drop_zone::DropZone;
 
+/// Dónde y cómo se abre una pestaña nueva.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TabRequest {
+    /// Por defecto el actual; si no hay ninguno se crea uno en la carpeta
+    /// personal.
+    pub(crate) project: Option<ProjectId>,
+    /// Por defecto el del proyecto, luego el global.
+    pub(crate) profile: Option<ProfileId>,
+    /// Por defecto el enfocado de ese proyecto. En segundo plano se ignora.
+    pub(crate) pane: Option<PaneId>,
+    /// Directorio inicial (ruta local o POSIX en WSL); por defecto la raíz.
+    pub(crate) cwd: Option<String>,
+    /// Arranca sin cambiar de proyecto, de pestaña ni de foco.
+    pub(crate) background: bool,
+}
+
 impl AppModel {
     /// Abre una terminal nueva.
     ///
-    /// - `project`: por defecto el de la pestaña enfocada, luego el primero; si
-    ///   no hay ninguno se crea uno en la carpeta personal.
+    /// - `project`: por defecto el actual; si no hay ninguno se crea uno en la
+    ///   carpeta personal. Pasa a ser el actual.
+    /// - `pane`: por defecto el enfocado de ese proyecto.
     /// - `profile`: por defecto el del proyecto, luego el global.
     pub(crate) fn new_tab(
         &mut self,
@@ -40,10 +57,31 @@ impl AppModel {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Option<TabId> {
-        let project = match project
-            .or_else(|| self.workspace.current_project())
-            .or_else(|| self.workspace.projects().first().map(|project| project.id))
-        {
+        let request = TabRequest {
+            project,
+            profile,
+            pane,
+            cwd,
+            background: false,
+        };
+        self.open_tab(request, window, cx)
+    }
+
+    /// Abre una terminal nueva según `request`.
+    pub(crate) fn open_tab(
+        &mut self,
+        request: TabRequest,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<TabId> {
+        let TabRequest {
+            project,
+            profile,
+            pane,
+            cwd,
+            background,
+        } = request;
+        let project = match project.or_else(|| self.workspace.current_project()) {
             Some(project) => project,
             None => self.add_home_project(cx)?,
         };
@@ -61,10 +99,21 @@ impl AppModel {
             );
             return None;
         };
-        match self
-            .workspace
-            .open_tab(project, profile.id.clone(), profile.name.clone(), pane)
-        {
+        let (id, name) = (profile.id.clone(), profile.name.clone());
+        let opened = if background {
+            self.workspace.open_tab_background(project, id, name)
+        } else {
+            self.workspace.open_tab(project, id, name, pane)
+        };
+        match opened {
+            Ok(new) if background => {
+                if cwd.is_some() {
+                    self.workspace.set_tab_cwd(new.tab, cwd);
+                }
+                self.ensure_terminal(new.tab, false, window, cx);
+                self.changed(cx);
+                Some(new.tab)
+            }
             Ok(new) => {
                 // El proyecto existe: `set_expanded` solo falla con ids desconocidos.
                 let _ = self.workspace.set_expanded(project, true);
@@ -111,10 +160,7 @@ impl AppModel {
         if self.workspace.focus_pane(pane).is_err() {
             return;
         }
-        match self.workspace.focused().tab {
-            Some(tab) => self.activate_tab(tab, window, cx),
-            None => self.changed(cx),
-        }
+        self.refocus(window, cx);
     }
 
     /// Cierra una pestaña y su terminal.
@@ -124,17 +170,38 @@ impl AppModel {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.discard_tab(tab, cx) {
+            self.refocus(window, cx);
+        }
+    }
+
+    /// Como [`Self::close_tab`], sin mover el foco si la pestaña no lo tenía.
+    pub(super) fn close_tab_in_place(
+        &mut self,
+        tab: TabId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.workspace.focused().tab == Some(tab) {
+            self.close_tab(tab, window, cx);
+        } else if self.discard_tab(tab, cx) {
+            self.changed(cx);
+        }
+    }
+
+    /// Quita la pestaña y suelta su terminal. `false` si no existía.
+    fn discard_tab(&mut self, tab: TabId, cx: &mut Context<'_, Self>) -> bool {
         let Some(terminal) = self.workspace.tab(tab).map(|tab| tab.terminal_id) else {
-            return;
+            return false;
         };
         if let Err(error) = self.workspace.close_tab(tab) {
             self.notify_warning(error.to_string(), cx);
-            return;
+            return false;
         }
         self.drop_terminal(terminal, cx);
         self.agents.forget(tab);
         self.forget_resume(tab);
-        self.refocus(window, cx);
+        true
     }
 
     /// Pone un nombre manual a una pestaña; un nombre vacío vuelve al
@@ -430,6 +497,50 @@ impl AppModel {
         }
     }
 
+    /// Muestra los paneles de un proyecto y lo despliega en la sidebar. Los
+    /// del anterior se ocultan con sus terminales en marcha. Si no tiene
+    /// ninguna, se ve la bienvenida: no arranca nada.
+    pub(crate) fn select_project(
+        &mut self,
+        project: ProjectId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.workspace.select_project(project).is_err() {
+            return;
+        }
+        // El proyecto existe: `set_expanded` solo falla con ids desconocidos.
+        let _ = self.workspace.set_expanded(project, true);
+        self.refocus(window, cx);
+    }
+
+    /// Pulsar un proyecto: lo selecciona o, si ya es el actual, lo pliega o
+    /// despliega.
+    pub(crate) fn press_project(
+        &mut self,
+        project: ProjectId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.workspace.current_project() == Some(project) {
+            self.toggle_project(project, cx);
+        } else {
+            self.select_project(project, window, cx);
+        }
+    }
+
+    /// Proyecto siguiente (`delta = 1`) o anterior (`-1`) de la sidebar.
+    pub(crate) fn cycle_project(
+        &mut self,
+        delta: isize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(project) = self.workspace.neighbor_project(delta) {
+            self.select_project(project, window, cx);
+        }
+    }
+
     /// Pliega o despliega un proyecto en la sidebar.
     pub(crate) fn toggle_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
         if self.workspace.toggle_expanded(project).is_ok() {
@@ -472,16 +583,10 @@ impl AppModel {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        // El proyecto existe: `set_expanded` solo falla con ids desconocidos.
-        let _ = self.workspace.set_expanded(project, true);
-        if self.workspace.project_has_tabs(project) {
-            if let Some(tab) = self.workspace.tabs_of_project(project).first().copied() {
-                self.activate_tab(tab, window, cx);
-            }
-        } else {
+        self.select_project(project, window, cx);
+        if !self.workspace.project_has_tabs(project) {
             self.new_tab(Some(project), None, None, window, cx);
         }
-        self.changed(cx);
     }
 
     fn add_home_project(&mut self, cx: &mut Context<'_, Self>) -> Option<ProjectId> {
@@ -514,11 +619,15 @@ impl AppModel {
         }
     }
 
-    /// Devuelve el foco a la pestaña que el workspace considere enfocada.
+    /// Devuelve el foco a la pestaña que el workspace considere enfocada o,
+    /// si no hay ninguna a la vista, a la ventana.
     fn refocus(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         match self.workspace.focused().tab {
             Some(tab) => self.activate_tab(tab, window, cx),
-            None => self.changed(cx),
+            None => {
+                cx.emit(ModelEvent::FocusWorkspace);
+                self.changed(cx);
+            }
         }
     }
 }

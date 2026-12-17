@@ -9,6 +9,7 @@ mod askpass;
 mod close;
 mod commands;
 mod containers;
+mod control;
 mod dock;
 mod git;
 mod launch_agent;
@@ -25,6 +26,7 @@ mod settings;
 mod ssh;
 #[cfg(feature = "studio")]
 mod studio;
+mod submit_prompt;
 mod terminals;
 
 use std::collections::{HashMap, HashSet};
@@ -40,8 +42,10 @@ pub(crate) use agents::AgentHost;
 use askpass::AskpassHost;
 pub(crate) use askpass::{AskpassId, is_browse_tag};
 pub(crate) use close::{CloseSummary, CloseTarget};
+pub(crate) use commands::TabRequest;
 use containers::ContainerCliTracker;
 pub(crate) use containers::LifecycleCommand;
+use control::ControlHost;
 use git::GitHost;
 pub(crate) use git::{BranchChoice, GitLoad};
 pub(crate) use notices::{LoggedNotice, Notice, NoticeLog};
@@ -75,6 +79,9 @@ pub(crate) struct Startup {
 pub(crate) enum ModelEvent {
     /// Dar foco de teclado a la terminal (creándola si hace falta).
     FocusTerminal(TerminalId),
+    /// Lo visible no tiene terminal: quitar el teclado a la que lo tuviera,
+    /// que puede seguir viva en un proyecto oculto.
+    FocusWorkspace,
     /// El tema o las fuentes cambiaron: re-estilar terminales.
     AppearanceChanged,
     /// Se volvió a leer `config.toml` (`disk_text` / `disk_config`).
@@ -148,6 +155,8 @@ pub(crate) struct AppModel {
     resume: ResumeTracker,
     /// Login SSH con modal.
     askpass: AskpassHost,
+    /// Control desde las terminales con `axf`.
+    control: ControlHost,
     /// La salida está en marcha.
     quitting: bool,
     /// Ruta de un enlace que el explorador debe revelar.
@@ -210,6 +219,7 @@ impl AppModel {
             launched: HashMap::new(),
             resume: ResumeTracker::default(),
             askpass: AskpassHost::default(),
+            control: ControlHost::default(),
             quitting: false,
             pending_reveal: None,
             #[cfg(feature = "studio")]
@@ -238,6 +248,8 @@ impl AppModel {
     /// Primer foco tras abrir la ventana: abre las carpetas recibidas, o la
     /// terminal restaurada, o una nueva si el workspace está vacío.
     pub(crate) fn start(&mut self, window: &mut axf_ui::gpui::Window, cx: &mut Context<'_, Self>) {
+        // Antes de crear terminales: cada una lleva su token.
+        self.start_control(window, cx);
         let folders = std::mem::take(&mut self.pending_folders);
         let opened = !folders.is_empty();
         for folder in folders {

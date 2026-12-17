@@ -1,7 +1,7 @@
 # Axfterm (reescritura) — workspace.
 #
 # Grafo de dependencias permitido (ver AGENTS.md):
-#   app       -> {ui, term_view, core, workspace, agents, config, files, containers, ports, git}
+#   app       -> {ui, term_view, core, workspace, agents, config, files, containers, ports, git, askpass, control}
 #   term_view -> {core, ui}
 #   workspace -> {config, core}
 #   files     -> {config, core}
@@ -9,7 +9,10 @@
 #   git       -> {files}
 #   agents    : sin dependencias internas (la app traduce ProgramStatus)
 #   ports     : sin dependencias internas
-#   askpass   : sin dependencias internas
+#   ipc       : sin dependencias internas
+#   askpass   -> {ipc}
+#   control   -> {ipc}
+#   cli       -> {control}   (binario `axf`)
 #   ui        : sin dependencias internas
 #   core, config: sin dependencias internas
 #
@@ -69,6 +72,8 @@ windows-sys = { version = "=0.61.2", features = [
 zeroize = "1"
 # Tokens y nombres de pipe aleatorios del askpass.
 getrandom = "0.3"
+# Argumentos del CLI `axf`.
+clap = { version = "4.6", features = ["derive"] }
 # Solo build-dependency de `axfterm`: icono y metadatos del `.exe` (rc.exe).
 winresource = { version = "=0.1.34", default-features = false }
 
@@ -83,6 +88,8 @@ axf_containers = { path = "crates/containers" }
 axf_git = { path = "crates/git" }
 axf_ports = { path = "crates/ports" }
 axf_askpass = { path = "crates/askpass" }
+axf_ipc = { path = "crates/ipc" }
+axf_control = { path = "crates/control" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

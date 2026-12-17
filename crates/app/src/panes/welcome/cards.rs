@@ -196,10 +196,9 @@ pub(super) fn profile_card(
         .into_any_element()
 }
 
-/// Fila de un proyecto reciente: abre una terminal en su raíz.
+/// Fila de otro proyecto: lo selecciona.
 pub(super) fn project_row(
     model: &Entity<AppModel>,
-    pane: PaneId,
     project: ProjectId,
     name: String,
     root: String,
@@ -220,7 +219,7 @@ pub(super) fn project_row(
         .hover(move |this| this.bg(ui.ghost_hover))
         .on_click(move |_, window, cx| {
             model.update(cx, |model, cx| {
-                model.new_tab(Some(project), None, Some(pane), window, cx);
+                model.select_project(project, window, cx);
             });
         })
         .child(

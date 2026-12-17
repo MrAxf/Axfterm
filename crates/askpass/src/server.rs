@@ -6,18 +6,17 @@
 //! Ctrl+C), se avisa con [`AskpassEvent::Gone`] para cerrar el modal.
 
 use std::io::BufReader;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
+use axf_ipc::{Connection, Listener, Token, TokenRegistry};
 use zeroize::Zeroizing;
 
 use crate::AskpassError;
-use crate::pipe::{self, Connection, Listener};
 use crate::protocol::{self, Reply, Request};
-use crate::token::{Token, random_hex};
 
 /// Cada cuánto comprueba una conexión en espera si su cliente sigue vivo.
 const LIVENESS_POLL: Duration = Duration::from_millis(250);
@@ -90,25 +89,22 @@ impl AskpassRequest {
     }
 }
 
-/// Tokens vigentes con su etiqueta.
-type Registry = Arc<Mutex<Vec<(Token, u64)>>>;
-
 /// Servidor en marcha.
 #[derive(Debug)]
 pub struct AskpassServer {
     endpoint: String,
-    registry: Registry,
+    registry: TokenRegistry,
     events: Receiver<AskpassEvent>,
 }
 
 impl AskpassServer {
     /// Crea el canal y arranca el hilo que acepta clientes.
     pub fn start() -> Result<Self, AskpassError> {
-        let endpoint = pipe::endpoint_name(&random_hex(8)?);
+        let endpoint = axf_ipc::endpoint_name("askpass")?;
         let listener = Listener::bind(&endpoint)?;
-        let registry: Registry = Arc::default();
+        let registry = TokenRegistry::default();
         let (sender, events) = async_channel::unbounded();
-        let accept_registry = Arc::clone(&registry);
+        let accept_registry = registry.clone();
         std::thread::Builder::new()
             .name("axf-askpass".into())
             .spawn(move || accept_loop(listener, accept_registry, sender))?;
@@ -131,22 +127,16 @@ impl AskpassServer {
 
     /// Token nuevo para la etiqueta `tag` (la pestaña).
     pub fn register(&self, tag: u64) -> Result<Token, AskpassError> {
-        let token = Token::random()?;
-        self.lock().push((token.clone(), tag));
-        Ok(token)
+        Ok(self.registry.register(tag)?)
     }
 
     /// Retira los tokens de la etiqueta `tag`.
     pub fn unregister(&self, tag: u64) {
-        self.lock().retain(|(_, owner)| *owner != tag);
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(Token, u64)>> {
-        self.registry.lock().unwrap_or_else(PoisonError::into_inner)
+        self.registry.unregister(tag);
     }
 }
 
-fn accept_loop(mut listener: Listener, registry: Registry, events: Sender<AskpassEvent>) {
+fn accept_loop(mut listener: Listener, registry: TokenRegistry, events: Sender<AskpassEvent>) {
     let ids = Arc::new(AtomicU64::new(1));
     loop {
         if events.is_closed() {
@@ -154,7 +144,7 @@ fn accept_loop(mut listener: Listener, registry: Registry, events: Sender<Askpas
         }
         match listener.accept() {
             Ok(connection) => {
-                let registry = Arc::clone(&registry);
+                let registry = registry.clone();
                 let events = events.clone();
                 let ids = Arc::clone(&ids);
                 let spawned = std::thread::Builder::new()
@@ -172,25 +162,13 @@ fn accept_loop(mut listener: Listener, registry: Registry, events: Sender<Askpas
     }
 }
 
-/// Etiqueta del token, comparando con todos sin cortocircuito.
-fn tag_of(registry: &Registry, token: &str) -> Option<u64> {
-    let tokens = registry.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut found = None;
-    for (candidate, tag) in tokens.iter() {
-        if candidate.matches(token) {
-            found = Some(*tag);
-        }
-    }
-    found
-}
-
 fn serve(
     connection: &Connection,
-    registry: &Registry,
+    registry: &TokenRegistry,
     events: &Sender<AskpassEvent>,
     ids: &AtomicU64,
 ) {
-    let mut file = &connection.0;
+    let mut file = connection.file();
     let request: Request = match protocol::read_line(&mut BufReader::new(file)) {
         Ok(request) => request,
         Err(error) => {
@@ -207,7 +185,7 @@ fn serve(
             },
         );
     };
-    let tag = match tag_of(registry, &request.token) {
+    let tag = match registry.tag_of(&request.token) {
         Some(tag) if protocol::supported(&request) => tag,
         _ => {
             tracing::debug!("askpass: petición sin token válido");
@@ -308,7 +286,7 @@ mod tests {
         let server = AskpassServer::start().expect("servidor");
         let token = server.register(3).expect("token");
         {
-            let mut file = pipe::connect(server.endpoint()).expect("conecta");
+            let mut file = axf_ipc::connect(server.endpoint()).expect("conecta");
             protocol::write_line(
                 &mut file,
                 &Request::new(token.as_str().to_owned(), "Password: ".into()),

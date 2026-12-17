@@ -61,6 +61,13 @@ impl Pane {
         self.tabs.insert(index, tab);
         self.active = Some(tab);
     }
+
+    /// Añade una pestaña al final sin quitar la activa; si el panel estaba
+    /// vacío, es la activa.
+    pub(crate) fn push_tab_background(&mut self, tab: TabId) {
+        self.tabs.push(tab);
+        self.active.get_or_insert(tab);
+    }
 }
 
 #[cfg(test)]

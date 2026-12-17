@@ -86,8 +86,9 @@ fn chip(cx: &App) -> impl IntoElement {
         .child(concat!("Terminal workspace · v", env!("CARGO_PKG_VERSION")))
 }
 
-/// Cabecera completa: halo, logotipo y lema.
-pub(super) fn hero(cx: &App) -> impl IntoElement {
+/// Cabecera completa: halo, logotipo y el proyecto en el que se abrirán las
+/// terminales (o el lema si no hay ninguno).
+pub(super) fn hero(project: Option<String>, cx: &App) -> impl IntoElement {
     let metrics = theme::metrics(cx);
     let ui = theme::tokens(cx);
     // Dos capas: un núcleo más intenso y un aura amplia y tenue.
@@ -126,6 +127,9 @@ pub(super) fn hero(cx: &App) -> impl IntoElement {
                 .text_size(metrics.text_base())
                 .text_center()
                 .text_color(ui.muted)
-                .child("Tus terminales por proyecto, con tus agentes a la vista."),
+                .child(match project {
+                    Some(name) => format!("«{name}» aún no tiene terminales abiertas."),
+                    None => "Tus terminales por proyecto, con tus agentes a la vista.".to_owned(),
+                }),
         )
 }
