@@ -273,7 +273,31 @@ impl CommitWizard {
             } else {
                 String::new()
             },
-            footers: self.footers.clone(),
+            footers: with_pending(&self.footers, self.pending_footer(cx)),
+        }
+    }
+
+    /// Footer escrito en los campos sin haber pulsado Enter (`None` si
+    /// ambos están vacíos).
+    fn pending_footer(&self, cx: &App) -> Option<Footer> {
+        let token = self.footer_token.read(cx).value().trim().to_owned();
+        let value = self.footer_value.read(cx).value().trim().to_owned();
+        (!token.is_empty() || !value.is_empty()).then_some(Footer { token, value })
+    }
+
+    /// Pasa a la lista el footer escrito si está completo y vacía los
+    /// campos. Devuelve si lo añadió.
+    fn commit_pending_footer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
+        match self.pending_footer(cx) {
+            Some(footer) if !footer.token.is_empty() && !footer.value.is_empty() => {
+                self.footers.push(footer);
+                for input in [&self.footer_token, &self.footer_value] {
+                    input.update(cx, |input, cx| input.set_value("", window, cx));
+                }
+                cx.notify();
+                true
+            }
+            _ => false,
         }
     }
 
@@ -351,6 +375,9 @@ impl CommitWizard {
                     .map_or(0, |index| index + 1);
             }
             Step::Icon => self.emoji_chosen = true,
+            Step::Footers => {
+                self.commit_pending_footer(window, cx);
+            }
             Step::Description if self.description.read(cx).value().trim().is_empty() => return,
             Step::Preview => {
                 self.confirm(window, cx);
@@ -413,18 +440,14 @@ impl CommitWizard {
     }
 
     fn footer_value_enter(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let token = self.footer_token.read(cx).value().trim().to_owned();
-        let value = self.footer_value.read(cx).value().trim().to_owned();
-        match (token.is_empty(), value.is_empty()) {
+        let token = self.footer_token.read(cx).value().trim().is_empty();
+        let value = self.footer_value.read(cx).value().trim().is_empty();
+        match (token, value) {
             (true, true) => self.advance(window, cx),
             (false, false) => {
-                self.footers.push(Footer { token, value });
-                for input in [&self.footer_token, &self.footer_value] {
-                    input.update(cx, |input, cx| input.set_value("", window, cx));
-                }
+                self.commit_pending_footer(window, cx);
                 self.footer_token
                     .update(cx, |input, cx| input.focus(window, cx));
-                cx.notify();
             }
             (true, false) => self
                 .footer_token
@@ -439,6 +462,11 @@ impl CommitWizard {
             cx.notify();
         }
     }
+}
+
+/// Footers añadidos más el que está a medio escribir, al final.
+fn with_pending(footers: &[Footer], pending: Option<Footer>) -> Vec<Footer> {
+    footers.iter().cloned().chain(pending).collect()
 }
 
 impl CommitWizard {
@@ -879,5 +907,24 @@ mod tests {
         assert_eq!(Step::BreakingNote.previous(true), Some(Step::Breaking));
         assert_eq!(Step::Preview.index(true), 8);
         assert_eq!(Step::count(true), 9);
+    }
+
+    #[test]
+    fn pending_footer_goes_into_the_message() {
+        let added = Footer {
+            token: "Refs".into(),
+            value: "#1".into(),
+        };
+        let pending = Footer {
+            token: "Closes".into(),
+            value: "#2".into(),
+        };
+        let draft = ConventionalCommit {
+            kind: "fix".into(),
+            description: "corrige".into(),
+            footers: with_pending(&[added], Some(pending)),
+            ..ConventionalCommit::default()
+        };
+        assert!(draft.message().ends_with("\n\nRefs: #1\nCloses: #2\n"));
     }
 }

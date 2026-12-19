@@ -681,7 +681,7 @@ impl GitView {
         };
         let stat = stats.get(&file.path).copied().flatten();
         let badge = match group {
-            Group::Untracked => Badge::Untracked,
+            _ if file.kind == axf_git::StatusKind::Untracked => Badge::Untracked,
             Group::Conflicts => Badge::Conflict,
             Group::Staged | Group::Changes => match file.change_in(group) {
                 axf_git::Change::Deleted => Badge::Deleted,

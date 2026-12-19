@@ -172,9 +172,9 @@ mod tests {
     }
 
     #[test]
-    fn untracked_group_can_be_discarded() {
+    fn changes_group_can_be_discarded() {
         let labels = labels(Row::Group {
-            group: Group::Untracked,
+            group: Group::Changes,
             count: 2,
             expanded: true,
         });

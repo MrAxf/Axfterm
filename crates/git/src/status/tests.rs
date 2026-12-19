@@ -70,7 +70,7 @@ fn files_fall_into_groups() {
     assert_eq!(groups[2], [Group::Staged, Group::Changes]);
     assert_eq!(groups[3], [Group::Staged]);
     assert_eq!(groups[6], [Group::Conflicts]);
-    assert_eq!(groups[7], [Group::Untracked]);
+    assert_eq!(groups[7], [Group::Changes]);
 }
 
 #[test]

@@ -33,9 +33,9 @@ impl RowAction {
     /// La acción tiene sentido en `group`.
     pub(crate) fn applies(self, group: Group) -> bool {
         match self {
-            Self::Stage => matches!(group, Group::Changes | Group::Untracked | Group::Conflicts),
+            Self::Stage => matches!(group, Group::Changes | Group::Conflicts),
             Self::Unstage => group == Group::Staged,
-            Self::Discard => matches!(group, Group::Changes | Group::Untracked),
+            Self::Discard => group == Group::Changes,
             Self::OpenDiff | Self::ToggleStage | Self::OpenFile | Self::Reveal | Self::CopyPath => {
                 true
             }
@@ -370,6 +370,6 @@ mod tests {
         assert!(RowAction::Unstage.applies(Group::Staged));
         assert!(!RowAction::Discard.applies(Group::Staged));
         assert!(!RowAction::Discard.applies(Group::Conflicts));
-        assert!(RowAction::Discard.applies(Group::Untracked));
+        assert!(RowAction::Discard.applies(Group::Changes));
     }
 }

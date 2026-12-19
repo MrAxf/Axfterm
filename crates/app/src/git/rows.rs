@@ -304,11 +304,10 @@ mod tests {
             [
                 (Group::Conflicts, 1),
                 (Group::Staged, 1),
-                (Group::Changes, 2),
-                (Group::Untracked, 2)
+                (Group::Changes, 4)
             ]
         );
-        assert_eq!(rows.len(), 4 + 6);
+        assert_eq!(rows.len(), 3 + 6);
     }
 
     #[test]
@@ -318,7 +317,7 @@ mod tests {
         let rows = build(&status, &collapsed, &CollapsedDirs::new(), None, false).rows;
         assert!(rows.contains(&Row::Group {
             group: Group::Changes,
-            count: 2,
+            count: 4,
             expanded: false
         }));
         assert!(!rows.iter().any(|row| matches!(
@@ -346,15 +345,7 @@ mod tests {
         )
         .rows;
         let keys: Vec<String> = rows.iter().map(|row| row.key(&status, &[])).collect();
-        assert_eq!(
-            keys,
-            [
-                "g:changes",
-                "f:changes:src/b.rs",
-                "g:untracked",
-                "f:untracked:gen/"
-            ]
-        );
+        assert_eq!(keys, ["g:changes", "f:changes:src/b.rs", "f:changes:gen/"]);
     }
 
     const TREE: &str = concat!(
@@ -396,9 +387,8 @@ mod tests {
                 "3 f:changes:crates/app/src/main.rs",
                 "2 d:changes:crates/ui",
                 "3 f:changes:crates/ui/lib.rs",
+                "1 f:changes:gen/",
                 "1 f:changes:README.md",
-                "0 g:untracked",
-                "1 f:untracked:gen/",
             ]
         );
         let status = parse(TREE);

@@ -94,13 +94,13 @@ pub fn diff_args(file: &FileStatus, group: Group, info: &RepoInfo, pager: &str) 
         args.extend(["-c".into(), format!("core.pager={pager}")]);
     }
     args.extend(["diff".into(), "--color=always".into()]);
+    if file.kind == StatusKind::Untracked {
+        // `--no-index` no admite pathspecs: ruta vista desde el cwd.
+        let path = info.from_project(file.path.trim_end_matches('/'));
+        args.extend(["--no-index".into(), "--".into(), "/dev/null".into(), path]);
+        return args;
+    }
     match group {
-        Group::Untracked => {
-            // `--no-index` no admite pathspecs: ruta vista desde el cwd.
-            let path = info.from_project(file.path.trim_end_matches('/'));
-            args.extend(["--no-index".into(), "--".into(), "/dev/null".into(), path]);
-            return args;
-        }
         Group::Staged => args.extend(["--cached".into(), "-M".into()]),
         Group::Changes | Group::Conflicts => {}
     }
@@ -249,7 +249,7 @@ mod tests {
         );
         let untracked = file("docs/nuevo.md", StatusKind::Untracked);
         assert_eq!(
-            diff_args(&untracked, Group::Untracked, &info("crates/app"), "")[3..],
+            diff_args(&untracked, Group::Changes, &info("crates/app"), "")[3..],
             [
                 "--no-index".to_owned(),
                 "--".into(),

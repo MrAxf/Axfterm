@@ -103,20 +103,13 @@ pub enum Group {
     Conflicts,
     /// Cambios en el índice.
     Staged,
-    /// Cambios sin preparar en archivos con seguimiento.
+    /// Cambios sin preparar, incluidos los archivos nuevos sin seguimiento.
     Changes,
-    /// Archivos nuevos sin seguimiento.
-    Untracked,
 }
 
 impl Group {
     /// Todos, en orden.
-    pub const ALL: [Self; 4] = [
-        Self::Conflicts,
-        Self::Staged,
-        Self::Changes,
-        Self::Untracked,
-    ];
+    pub const ALL: [Self; 3] = [Self::Conflicts, Self::Staged, Self::Changes];
 
     /// Título del grupo.
     pub fn label(self) -> &'static str {
@@ -124,7 +117,6 @@ impl Group {
             Self::Conflicts => "Conflictos",
             Self::Staged => "Preparados",
             Self::Changes => "Cambios",
-            Self::Untracked => "Sin seguimiento",
         }
     }
 
@@ -134,7 +126,6 @@ impl Group {
             Self::Conflicts => "conflicts",
             Self::Staged => "staged",
             Self::Changes => "changes",
-            Self::Untracked => "untracked",
         }
     }
 }
@@ -189,7 +180,7 @@ impl FileStatus {
     pub fn groups(&self) -> Vec<Group> {
         match self.kind {
             StatusKind::Unmerged => vec![Group::Conflicts],
-            StatusKind::Untracked => vec![Group::Untracked],
+            StatusKind::Untracked => vec![Group::Changes],
             StatusKind::Ordinary | StatusKind::Renamed => {
                 let mut groups = Vec::with_capacity(2);
                 if self.index.is_changed() {
@@ -205,11 +196,13 @@ impl FileStatus {
 
     /// Cambio que se muestra en `group`.
     pub fn change_in(&self, group: Group) -> Change {
+        if self.kind == StatusKind::Untracked {
+            return Change::Added;
+        }
         match group {
             Group::Staged => self.index,
             Group::Changes => self.worktree,
             Group::Conflicts => Change::Unmerged,
-            Group::Untracked => Change::Added,
         }
     }
 
