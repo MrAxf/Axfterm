@@ -1,8 +1,11 @@
-//! Barra lateral: proyectos y sus terminales, con resumen de agentes, filtro
-//! por tipo (Todo/Agentes/Shells) y navegación por teclado. La búsqueda de
-//! terminales vive en la paleta de comandos.
+//! Barra lateral: proyectos y sus terminales, con filtro por tipo
+//! (Todo/Agentes/Shells) y navegación por teclado. Cada proyecto es un bloque
+//! con sus terminales; el pie abre una terminal o un agente en el proyecto
+//! actual y, al pasar el ratón por una tarjeta, una ficha a la derecha cuenta
+//! todo de ella. La búsqueda de terminales vive en la paleta de comandos.
 //!
-//! Plegada queda un raíl estrecho con su toggle y la lupa de la paleta.
+//! Plegada queda un raíl estrecho con su toggle, la lupa de la paleta y un
+//! avatar por proyecto.
 //!
 //! - `search_bar`: primera línea (toggle y buscador que abre la paleta).
 //! - `rail`: raíl de la sidebar plegada.
@@ -10,14 +13,18 @@
 //! - `detail`: textos de detalle de las tarjetas (contexto, actividad).
 //! - `card`: marco común de las tarjetas de terminal.
 //! - `shell_card` / `agent_card`: tarjeta de shell y de agente.
-//! - `render`: cabecera, filas y pie.
-//! - `agent_bar`: botones para abrir agentes, con su cuota.
+//! - `block`: bloque de un proyecto con la guía en árbol de sus terminales.
+//! - `launcher`: abrir terminal o agente (pie, `T`/`A`).
+//! - `peek`: ficha lateral de una terminal (hover o `I`).
+//! - `render`: cabecera y filas.
 //! - `reorder`: arrastrar proyectos y tarjetas (y Alt+↑/↓) para reordenar.
 
-mod agent_bar;
 mod agent_card;
+mod block;
 mod card;
 pub(crate) mod detail;
+pub(crate) mod launcher;
+pub(crate) mod peek;
 mod rail;
 mod render;
 mod reorder;
@@ -30,17 +37,19 @@ use std::time::Duration;
 use axf_agents::AgentState;
 use axf_ui::components::SurfaceExt as _;
 use axf_ui::gpui::{
-    AnyElement, Context, DragMoveEvent, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, Window, div,
+    Anchor, AnyElement, Context, DragMoveEvent, Entity, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div,
 };
 use axf_ui::theme;
 
 use crate::actions::{SIDEBAR_CONTEXT, sidebar as nav};
 use crate::model::AppModel;
 use crate::tab_info;
+use launcher::KeyboardLauncher;
+use peek::{PeekState, SharedGeometry, Slot};
 use reorder::{CardDrag, Dragged, DropTarget, ProjectDrag};
-use rows::{RowKey, SidebarFilter, SidebarRow, build_rows};
+use rows::{RowKey, SidebarFilter, SidebarRow, block_index, build_rows};
 
 /// Cada cuánto se repinta el tiempo en curso de los agentes.
 const ELAPSED_TICK: Duration = Duration::from_secs(1);
@@ -67,6 +76,12 @@ pub(crate) struct SidebarView {
     scroll: ScrollHandle,
     /// Destino de soltado bajo el puntero mientras se arrastra una fila.
     drop_target: Option<DropTarget>,
+    /// Menú del lanzador abierto con `A`.
+    launcher: Option<KeyboardLauncher>,
+    /// Límites del último pintado (sidebar, pie y tarjetas).
+    geometry: SharedGeometry,
+    /// Ficha lateral de una terminal.
+    peek: PeekState,
 }
 
 impl std::fmt::Debug for SidebarView {
@@ -114,6 +129,9 @@ impl SidebarView {
             cursor: None,
             scroll: ScrollHandle::new(),
             drop_target: None,
+            launcher: None,
+            geometry: SharedGeometry::default(),
+            peek: PeekState::default(),
         }
     }
 
@@ -127,6 +145,7 @@ impl SidebarView {
     pub(crate) fn set_collapsed(&mut self, collapsed: bool, cx: &mut Context<'_, Self>) {
         if self.collapsed != collapsed {
             self.collapsed = collapsed;
+            self.hide_peek(cx);
             cx.notify();
         }
     }
@@ -139,10 +158,7 @@ impl SidebarView {
                 .map(RowKey::Tab)
                 .or_else(|| self.rows(cx).first().map(SidebarRow::key));
         }
-        if let Some(index) = self
-            .cursor
-            .and_then(|key| self.rows(cx).iter().position(|row| row.key() == key))
-        {
+        if let Some(index) = self.cursor.and_then(|key| block_index(&self.rows(cx), key)) {
             self.scroll.scroll_to_item(index);
         }
         window.focus(&self.focus, cx);
@@ -190,9 +206,13 @@ impl SidebarView {
             Some(index) => (index as isize + delta).clamp(0, rows.len() as isize - 1) as usize,
             None => 0,
         };
-        self.cursor = Some(rows[next].key());
-        // Cada fila es un hijo directo de la lista: el índice coincide.
-        self.scroll.scroll_to_item(next);
+        let key = rows[next].key();
+        self.cursor = Some(key);
+        // La lista pinta un bloque por proyecto: se desplaza al del cursor.
+        if let Some(index) = block_index(&rows, key) {
+            self.scroll.scroll_to_item(index);
+        }
+        self.follow_cursor_peek(cx);
         cx.notify();
     }
 
@@ -228,19 +248,25 @@ impl Render for SidebarView {
         let ui = theme::tokens(cx);
         if self.collapsed {
             // Plegada solo queda el raíl, sobre el chrome.
-            return div().id("sidebar").size_full().child(rail::render(cx));
+            let rail = rail::render(&self.model, cx);
+            return div().id("sidebar").size_full().child(rail);
         }
         let rows = self.rows(cx);
         let list_focused = self.focus.is_focused(window);
         let empty = rows.is_empty();
-        let list: Vec<AnyElement> = rows
-            .iter()
-            .map(|row| {
-                let element = self.render_row(row, list_focused, cx);
-                self.reorderable_row(row, element, cx)
-            })
-            .collect();
+        let list: Vec<AnyElement> = self.render_blocks(&rows, list_focused, cx);
         let empty_state = empty.then(|| self.render_empty(cx));
+        let dock = self.render_dock(cx);
+        let launcher = self.launcher.as_ref().map(|menu| {
+            deferred(
+                anchored()
+                    .anchor(Anchor::BottomLeft)
+                    .position(menu.position)
+                    .snap_to_window()
+                    .child(menu.view.clone()),
+            )
+            .with_priority(1)
+        });
         div()
             .id("sidebar")
             .key_context(SIDEBAR_CONTEXT)
@@ -261,9 +287,21 @@ impl Render for SidebarView {
             .on_action(
                 cx.listener(|this, _: &nav::Expand, _, cx| this.set_cursor_expanded(true, cx)),
             )
-            .on_action(cx.listener(|_, _: &nav::Escape, _, cx| cx.emit(SidebarEvent::Dismiss)))
+            .on_action(cx.listener(|this, _: &nav::Escape, _, cx| {
+                this.hide_peek(cx);
+                cx.emit(SidebarEvent::Dismiss);
+            }))
+            .on_action(cx.listener(|this, _: &nav::Peek, _, cx| this.toggle_peek_at_cursor(cx)))
             .on_action(cx.listener(|this, _: &nav::MoveUp, _, cx| this.move_cursor_row(false, cx)))
             .on_action(cx.listener(|this, _: &nav::MoveDown, _, cx| this.move_cursor_row(true, cx)))
+            .on_action(cx.listener(|this, _: &nav::NewTerminal, window, cx| {
+                this.new_terminal_at_cursor(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav::Launch, window, cx| {
+                this.open_launcher_at_cursor(window, cx);
+            }))
+            .relative()
+            .child(peek::track(&self.geometry, Slot::Sidebar))
             .child(search_bar::render(cx))
             .child(self.render_header(cx))
             .child(
@@ -271,10 +309,12 @@ impl Render for SidebarView {
                     .id("sidebar-list")
                     .flex()
                     .flex_col()
-                    .gap(metrics.hairline())
+                    .gap(metrics.spacing_xs())
                     .flex_1()
                     .min_h_0()
-                    .px(metrics.spacing_xs())
+                    // Aire para el halo del bloque actual.
+                    .px(metrics.spacing_sm())
+                    .pt(metrics.spacing_xxs())
                     .pb(metrics.spacing_sm())
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
@@ -299,6 +339,7 @@ impl Render for SidebarView {
                     .children(list)
                     .children(empty_state),
             )
-            .child(self.render_agent_bar(cx))
+            .children(dock)
+            .children(launcher)
     }
 }

@@ -1,17 +1,23 @@
 //! Pestaña compacta para la tab strip de cada panel.
 //!
-//! Icono, título, punto de estado y cierre. El cierre aparece al pasar el
-//! ratón y, en la pestaña activa sin estado, siempre; con estado, el punto
-//! ocupa su carril y cede el sitio al cierre en hover. El drag, el drop y el
-//! menú contextual los añade la superficie que la contiene.
+//! Misma piel que la tarjeta de terminal de la sidebar, en horizontal: la
+//! activa del panel con foco lleva fondo y borde de acento y título en
+//! negrita; la de un panel sin foco, una tarjeta neutra; una en segundo plano
+//! que pide atención se tiñe de aviso.
+//!
+//! Icono, título, cambios del agente, punto de estado y cierre. El cierre
+//! aparece al pasar el ratón y, en la pestaña activa sin estado, siempre; con
+//! estado, el punto ocupa su carril y cede el sitio al cierre en hover. El
+//! drag, el drop, el menú contextual y la ficha los añade la superficie que
+//! la contiene.
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::gpui::prelude::FluentBuilder as _;
 use crate::gpui::{
-    App, ClickEvent, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled, Window, div,
+    App, ClickEvent, FontWeight, InteractiveElement as _, IntoElement, ParentElement, RenderOnce,
+    SharedString, StatefulInteractiveElement as _, Styled, Window, div, transparent_black,
 };
 use crate::{brand, theme};
 
@@ -34,6 +40,8 @@ pub struct TabView {
     status: Option<TabStatus>,
     closable: bool,
     full_width: bool,
+    changes: Option<(u32, u32)>,
+    text_tooltip: bool,
     on_click: Option<ClickHandler>,
     on_close: Option<ClickHandler>,
 }
@@ -50,6 +58,8 @@ impl TabView {
             status: None,
             closable: true,
             full_width: false,
+            changes: None,
+            text_tooltip: true,
             on_click: None,
             on_close: None,
         }
@@ -94,6 +104,20 @@ impl TabView {
     /// Permite cerrar.
     pub fn closable(mut self, closable: bool) -> Self {
         self.closable = closable;
+        self
+    }
+
+    /// Líneas añadidas y quitadas por el agente de la pestaña: chip
+    /// «+N −M» como el de la tarjeta de la sidebar.
+    pub fn changes(mut self, changes: Option<(u32, u32)>) -> Self {
+        self.changes = changes;
+        self
+    }
+
+    /// La superficie muestra su propia ficha al pasar el ratón: sin tooltip
+    /// de texto.
+    pub fn detail_on_hover(mut self) -> Self {
+        self.text_tooltip = false;
         self
     }
 
@@ -149,7 +173,26 @@ impl RenderOnce for TabView {
             .overflow_hidden()
             .whitespace_nowrap()
             .text_ellipsis()
+            .when(focused, |this| this.font_weight(FontWeight::SEMIBOLD))
             .child(self.title.clone());
+
+        // Chip de cambios del agente, igual que en la tarjeta de la sidebar.
+        let changes = self.changes.map(|(added, removed)| {
+            div()
+                .flex()
+                .flex_shrink_0()
+                .gap(metrics.spacing_xxs())
+                .px(metrics.spacing_xs())
+                .rounded(metrics.radius_full())
+                .bg(ui.ghost_hover)
+                .text_size(metrics.palette_meta_size())
+                .child(div().text_color(ui.git_added).child(format!("+{added}")))
+                .child(
+                    div()
+                        .text_color(ui.git_deleted)
+                        .child(format!("\u{2212}{removed}")),
+                )
+        });
 
         // Carril final: punto de estado y/o cierre en el mismo hueco.
         let status = self.status;
@@ -189,29 +232,13 @@ impl RenderOnce for TabView {
                         .when(self.closable, |this| {
                             this.group_hover(group.clone(), |this| this.opacity(0.0))
                         })
-                        .child(StatusDot::new(status)),
+                        .child(StatusDot::new(status).plain()),
                 )
             })
             .children(close);
 
         let on_click = self.on_click.clone();
-        // Píldora: la activa se eleva (acento suave si su panel tiene el foco)
-        // y, con foco, lleva un subrayado corto de acento.
-        let selected_bg = if focused {
-            ui.accent_soft
-        } else {
-            ui.surface_raised
-        };
-        let underline = focused.then(|| {
-            div()
-                .absolute()
-                .left(metrics.spacing_sm())
-                .right(metrics.spacing_sm())
-                .bottom_0()
-                .h(metrics.selection_bar())
-                .rounded(metrics.radius_full())
-                .bg(ui.accent)
-        });
+        let attention = !active && matches!(status, Some(TabStatus::Attention));
         div()
             .id(self.id.clone())
             .group(group.clone())
@@ -226,23 +253,32 @@ impl RenderOnce for TabView {
             .max_w(metrics.tab_width())
             .when(self.full_width, |this| this.w_full().max_w_full())
             .rounded(metrics.radius_md())
+            // Borde siempre presente: activar no mueve el contenido.
+            .border_1()
+            .border_color(transparent_black())
             .cursor_pointer()
             .text_size(metrics.font_size * ControlSize::Sm.text_scale())
             .text_color(text_color)
-            .when(!self.title.is_empty(), |this| {
+            .when(self.text_tooltip && !self.title.is_empty(), |this| {
                 let label = match status {
                     Some(status) => format!("{} · {}", self.title, status.label()),
                     None => self.title.to_string(),
                 };
                 this.tooltip(tooltip::text_tooltip(label))
             })
-            .when(active, |this| this.bg(selected_bg))
+            // Activa con foco: la tarjeta activa de la sidebar.
+            .when(focused, |this| {
+                this.bg(ui.accent_soft).border_color(ui.accent_muted)
+            })
+            // Activa de un panel sin foco: tarjeta neutra, sin acento.
+            .when(active && !focused, |this| {
+                this.bg(ui.ghost_hover).border_color(ui.divider)
+            })
             // Una pestaña en segundo plano que pide atención se tiñe: el punto
             // solo es fácil de pasar por alto.
-            .when(
-                !active && matches!(status, Some(TabStatus::Attention)),
-                |this| this.bg(ui.warning_soft),
-            )
+            .when(attention, |this| {
+                this.bg(ui.warning_soft).text_color(ui.text)
+            })
             .when(!active, |this| {
                 this.hover(move |this| this.bg(ui.ghost_hover).text_color(ui.text))
                     .active(move |this| this.bg(ui.ghost_active))
@@ -252,7 +288,7 @@ impl RenderOnce for TabView {
             })
             .children(icon)
             .child(title)
+            .children(changes)
             .child(trailing)
-            .children(underline)
     }
 }

@@ -31,6 +31,7 @@ impl WorkspaceView {
         self.studio_select_project(0, window, cx);
         self.notifications = None;
         self.set_sidebar_visible(true, cx);
+        self.sidebar.update(cx, |sidebar, cx| sidebar.hide_peek(cx));
         self.model.update(cx, |model, cx| {
             model.studio_clear_notices(cx);
             model.set_preview(None, cx);
@@ -124,6 +125,12 @@ impl WorkspaceView {
         cx: &mut Context<'_, Self>,
     ) {
         self.set_sidebar_visible(false, cx);
+    }
+
+    /// Ficha lateral abierta sobre una tarjeta de agente de la sidebar.
+    pub(crate) fn studio_sidebar_peek(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.studio_peek(1, cx));
     }
 
     /// Panel derecho cerrado: solo su raíl.

@@ -372,7 +372,7 @@ impl SidebarView {
             .collect();
         if let Some(action) = step(key, down, &projects, &rows) {
             self.apply(action, cx);
-            if let Some(index) = self.rows(cx).iter().position(|row| row.key() == key) {
+            if let Some(index) = super::rows::block_index(&self.rows(cx), key) {
                 self.scroll.scroll_to_item(index);
             }
         }

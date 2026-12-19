@@ -107,6 +107,10 @@ const SCENES: &[(&str, Scene)] = &[
         Scene::Hook(WorkspaceView::studio_collapse_sidebar),
     ),
     ("dock-closed", Scene::Hook(WorkspaceView::studio_close_dock)),
+    (
+        "sidebar-peek",
+        Scene::Hook(WorkspaceView::studio_sidebar_peek),
+    ),
     ("link-hints", Scene::Hook(WorkspaceView::studio_link_hints)),
     ("find", Scene::Hook(WorkspaceView::studio_find)),
     ("ssh-dialog", Scene::Hook(WorkspaceView::studio_ssh_dialog)),

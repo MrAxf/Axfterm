@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axfterm · prototipo de sidebar</title>
+<style>
+/* Tokens: mismos nombres y derivaciones que crates/ui/src/theme/tokens.rs.
+   El tema se inyecta desde JS (THEMES) como variables base. */
+:root {
+  --fs: 13px;                       /* tamaño base: todo deriva de aquí (metrics.rs) */
+  --s0: calc(var(--fs) * .125);
+  --s1: calc(var(--fs) * .25);
+  --s2: calc(var(--fs) * .5);
+  --s3: calc(var(--fs) * .75);
+  --s4: var(--fs);
+  --s5: calc(var(--fs) * 1.5);
+  --r-sm: calc(var(--fs) * .375);
+  --r-md: calc(var(--fs) * .55);
+  --r-lg: calc(var(--fs) * .8);
+  --ctl-xs: calc(var(--fs) * 1.55);
+  --ctl-sm: calc(var(--fs) * 1.95);
+  --ctl-md: calc(var(--fs) * 2.4);
+  --icon: calc(var(--fs) * 1.1);
+  --sidebar-w: calc(var(--fs) * 23.5);
+
+  --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+}
+:root[data-dark="1"] {
+  --chrome: color-mix(in srgb, var(--bg) 70%, #000);
+  --side: color-mix(in srgb, var(--bg) 96.5%, var(--text));
+  --shadow: rgb(0 0 0 / .47);
+}
+:root[data-dark="0"] {
+  --chrome: color-mix(in srgb, var(--bg) 92.5%, var(--muted));
+  --side: color-mix(in srgb, var(--chrome) 40%, var(--bg));
+  --shadow: rgb(0 0 0 / .12);
+}
+:root {
+  --side-hover: color-mix(in srgb, var(--side) 93%, var(--text));
+  --side-active: color-mix(in srgb, var(--side) 88%, var(--text));
+  --card: color-mix(in srgb, var(--side) 95%, var(--text));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-muted: color-mix(in srgb, var(--accent) 45%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 22%, transparent);
+  --divider: color-mix(in srgb, var(--text) 7%, transparent);
+  --ghost-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --ghost-active: color-mix(in srgb, var(--text) 13%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 15%, transparent);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 400 var(--fs)/1.35 var(--ui-font);
+  color: var(--text);
+  background: #10151b;
+  display: flex; gap: var(--s5); padding: var(--s5);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { display: block; flex-shrink: 0; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ---------- Ventana ---------- */
+.window {
+  flex: 1; min-width: 0; max-width: 1180px; height: min(860px, calc(100vh - 2 * var(--s5)));
+  display: flex; flex-direction: column;
+  background: var(--chrome); border-radius: var(--r-lg);
+  box-shadow: 0 20px 60px var(--shadow), 0 0 0 1px var(--divider);
+  overflow: hidden;
+}
+.titlebar { height: var(--ctl-md); display: flex; align-items: center; padding: 0 var(--s3); gap: var(--s2); color: var(--subtle); font-size: calc(var(--fs) * .9); }
+.titlebar b { color: var(--muted); font-weight: 600; }
+.titlebar .dots { margin-left: auto; display: flex; gap: var(--s4); }
+.titlebar .dots span { width: 10px; height: 1.5px; background: var(--subtle); }
+.body { flex: 1; min-height: 0; display: flex; gap: var(--s1); padding: 0 var(--s1) var(--s1); }
+
+/* ---------- Sidebar ---------- */
+.sidebar {
+  width: var(--sidebar-w); flex-shrink: 0; display: flex; flex-direction: column;
+  background: var(--side); border-radius: var(--r-lg); overflow: hidden;
+  transition: width .18s ease;
+}
+.sidebar.collapsed { width: calc(var(--ctl-md) + var(--s2)); }
+.full { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.sidebar.collapsed .full { display: none; }
+.sidebar:not(.collapsed) .rail { display: none; }
+
+.topbar { display: flex; gap: var(--s1); padding: var(--s2) var(--s2) 0; align-items: center; }
+.icon-btn {
+  width: var(--ctl-sm); height: var(--ctl-sm); border-radius: var(--r-md);
+  display: grid; place-items: center; color: var(--muted);
+}
+.icon-btn:hover { background: var(--ghost-hover); color: var(--text); }
+.icon-btn:active { background: var(--ghost-active); }
+.icon-btn.xs { width: var(--ctl-xs); height: var(--ctl-xs); border-radius: var(--r-sm); }
+.search {
+  flex: 1; height: var(--ctl-sm); display: flex; align-items: center; gap: var(--s2);
+  padding: 0 var(--s1) 0 var(--s2); border-radius: var(--r-md);
+  background: var(--ghost-hover); color: var(--subtle); text-align: left;
+}
+.search:hover { background: var(--ghost-active); color: var(--muted); }
+.search span { flex: 1; }
+kbd {
+  font: 500 calc(var(--fs) * .78)/1 var(--ui-font); color: var(--muted);
+  padding: var(--s0) var(--s1); border-radius: var(--r-sm);
+  background: var(--divider); border: 1px solid var(--divider); white-space: nowrap;
+}
+
+.head { padding: var(--s3) var(--s2) var(--s2); display: flex; flex-direction: column; gap: var(--s2); }
+.head-row { display: flex; align-items: center; gap: var(--s0); padding-left: var(--s2); }
+.head-row h2 { flex: 1; margin: 0; font-size: var(--fs); font-weight: 600; color: var(--muted); }
+.add-menu { position: relative; display: flex; border-radius: var(--r-md); }
+.add-menu:hover { box-shadow: inset 0 0 0 1px var(--divider); }
+.add-menu > .icon-btn { border-radius: var(--r-md) 0 0 var(--r-md); }
+.add-menu > .icon-btn.chev { width: calc(var(--ctl-sm) * .62); border-radius: 0 var(--r-md) var(--r-md) 0; position: relative; }
+.add-menu:hover > .icon-btn.chev::before { content: ""; position: absolute; left: 0; top: 25%; bottom: 25%; width: 1px; background: var(--divider); }
+.add-menu > .icon-btn.chev[aria-expanded="true"] { background: var(--ghost-active); color: var(--text); }
+.menu {
+  position: absolute; right: 0; top: calc(100% + var(--s1)); z-index: 20; min-width: 190px;
+  background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-md);
+  box-shadow: 0 8px 24px var(--shadow); padding: var(--s1); display: none;
+}
+.menu.open { display: block; }
+.menu button { width: 100%; display: flex; align-items: center; gap: var(--s2); padding: var(--s2); border-radius: var(--r-sm); text-align: left; }
+.menu button:hover { background: var(--ghost-hover); }
+
+.filters { display: flex; gap: var(--s1); }
+.filter {
+  height: var(--ctl-xs); padding: 0 var(--s3); border-radius: 999px;
+  display: flex; align-items: center; gap: var(--s1); color: var(--muted);
+  border: 1px solid var(--divider);
+}
+.filter:hover { background: var(--ghost-hover); color: var(--text); }
+.filter[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-muted); color: var(--text); }
+.filter .n { color: var(--subtle); font-size: calc(var(--fs) * .85); }
+.filter[aria-pressed="true"] .n { color: var(--muted); }
+
+.list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s1) var(--s2) var(--s3); display: flex; flex-direction: column; gap: var(--s1); outline: none; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+
+/* Proyecto como bloque */
+.project { border-radius: var(--r-lg); border: 1px solid transparent; }
+.project.current {
+  background: var(--card); border-color: var(--accent-muted);
+  box-shadow: 0 0 0 3px var(--glow);
+}
+.project.open:not(.current) { background: color-mix(in srgb, var(--card) 55%, transparent); }
+
+.prow {
+  position: relative; display: flex; align-items: center; gap: var(--s2);
+  min-height: var(--ctl-md); padding: 0 var(--s1) 0 0; border-radius: var(--r-lg); cursor: pointer;
+}
+.prow:hover { background: var(--side-hover); }
+.project.current .prow:hover { background: var(--ghost-hover); }
+.disclosure { width: var(--ctl-xs); height: var(--ctl-xs); display: grid; place-items: center; color: var(--subtle); border-radius: var(--r-sm); margin-left: var(--s0); }
+.disclosure:hover { color: var(--text); background: var(--ghost-hover); }
+.disclosure svg { transition: transform .15s ease; }
+.project.open .disclosure svg { transform: rotate(90deg); }
+.disclosure.none { visibility: hidden; }
+.pname { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--s2); }
+.pname b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project:not(.current) .pname b { color: color-mix(in srgb, var(--text) 85%, var(--side)); }
+.branch { display: inline-flex; align-items: center; gap: 3px; color: var(--subtle); font-size: calc(var(--fs) * .88); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.picon { color: var(--muted); }
+.project.current .picon { color: var(--accent); }
+.trail { position: relative; display: flex; align-items: center; justify-content: flex-end; height: var(--ctl-xs); min-width: calc(var(--ctl-xs) * 2 + var(--s0)); }
+.count { min-width: var(--ctl-xs); height: calc(var(--fs) * 1.35); padding: 0 var(--s2); border-radius: 999px; display: grid; place-items: center; background: var(--ghost-hover); color: var(--muted); font-size: calc(var(--fs) * .82); }
+.pactions { position: absolute; inset: 0; display: flex; justify-content: flex-end; gap: var(--s0); visibility: hidden; }
+.prow:hover .pactions, .prow.cursor .pactions { visibility: visible; }
+.prow:hover .count, .prow.cursor .count, .prow:hover .pdot, .prow.cursor .pdot { visibility: hidden; }
+/* Cursor de teclado en la cabecera: un fondo, sin anillo. El bloque del
+   proyecto ya lleva su borde; un segundo contorno dentro chocaba. */
+.prow.cursor, .project.current .prow.cursor { background: var(--ghost-active); }
+.prow.cursor .pname b { color: var(--text); }
+
+/* Pie de la sidebar: abrir terminal o agente en el proyecto actual */
+.dock { position: relative; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--s1); padding: var(--s2); border-top: 1px solid var(--divider); }
+.dock .agents { display: flex; align-items: center; gap: 1px; }
+.split { display: flex; border-radius: var(--r-md); background: var(--accent); color: var(--accent-text); }
+.split button { height: var(--ctl-sm); display: grid; place-items: center; }
+.split .main { width: var(--ctl-sm); border-radius: var(--r-md) 0 0 var(--r-md); }
+.split .more { width: var(--ctl-xs); border-left: 1px solid color-mix(in srgb, var(--accent-text) 22%, transparent); border-radius: 0 var(--r-md) var(--r-md) 0; }
+.split button:hover, .split .more[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 85%, var(--text)); }
+.agent-btn { position: relative; width: calc(var(--fs) * 2.05); height: calc(var(--fs) * 2.05); border-radius: 999px; display: grid; place-items: center; }
+.agent-btn:hover { background: var(--ghost-hover); }
+.agent-btn > * { grid-area: 1 / 1; }
+.agent-btn .ring { width: 100%; height: 100%; transform: rotate(-90deg); }
+.agent-btn .ring circle { fill: none; stroke-width: 1.5; }
+
+/* Lanzador completo: popover que sube desde el pie */
+.launcher { position: absolute; left: var(--s2); right: var(--s2); bottom: calc(100% + var(--s1)); z-index: 20; padding: var(--s2); border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border); box-shadow: 0 6px 18px var(--shadow); animation: reveal .16s ease-out; }
+@keyframes reveal { from { opacity: 0; transform: translateY(-4px); } }
+.launcher { animation-name: rise; }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+.lsearch { width: 100%; height: var(--ctl-sm); border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; padding: 0 var(--s2); }
+.lsearch::placeholder { color: var(--subtle); }
+.lsearch:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--glow); }
+.lgroup { margin-top: var(--s2); }
+.lgroup.grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--s1); }
+.lgroup.grid h3 { grid-column: 1 / -1; }
+.lgroup.grid .quota { width: 28px; }
+.lgroup h3 { margin: 0 0 var(--s1) var(--s1); font-size: calc(var(--fs) * .85); font-weight: 600; color: var(--subtle); }
+.litem { width: 100%; display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s2); min-height: var(--ctl-sm); border-radius: var(--r-sm); text-align: left; }
+.litem:hover { background: var(--ghost-hover); }
+.litem.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-muted); }
+.litem .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.litem { min-height: var(--ctl-xs); }
+.litem .hint { color: var(--subtle); font-size: calc(var(--fs) * .85); }
+.quota { width: 44px; height: 4px; border-radius: 2px; background: var(--divider); overflow: hidden; }
+.quota i { display: block; height: 100%; border-radius: 2px; }
+.lempty { padding: var(--s3) var(--s2); color: var(--subtle); }
+.lfoot { display: flex; gap: var(--s3); margin-top: var(--s2); padding: var(--s2) var(--s1) 0; border-top: 1px solid var(--divider); color: var(--subtle); font-size: calc(var(--fs) * .82); }
+
+/* Terminales dentro del bloque, unidas por una guía */
+/* Guía en árbol: baja desde el icono del proyecto y entra en cada tarjeta
+   con un codo redondeado; termina en la última tarjeta, no al fondo del
+   bloque. El codo de la tarjeta activa se pinta en acento. */
+.tabs {
+  --guide-x: calc(var(--s0) + var(--ctl-xs) / 2);
+  --elbow: calc(var(--fs) * .7);
+  --guide-gap: var(--s1);
+  --tab-gap: 3px;
+  padding: var(--s0) var(--s1) var(--s2) calc(var(--guide-x) + var(--elbow) + var(--guide-gap));
+  margin-left: -1px;
+  display: flex; flex-direction: column; gap: var(--tab-gap);
+}
+.tabs .tcard::before, .tabs .tcard:not(:last-child)::after {
+  content: ""; position: absolute; pointer-events: none;
+  left: calc(-1 * (var(--elbow) + var(--guide-gap)) - 1px);
+  border-left: 1.5px solid var(--border-strong);
+}
+.tabs .tcard::before {
+  top: calc(-1 * var(--tab-gap)); height: calc(50% + var(--tab-gap));
+  width: var(--elbow);
+  border-bottom: 1.5px solid var(--border-strong);
+  border-bottom-left-radius: var(--r-md);
+}
+.tabs .tcard:first-child::before { top: calc(-1 * var(--s0) - var(--s1)); height: calc(50% + var(--s0) + var(--s1)); }
+.tabs .tcard:not(:last-child)::after { top: 50%; bottom: calc(-1 * var(--tab-gap) - 1px); }
+.tabs .tcard.active::before { border-color: var(--accent); }
+.tabs .tcard.attention:not(.active)::before { border-color: color-mix(in srgb, var(--warning) 60%, transparent); }
+.tabs.add-gap { padding-top: var(--s0); }
+.tcard {
+  position: relative; display: grid; grid-template-columns: var(--icon) 1fr auto; column-gap: var(--s2); row-gap: 1px;
+  align-items: center; padding: var(--s2) var(--s2); border-radius: var(--r-md); cursor: pointer; border: 1px solid transparent;
+}
+.tcard:hover { background: var(--ghost-hover); }
+.tcard.active { background: var(--accent-soft); border-color: var(--accent-muted); }
+.tcard.cursor { outline: 2px solid var(--focus); outline-offset: -2px; }
+.tcard.fresh { animation: reveal .22s ease-out; }
+.ttitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcard.active .ttitle { font-weight: 600; }
+.tside { position: relative; display: flex; align-items: center; gap: var(--s1); height: var(--ctl-xs); }
+.tcard:hover .tside, .tcard.cursor .tside { padding-right: calc(var(--ctl-xs) + var(--s0)); }
+.tclose { position: absolute; right: 0; top: 0; visibility: hidden; }
+.tcard:hover .tclose, .tcard.cursor .tclose { visibility: visible; }
+/* Segunda línea alineada con el icono: el punto ocupa su mismo carril */
+.tmeta { grid-column: 1 / 4; display: grid; grid-template-columns: var(--icon) 1fr auto; column-gap: var(--s2); align-items: center; font-size: calc(var(--fs) * .88); color: var(--subtle); min-width: 0; }
+.tmeta .lane { display: grid; place-items: center; }
+.state { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ago { color: var(--subtle); font-size: calc(var(--fs) * .85); white-space: nowrap; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; position: relative; }
+.dot.working { background: var(--info); }
+.dot.working::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid var(--info); animation: pulse 1.6s ease-out infinite; }
+@keyframes pulse { from { transform: scale(.6); opacity: .9; } to { transform: scale(1.5); opacity: 0; } }
+.dot.attention { background: var(--warning); }
+.dot.waiting { border: 1.5px solid var(--muted); }
+.dot.idle { background: var(--border-strong); }
+.dot.done { background: var(--success); }
+.state.working { color: var(--info); }
+.state.attention { color: var(--warning); }
+.state.waiting { color: var(--muted); }
+.tcard.attention:not(.active) { background: var(--warning-soft); }
+/* Ficha lateral: toda la info de la terminal, siempre a la derecha de la sidebar */
+.peek {
+  position: fixed; z-index: 30; width: calc(var(--fs) * 21.5);
+  background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-lg);
+  box-shadow: 0 12px 32px var(--shadow); padding: var(--s3);
+  opacity: 0; transform: translateX(-4px); pointer-events: none; transition: opacity .12s, transform .12s;
+}
+.peek.show { opacity: 1; transform: none; }
+.peek header { display: grid; grid-template-columns: var(--icon) 1fr; column-gap: var(--s2); align-items: center; }
+.peek header b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.peek .pstate { grid-column: 1 / 3; display: grid; grid-template-columns: var(--icon) 1fr; column-gap: var(--s2); align-items: center; margin-top: var(--s1); }
+.peek .pstate .lane { display: grid; place-items: center; }
+.peek .msg { grid-column: 2; color: var(--muted); margin-top: var(--s1); }
+.peek dl { display: grid; grid-template-columns: auto 1fr; gap: var(--s1) var(--s3); margin: var(--s3) 0 0; padding-top: var(--s3); border-top: 1px solid var(--divider); }
+.peek dt { color: var(--subtle); }
+.peek dd { margin: 0; min-width: 0; overflow-wrap: anywhere; display: flex; align-items: center; gap: var(--s2); }
+.peek dd .mono { font-family: var(--mono); font-size: calc(var(--fs) * .9); }
+.peek .add { color: var(--success); } .peek .del { color: var(--danger); }
+.peek footer { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); margin-top: var(--s3); padding-top: var(--s2); border-top: 1px solid var(--divider); color: var(--subtle); font-size: calc(var(--fs) * .82); }
+.changes { padding: 0 var(--s1); border-radius: 999px; font-size: calc(var(--fs) * .8); color: var(--success); background: color-mix(in srgb, var(--success) 14%, transparent); white-space: nowrap; }
+
+.empty-hint { padding: 0 var(--s3) var(--s2) calc(var(--ctl-xs) + var(--s2) + var(--icon) + var(--s3)); color: var(--subtle); font-size: calc(var(--fs) * .9); }
+.empty-hint button { color: var(--accent); }
+.empty-hint button:hover { text-decoration: underline; }
+.list-empty { padding: var(--s5) var(--s4); text-align: center; color: var(--muted); }
+.list-empty small { display: block; margin-top: var(--s1); color: var(--subtle); }
+
+/* Raíl plegado */
+.rail { display: flex; flex-direction: column; align-items: center; gap: var(--s1); padding: var(--s2) 0; height: 100%; }
+.rail hr { width: 60%; border: 0; border-top: 1px solid var(--divider); margin: var(--s1) 0; }
+.avatar { position: relative; width: var(--ctl-sm); height: var(--ctl-sm); border-radius: var(--r-md); display: grid; place-items: center; color: var(--muted); font-weight: 600; background: var(--ghost-hover); }
+.avatar:hover { background: var(--ghost-active); color: var(--text); }
+.avatar.current { color: var(--accent); box-shadow: 0 0 0 1px var(--accent-muted), 0 0 0 3px var(--glow); }
+.avatar .badge { position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--side); box-sizing: content-box; }
+
+/* Lienzo de terminal simulado */
+.canvas { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); border-radius: var(--r-lg); overflow: hidden; position: relative; }
+.ctabs { display: flex; gap: var(--s1); padding: var(--s1); border-bottom: 1px solid var(--divider); }
+.ctab { display: flex; align-items: center; gap: var(--s2); height: var(--ctl-sm); padding: 0 var(--s3); border-radius: 999px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-muted); }
+.term { flex: 1; padding: var(--s3) var(--s4); font: 400 calc(var(--fs) * 1.02)/1.5 var(--mono); color: var(--text); white-space: pre-wrap; overflow: hidden; }
+.term .p { color: var(--accent); }
+.term .m { color: var(--subtle); }
+.toast { position: absolute; left: 50%; bottom: var(--s5); transform: translateX(-50%); padding: var(--s2) var(--s4); border-radius: 999px; background: var(--raised); border: 1px solid var(--border); box-shadow: 0 8px 24px var(--shadow); opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast.show { opacity: 1; }
+
+/* Notas para la revisión (fuera de la ventana) */
+.notes { width: 300px; flex-shrink: 0; color: #c9d1d9; font-size: 13px; line-height: 1.5; overflow-y: auto; height: min(860px, calc(100vh - 48px)); }
+.notes h1 { font-size: 15px; margin: 0 0 4px; color: #fff; }
+.notes h2 { font-size: 13px; margin: 18px 0 6px; color: #fff; }
+.notes p, .notes li { color: #aab4c0; margin: 0 0 6px; }
+.notes ul { padding-left: 18px; margin: 0; }
+.notes .themes { display: flex; gap: 4px; margin-top: 10px; flex-wrap: wrap; }
+.notes .themes button { padding: 4px 10px; border-radius: 999px; border: 1px solid #3a4452; color: #c9d1d9; }
+.notes .themes button[aria-pressed="true"] { background: #e1efff; color: #111a24; border-color: #e1efff; }
+.notes kbd { color: #c9d1d9; background: #ffffff14; border-color: #ffffff1a; }
+
+@media (max-width: 900px) { body { flex-direction: column; } .notes { width: auto; height: auto; } .canvas { display: none; } .window { max-width: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-panel" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 2.5v11" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2 13.5 13.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.6-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5h-9C2.6 13 2 12.3 2 11.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder-plus" viewBox="0 0 16 16"><path d="M8 13H3.5C2.6 13 2 12.3 2 11.5v-7C2 3.7 2.6 3 3.5 3h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M12 10v4.5M9.75 12.25h4.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-wsl" viewBox="0 0 16 16"><ellipse cx="8" cy="10" rx="4" ry="4.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="4.6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 14.3h2M9 14.3h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-ssh" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="11" height="4.5" rx="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="4.75" r=".8" fill="currentColor"/><circle cx="5" cy="11.25" r=".8" fill="currentColor"/></symbol>
+    <!-- Tabler Icons (MIT): terminal-2, chevron-up -->
+    <symbol id="i-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l3 3l-3 3"/><path d="M13 15l3 0"/><path d="M3 6a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z"/></symbol>
+    <symbol id="i-chev-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6 -6l6 6"/></symbol>
+    <symbol id="i-ubuntu" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.2" fill="none" stroke="#E95420" stroke-width="1.6"/><circle cx="12.6" cy="8" r="1.5" fill="#E95420"/><circle cx="5.7" cy="4" r="1.5" fill="#E95420"/><circle cx="5.7" cy="12" r="1.5" fill="#E95420"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="5" cy="4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="12" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11" cy="5.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 5.6v4.8M11 7.1c0 2.4-3 2.4-5.4 3.6" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <!-- Glifos de agentes: aproximaciones para el prototipo, no los logos -->
+    <symbol id="a-claude" viewBox="0 0 16 16"><g stroke="#D97757" stroke-width="1.7" stroke-linecap="round"><path d="M8 1.8v12.4M1.8 8h12.4M3.6 3.6l8.8 8.8M12.4 3.6l-8.8 8.8"/></g></symbol>
+    <symbol id="a-copilot" viewBox="0 0 16 16"><path d="M3 7.5c0-2.6 2.2-4.5 5-4.5s5 1.9 5 4.5v2.8c0 1.5-2.2 2.7-5 2.7s-5-1.2-5-2.7z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="6.2" cy="8.6" r="1" fill="currentColor"/><circle cx="9.8" cy="8.6" r="1" fill="currentColor"/></symbol>
+    <symbol id="a-codex" viewBox="0 0 16 16"><path d="M8 2l5.2 3v6L8 14l-5.2-3V5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 5.2l2.6 1.5v3L8 11.2 5.4 9.7v-3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+    <symbol id="a-gemini" viewBox="0 0 16 16"><path d="M8 1.5C8 5.2 10.8 8 14.5 8 10.8 8 8 10.8 8 14.5 8 10.8 5.2 8 1.5 8 5.2 8 8 5.2 8 1.5z" fill="#7BA4F7"/></symbol>
+    <symbol id="a-opencode" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="5.5" y="5.5" width="5" height="5" fill="currentColor" opacity=".55"/></symbol>
+    <symbol id="a-agy" viewBox="0 0 16 16"><path d="M3 13.5 8 2.5l5 11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="window" id="window">
+  <div class="titlebar"><b>Axfterm</b><span id="title-project"></span><div class="dots"><span></span><span></span><span></span></div></div>
+  <div class="body">
+    <aside class="sidebar" id="sidebar" aria-label="Proyectos y terminales">
+      <div class="full">
+        <div class="topbar">
+          <button class="icon-btn" data-act="collapse" title="Plegar la barra lateral (Ctrl+B)"><svg width="16" height="16"><use href="#i-panel"/></svg></button>
+          <button class="search" data-act="palette" title="Buscar terminales, proyectos y acciones"><svg width="14" height="14"><use href="#i-search"/></svg><span>Buscar…</span><kbd>Ctrl+Shift+P</kbd></button>
+        </div>
+        <div class="head">
+          <div class="head-row">
+            <h2>Proyectos</h2>
+            <div class="add-menu">
+              <button class="icon-btn" data-act="add" data-host="local" title="Añadir proyecto…"><svg width="16" height="16"><use href="#i-folder-plus"/></svg></button>
+              <button class="icon-btn chev" data-act="add-menu" title="Más opciones de proyecto" aria-label="Opciones de nuevo proyecto" aria-haspopup="menu" aria-expanded="false"><svg width="12" height="12"><use href="#i-chev-down"/></svg></button>
+              <div class="menu" id="add-menu" role="menu">
+                <button role="menuitem" data-act="add" data-host="local"><svg width="14" height="14"><use href="#i-folder"/></svg>Carpeta local…</button>
+                <button role="menuitem" data-act="add" data-host="wsl"><svg width="14" height="14"><use href="#i-wsl"/></svg>Carpeta de WSL…</button>
+                <button role="menuitem" data-act="add" data-host="ssh"><svg width="14" height="14"><use href="#i-ssh"/></svg>Carpeta por SSH…</button>
+              </div>
+            </div>
+          </div>
+          <div class="filters" id="filters" role="group" aria-label="Filtrar terminales"></div>
+        </div>
+        <div class="list" id="list" tabindex="0" aria-label="Lista de proyectos"></div>
+        <div class="dock" id="dock"></div>
+      </div>
+      <nav class="rail" id="rail" aria-label="Barra lateral plegada"></nav>
+    </aside>
+    <main class="canvas">
+      <div class="ctabs"><div class="ctab" id="ctab"></div></div>
+      <div class="term" id="term"></div>
+      <div class="toast" id="toast" role="status"></div>
+    </main>
+  </div>
+</div>
+
+<div class="peek" id="peek" role="tooltip"></div>
+
+<section class="notes">
+  <h1>Sidebar · propuesta 2</h1>
+  <p>Prototipo interactivo con datos simulados. Pasa el ratón, despliega proyectos y prueba el teclado.</p>
+  <div class="themes" id="themes"></div>
+
+  <h2>Qué cambia</h2>
+  <ul>
+    <li><b>Cada proyecto es un bloque</b> con sus terminales dentro, colgando de una guía en árbol que marca en acento la activa. El proyecto actual se marca con borde y halo de acento, no con un fondo amarillento.</li>
+    <li><b>Abrir desde el pie:</b> terminal (icono) y agentes, con su anillo de cuota, abren en el <b>proyecto actual</b>; el chevron despliega perfiles y agentes con buscador.</li>
+    <li><b>Tarjetas de dos líneas:</b> título arriba; punto (bajo el icono), estado y tiempo abajo. Sin tipo de terminal.</li>
+    <li><b>Ficha al pasar el ratón</b>, siempre a la derecha de la sidebar y de ancho fijo: perfil, proyecto, directorio, tiempos, cambios y cuota.</li>
+    <li><b>Filtro con recuentos</b> y raíl plegado con un avatar por proyecto y su aviso.</li>
+  </ul>
+
+  <h2>Teclado (lista enfocada)</h2>
+  <ul>
+    <li><kbd>↑</kbd> <kbd>↓</kbd> moverse · <kbd>←</kbd> <kbd>→</kbd> plegar/desplegar</li>
+    <li><kbd>Enter</kbd> activar · <kbd>Supr</kbd> cerrar terminal</li>
+    <li><kbd>T</kbd> nueva terminal en el proyecto de la fila</li>
+    <li><kbd>I</kbd> ficha de la tarjeta del cursor</li>
+    <li><kbd>A</kbd> lanzador del pie: escribe para filtrar, <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd>, <kbd>Esc</kbd></li>
+    <li><kbd>Ctrl+B</kbd> plegar la barra</li>
+  </ul>
+</section>
+
+<script>
+"use strict";
+
+/* ---------- Temas: valores de crates/ui/assets/themes/*.toml ---------- */
+const THEMES = {
+  "Cobalt2":  { dark: 1, bg: "#193549", surface: "#1f3b52", raised: "#24445e", border: "#2f5470", "border-strong": "#3f6c8c", text: "#e1efff", muted: "#a9c1d9", subtle: "#7e9bb5", accent: "#ffc600", "accent-text": "#193549", danger: "#ff628c", warning: "#ff9d00", success: "#3ad900", info: "#80ffbb", focus: "#ffc600" },
+  "One Dark": { dark: 1, bg: "#1e2127", surface: "#21242b", raised: "#282c34", border: "#3a3f4b", "border-strong": "#4b5260", text: "#abb2bf", muted: "#8d95a3", subtle: "#6b7280", accent: "#61afef", "accent-text": "#1e2127", danger: "#e06c75", warning: "#e5c07b", success: "#98c379", info: "#56b6c2", focus: "#61afef" },
+  "One Light":{ dark: 0, bg: "#fafafa", surface: "#f0f0f1", raised: "#ffffff", border: "#d0d0d3", "border-strong": "#b8b8bd", text: "#383a42", muted: "#696c77", subtle: "#8b8e99", accent: "#2f64d6", "accent-text": "#ffffff", danger: "#c7362b", warning: "#8a5d00", success: "#2f7a2e", info: "#006f8f", focus: "#2f64d6" },
+};
+
+/* ---------- Tablas de dominio ---------- */
+const AGENTS = [
+  { id: "claude",   label: "Claude Code", quota: .72, keys: "Ctrl+Alt+Shift+1" },
+  { id: "copilot",  label: "Copilot",     quota: .31, keys: "Ctrl+Alt+Shift+2" },
+  { id: "codex",    label: "Codex",       quota: .55, keys: "Ctrl+Alt+Shift+5" },
+  { id: "gemini",   label: "Gemini",      quota: null, keys: "Ctrl+Alt+Shift+4" },
+  { id: "opencode", label: "opencode",    quota: null, keys: "Ctrl+Alt+Shift+6" },
+  { id: "agy",      label: "agy",         quota: .12, keys: "Ctrl+Alt+Shift+3" },
+];
+const PROFILES = {
+  local: ["PowerShell 7", "Ubuntu (WSL)", "Símbolo del sistema", "Git Bash"],
+  wsl:   ["Ubuntu (WSL)", "PowerShell 7"],
+  ssh:   ["SSH"],
+};
+const HOST_ICON = { local: "i-folder", wsl: "i-wsl", ssh: "i-ssh" };
+const PROFILE_ICON = { "Ubuntu (WSL)": "i-ubuntu" };
+const STATE = {
+  working:   "Trabajando",
+  attention: "Necesita atención",
+  waiting:   "En espera",
+  idle:      "Inactivo",
+  done:      "Terminado",
+};
+
+/* ---------- Datos simulados (de la captura) ---------- */
+let seq = 100;
+const now = Date.now();
+const projects = [
+  { id: 1, name: "axfterm", host: "local", branch: "main", open: true, tabs: [
+    { id: 11, kind: "agent", agent: "claude", title: "rediseño de la sidebar", state: "working", ctx: "PowerShell 7", since: now - 134000, opened: "hoy, 9:12", message: "Refactorizando el pie de la sidebar", changes: 4, added: 182, removed: 47 },
+  ]},
+  { id: 2, name: "el-rosal-traceability-system", host: "wsl", branch: "main", open: false, tabs: [] },
+  { id: 3, name: "SmartAgriHub", host: "wsl", branch: "staging", open: true, tabs: [
+    { id: 31, kind: "shell", title: "juanandres@JuanandresAIT: ~/smartagri", state: "waiting", ctx: "Ubuntu (WSL)", ago: "ahora", profile: "Ubuntu (WSL)", opened: "hoy, 8:40" },
+    { id: 32, kind: "agent", agent: "claude", title: "alta-nodos-dispositivos-kpi", state: "attention", ctx: "Ubuntu (WSL)", ago: "hace 3 min", opened: "hoy, 8:41", message: "Pide permiso para editar src/kpi.rs", changes: 2, added: 36, removed: 9 },
+  ]},
+  { id: 4, name: "redmine-mcp", host: "local", branch: "main", open: false, tabs: [] },
+  { id: 5, name: "redmine_dual_hours", host: "local", branch: "main", open: false, tabs: [] },
+  { id: 6, name: "play", host: "local", branch: "main", open: false, tabs: [] },
+  { id: 7, name: "delrosal-traceability-system", host: "ssh", branch: "trazabilidad.delrosal.es", open: false, tabs: [] },
+  { id: 8, name: "adventure3", host: "local", branch: "main", open: true, tabs: [
+    { id: 81, kind: "shell", title: "Sonido de los pasos", state: "waiting", ctx: "PowerShell 7", ago: "hace 12 min", opened: "ayer, 18:02" },
+    { id: 82, kind: "shell", title: "PowerShell 7", state: "idle", ctx: "PowerShell 7", ago: "hace 1 h", opened: "ayer, 17:55" },
+  ]},
+  { id: 9, name: "desarrollo", host: "ssh", branch: "app.smartagri.es", open: false, tabs: [] },
+];
+
+const ui = {
+  theme: "Cobalt2",
+  filter: "all",
+  current: 1,
+  active: 11,
+  cursor: null,          // { type: "p" | "t", id }
+  launcher: null,        // { query, index }: popover del pie, sobre el proyecto actual
+  peek: null,            // id de la tarjeta cuya ficha se ve
+  collapsed: false,
+};
+
+/* ---------- Utilidades ---------- */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const icon = (id, size = 16) => `<svg width="${size}" height="${size}"><use href="#${id}"/></svg>`;
+const agentOf = (id) => AGENTS.find((a) => a.id === id);
+const projectOf = (tabId) => projects.find((p) => p.tabs.some((t) => t.id === tabId));
+const tabById = (id) => projects.flatMap((p) => p.tabs).find((t) => t.id === id);
+const matches = (t) => ui.filter === "all" || (ui.filter === "agents") === (t.kind === "agent");
+const visibleTabs = (p) => p.tabs.filter(matches);
+const visibleProjects = () => projects.filter((p) => ui.filter === "all" || visibleTabs(p).length);
+const urgent = (p) => p.tabs.find((t) => t.state === "attention");
+
+function elapsed(ms) {
+  const s = Math.floor(ms / 1000), m = Math.floor(s / 60);
+  return m ? `${m} min ${String(s % 60).padStart(2, "0")} s` : `${s} s`;
+}
+function quotaColor(q) { return q >= .85 ? "var(--danger)" : q >= .6 ? "var(--warning)" : "var(--success)"; }
+
+/* Filas navegables, en orden de pintado */
+function rows() {
+  const out = [];
+  for (const p of visibleProjects()) {
+    out.push({ type: "p", id: p.id });
+    if (p.open) for (const t of visibleTabs(p)) out.push({ type: "t", id: t.id });
+  }
+  return out;
+}
+
+/* Ítems del lanzador de un proyecto, ya filtrados */
+function launcherItems(p, query) {
+  const q = query.trim().toLowerCase();
+  const items = [
+    ...PROFILES[p.host].map((name, i) => ({ kind: "shell", name, label: p.host === "ssh" && name === "SSH" ? `SSH · ${p.branch}` : name, def: i === 0 })),
+    ...AGENTS.map((a) => ({ kind: "agent", name: a.id, label: a.label, agent: a })),
+  ];
+  return q ? items.filter((it) => it.label.toLowerCase().includes(q)) : items;
+}
+
+/* ---------- Pintado ---------- */
+function renderFilters() {
+  const all = projects.flatMap((p) => p.tabs);
+  const n = { all: all.length, agents: all.filter((t) => t.kind === "agent").length, shells: all.filter((t) => t.kind === "shell").length };
+  $("#filters").innerHTML = [["all", "Todo"], ["agents", "Agentes"], ["shells", "Shells"]].map(([k, l]) =>
+    `<button class="filter" data-act="filter" data-f="${k}" aria-pressed="${ui.filter === k}">${l}<span class="n">${n[k]}</span></button>`).join("");
+}
+
+function agentGlyph(a, size = 16) { return icon("a-" + a.id, size); }
+
+function renderDock() {
+  const p = projects.find((x) => x.id === ui.current);
+  if (!p) { $("#dock").innerHTML = ""; return; }
+  const def = PROFILES[p.host][0];
+  const agents = AGENTS.map((a) => {
+    const r = 12, c = 2 * Math.PI * r;
+    const ring = a.quota == null ? "" :
+      `<svg class="ring" viewBox="0 0 26 26"><circle cx="13" cy="13" r="${r}" stroke="var(--ghost-active)"/><circle cx="13" cy="13" r="${r}" stroke="${quotaColor(a.quota)}" stroke-dasharray="${c * a.quota} ${c}" stroke-linecap="round"/></svg>`;
+    const tip = `Abrir ${a.label} en ${p.name} · ${a.keys}` + (a.quota == null ? "" : `\nCuota usada: ${Math.round(a.quota * 100)} %`);
+    return `<button class="agent-btn" data-act="launch" data-p="${p.id}" data-kind="agent" data-name="${a.id}" title="${esc(tip)}" aria-label="Abrir ${esc(a.label)}">${ring}${agentGlyph(a, 13)}</button>`;
+  }).join("");
+  $("#dock").innerHTML = `
+    ${ui.launcher ? launcher(p) : ""}
+    <div class="split">
+      <button class="main" data-act="launch" data-p="${p.id}" data-kind="shell" data-name="${esc(def)}" title="Nueva terminal en ${esc(p.name)} (${esc(def)}) · T" aria-label="Nueva terminal">${icon("i-term", 17)}</button>
+      <button class="more" data-act="launcher" title="Elegir perfil o agente · A" aria-label="Más opciones" aria-expanded="${!!ui.launcher}">${icon("i-chev-up", 13)}</button>
+    </div>
+    <span class="agents">${agents}</span>`;
+  const input = $("#lsearch");
+  if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+}
+
+function launcher(p) {
+  const L = ui.launcher;
+  const items = launcherItems(p, L.query);
+  L.index = Math.min(L.index, Math.max(0, items.length - 1));
+  const item = (it, i) => {
+    const sel = i === L.index ? " sel" : "";
+    if (it.kind === "shell") {
+      return `<button class="litem${sel}" data-act="launch" data-p="${p.id}" data-kind="shell" data-name="${esc(it.name)}" data-i="${i}">${icon(PROFILE_ICON[it.name] || (p.host === "ssh" ? "i-ssh" : "i-term"), 16)}<span class="nm">${esc(it.label)}</span>${it.def ? '<kbd>T</kbd>' : ""}</button>`;
+    }
+    const q = it.agent.quota;
+    const bar = q == null ? `<span class="hint">sin cuota</span>` : `<span class="quota" title="Cuota usada: ${Math.round(q * 100)} %"><i style="width:${q * 100}%;background:${quotaColor(q)}"></i></span>`;
+    return `<button class="litem${sel}" data-act="launch" data-p="${p.id}" data-kind="agent" data-name="${it.name}" data-i="${i}" title="${esc(it.agent.keys)}">${agentGlyph(it.agent)}<span class="nm">${esc(it.label)}</span>${bar}</button>`;
+  };
+  let i = 0;
+  const shells = items.filter((x) => x.kind === "shell").map((x) => item(x, i++)).join("");
+  const agents = items.filter((x) => x.kind === "agent").map((x) => item(x, i++)).join("");
+  return `<div class="launcher" role="dialog" aria-label="Abrir en ${esc(p.name)}">
+    <input class="lsearch" id="lsearch" placeholder="Abrir en ${esc(p.name)}…" value="${esc(L.query)}" aria-label="Filtrar perfiles y agentes">
+    ${items.length ? "" : `<div class="lempty">Nada coincide con «${esc(L.query)}».</div>`}
+    ${shells ? `<div class="lgroup"><h3>Terminal</h3>${shells}</div>` : ""}
+    ${agents ? `<div class="lgroup"><h3>Agente</h3>${agents}</div>` : ""}
+    <div class="lfoot"><span><kbd>↑↓</kbd> elegir</span><span><kbd>Enter</kbd> abrir</span><span><kbd>Esc</kbd> cerrar</span></div>
+  </div>`;
+}
+
+function tabCard(t, p) {
+  const isCursor = ui.cursor && ui.cursor.type === "t" && ui.cursor.id === t.id;
+  const glyph = t.kind === "agent" ? agentGlyph(agentOf(t.agent)) : icon(PROFILE_ICON[t.profile] || "i-term");
+  const time = t.state === "working" ? elapsed(Date.now() - t.since) : t.ago;
+  const label = t.message && t.state !== "idle" ? t.message : STATE[t.state];
+  const side = [
+    t.changes ? `<span class="changes" title="Ver cambios del agente">+${t.changes} archivos</span>` : "",
+    `<button class="icon-btn xs tclose" data-act="close" data-t="${t.id}" title="Cerrar terminal" aria-label="Cerrar ${esc(t.title)}">${icon("i-close", 12)}</button>`,
+  ].join("");
+  return `<div class="tcard ${t.state}${ui.active === t.id ? " active" : ""}${isCursor ? " cursor" : ""}${t.fresh ? " fresh" : ""}" data-act="activate" data-t="${t.id}" role="button" aria-current="${ui.active === t.id}">
+    <span style="display:grid;place-items:center">${glyph}</span>
+    <span class="ttitle">${esc(t.title)}</span>
+    <span class="tside">${side}</span>
+    <span class="tmeta"><span class="lane"><i class="dot ${t.state}"></i></span><span class="state ${t.state}">${esc(label)}</span><span class="ago" data-since="${t.state === "working" ? t.since : ""}">${esc(time)}</span></span>
+  </div>`;
+}
+
+function projectBlock(p) {
+  const tabs = visibleTabs(p);
+  const current = ui.current === p.id;
+  const isCursor = ui.cursor && ui.cursor.type === "p" && ui.cursor.id === p.id;
+  const u = !p.open && urgent(p);
+  const trailing = u ? `<i class="dot attention pdot" title="Un agente necesita atención"></i>`
+    : tabs.length ? `<span class="count">${tabs.length}</span>` : "";
+  const hasTabs = p.tabs.length > 0;
+  return `<div class="project${current ? " current" : ""}${p.open && hasTabs ? " open" : ""}" data-p="${p.id}">
+    <div class="prow${isCursor ? " cursor" : ""}" data-act="press" data-p="${p.id}">
+      <button class="disclosure${hasTabs ? "" : " none"}" data-act="toggle" data-p="${p.id}" aria-label="${p.open ? "Plegar" : "Desplegar"}" aria-expanded="${p.open}">${icon("i-chev", 12)}</button>
+      <span class="picon">${icon(HOST_ICON[p.host])}</span>
+      <span class="pname"><b>${esc(p.name)}</b><span class="branch">${p.host === "ssh" ? "" : icon("i-branch", 11)}${esc(p.branch)}</span></span>
+      <span class="trail">${trailing}
+        <span class="pactions">
+          <button class="icon-btn xs" data-act="remove" data-p="${p.id}" title="Quitar proyecto y cerrar sus terminales" aria-label="Quitar ${esc(p.name)}">${icon("i-close", 12)}</button>
+        </span>
+      </span>
+    </div>
+    ${p.open && tabs.length ? `<div class="tabs">${tabs.map((t) => tabCard(t, p)).join("")}</div>` : ""}
+  </div>`;
+}
+
+function renderList() {
+  const vis = visibleProjects();
+  const list = $("#list");
+  const scroll = list.scrollTop;
+  list.innerHTML = vis.length ? vis.map(projectBlock).join("") :
+    `<div class="list-empty">${ui.filter === "agents" ? "Ningún agente abierto" : "Ninguna shell abierta"}<small>Ábrelos desde el pie de la barra.</small></div>`;
+  list.scrollTop = scroll;
+  projects.forEach((p) => p.tabs.forEach((t) => delete t.fresh));
+  const target = list.querySelector(".cursor");
+  if (target) target.scrollIntoView({ block: "nearest" });
+}
+
+function renderRail() {
+  $("#rail").innerHTML = `
+    <button class="icon-btn" data-act="collapse" title="Desplegar la barra lateral (Ctrl+B)">${icon("i-panel")}</button>
+    <button class="icon-btn" data-act="palette" title="Buscar · Ctrl+Shift+P">${icon("i-search")}</button>
+    <hr>
+    ${projects.map((p) => {
+      const u = urgent(p);
+      const badge = u ? `<i class="badge" style="background:var(--warning)"></i>` : "";
+      return `<button class="avatar${ui.current === p.id ? " current" : ""}" data-act="press" data-p="${p.id}" title="${esc(p.name)}">${esc(p.name[0].toUpperCase())}${badge}</button>`;
+    }).join("")}`;
+}
+
+function renderCanvas() {
+  const t = tabById(ui.active);
+  const p = projects.find((x) => x.id === ui.current);
+  $("#title-project").textContent = p ? `— ${p.name}` : "";
+  if (!t) { $("#ctab").textContent = "Sin terminal"; $("#term").innerHTML = `<span class="m">El proyecto no tiene terminales abiertas.</span>`; return; }
+  const glyph = t.kind === "agent" ? agentGlyph(agentOf(t.agent), 14) : icon(PROFILE_ICON[t.profile] || "i-term", 14);
+  $("#ctab").innerHTML = `${glyph}<span>${esc(t.title)}</span>`;
+  const cwd = p.host === "wsl" ? `~/${p.name}` : p.host === "ssh" ? `${p.branch}:~/${p.name}` : `C:\\Proyectos\\${p.name}`;
+  $("#term").innerHTML = t.kind === "agent"
+    ? `<span class="m">${esc(agentOf(t.agent).label)} · ${esc(cwd)}</span>\n\n<span class="p">›</span> ${esc(t.title)}\n\n<span class="m">${STATE[t.state]}…</span>`
+    : `<span class="p">${esc(cwd)}</span> <span class="m">(${esc(p.branch)})</span>\n<span class="p">❯</span> `;
+}
+
+function render() {
+  const sb = $("#sidebar");
+  sb.classList.toggle("collapsed", ui.collapsed);
+  renderFilters(); renderList(); renderDock(); renderRail(); renderCanvas();
+  if (ui.peek) showPeek(ui.peek, true); else hidePeek();
+}
+
+function applyTheme(name) {
+  ui.theme = name;
+  const t = THEMES[name];
+  const root = document.documentElement;
+  root.dataset.dark = t.dark ? "1" : "0";
+  for (const [k, v] of Object.entries(t)) if (k !== "dark") root.style.setProperty("--" + k, v);
+  $("#themes").innerHTML = Object.keys(THEMES).map((n) => `<button data-theme="${n}" aria-pressed="${n === name}">${n}</button>`).join("");
+}
+
+/* ---------- Ficha lateral ---------- */
+function peekHtml(t, p) {
+  const a = t.kind === "agent" ? agentOf(t.agent) : null;
+  const glyph = a ? agentGlyph(a) : icon(PROFILE_ICON[t.profile] || "i-term");
+  const cwd = p.host === "wsl" ? `~/${p.name}` : p.host === "ssh" ? `${p.branch}:~/${p.name}` : `C:\\Proyectos\\${p.name}`;
+  const time = t.state === "working" ? `${elapsed(Date.now() - t.since)} trabajando` : `${t.ago}`;
+  const rows = [
+    a ? ["Agente", esc(a.label)] : null,
+    ["Perfil", esc(t.ctx)],
+    ["Proyecto", `${esc(p.name)} <span style="color:var(--subtle)">${p.host === "ssh" ? "" : "· "}${esc(p.branch)}</span>`],
+    ["Directorio", `<span class="mono">${esc(cwd)}</span>`],
+    ["Abierta", esc(t.opened || "ahora")],
+    [t.state === "working" ? "En curso" : "Actividad", esc(time)],
+    t.changes ? ["Cambios", `<span class="add">+${t.added}</span><span class="del">−${t.removed}</span><span style="color:var(--subtle)">en ${t.changes} archivos</span>`] : null,
+    a && a.quota != null ? ["Cuota", `<span class="quota" style="width:90px"><i style="width:${a.quota * 100}%;background:${quotaColor(a.quota)}"></i></span>${Math.round(a.quota * 100)} %`] : null,
+  ].filter(Boolean);
+  return `<header><span style="display:grid;place-items:center">${glyph}</span><b>${esc(t.title)}</b>
+      <span class="pstate"><span class="lane"><i class="dot ${t.state}"></i></span><span class="state ${t.state}">${STATE[t.state]}</span></span>
+      ${t.message ? `<span class="msg">${esc(t.message)}</span>` : ""}</header>
+    <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+    <footer><span><kbd>Enter</kbd> ir</span><span><kbd>Supr</kbd> cerrar</span><span>doble clic renombrar</span></footer>`;
+}
+
+let peekTimer;
+function showPeek(tid, now) {
+  clearTimeout(peekTimer);
+  const go = () => {
+    const card = document.querySelector(`.tcard[data-t="${tid}"]`);
+    const t = tabById(tid);
+    if (!card || !t || ui.collapsed) return hidePeek();
+    ui.peek = tid;
+    const el = $("#peek");
+    el.innerHTML = peekHtml(t, projectOf(tid));
+    const side = $("#sidebar").getBoundingClientRect();
+    const r = card.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(document.documentElement).fontSize) || 13;
+    const top = Math.max(side.top, Math.min(r.top, window.innerHeight - el.offsetHeight - 8));
+    el.style.left = `${side.right + gap * .5}px`;
+    el.style.top = `${top}px`;
+    el.classList.add("show");
+  };
+  now ? go() : (peekTimer = setTimeout(go, 350));
+}
+function hidePeek() { clearTimeout(peekTimer); ui.peek = null; $("#peek").classList.remove("show"); }
+
+document.addEventListener("mouseover", (e) => {
+  const card = e.target.closest(".tcard");
+  if (card) { const id = Number(card.dataset.t); if (ui.peek !== id) showPeek(id, ui.peek != null); }
+  else if (!e.target.closest("#peek")) { clearTimeout(peekTimer); if (ui.peek && !e.target.closest(".tabs")) hidePeek(); }
+});
+
+/* ---------- Acciones ---------- */
+let toastTimer;
+function toast(text) {
+  const el = $("#toast");
+  el.textContent = text; el.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+}
+
+function launch(pid, kind, name) {
+  const p = projects.find((x) => x.id === pid);
+  const id = ++seq;
+  if (kind === "agent") {
+    const a = agentOf(name);
+    p.tabs.push({ id, kind, agent: name, title: `${a.label} nuevo`, state: "working", ctx: PROFILES[p.host][0] === "SSH" ? p.branch : PROFILES[p.host][0], since: Date.now(), fresh: true });
+    toast(`${a.label} abierto en ${p.name}`);
+  } else {
+    const label = name === "SSH" ? p.branch : name;
+    p.tabs.push({ id, kind, title: label, state: "waiting", ctx: label, ago: "ahora", profile: name, fresh: true });
+    toast(`Terminal abierta en ${p.name}`);
+  }
+  p.open = true; ui.current = pid; ui.active = id; ui.launcher = null;
+  if (ui.filter !== "all" && ((ui.filter === "agents") !== (kind === "agent"))) ui.filter = "all";
+  ui.cursor = { type: "t", id };
+  render();
+  $("#list").focus();
+}
+
+function openLauncher(index = 0) {
+  ui.launcher = ui.launcher ? null : { query: "", index };
+  hidePeek();
+  render();
+  if (!ui.launcher) $("#list").focus();
+}
+
+function pressProject(pid) {
+  const p = projects.find((x) => x.id === pid);
+  ui.current = pid;
+  if (p.tabs.length) { if (!p.tabs.some((t) => t.id === ui.active)) ui.active = p.tabs[0].id; }
+  else ui.active = null;
+  ui.launcher = null;
+  ui.cursor = { type: "p", id: pid };
+  render();
+}
+
+function activate(tid) {
+  const t = tabById(tid);
+  ui.active = tid; ui.current = projectOf(tid).id;
+  if (t.state === "attention") t.state = "waiting";
+  ui.cursor = { type: "t", id: tid };
+  ui.launcher = null;
+  render();
+}
+
+function closeTab(tid) {
+  const p = projectOf(tid);
+  p.tabs = p.tabs.filter((t) => t.id !== tid);
+  if (ui.active === tid) ui.active = p.tabs.length ? p.tabs[p.tabs.length - 1].id : null;
+  if (ui.cursor && ui.cursor.id === tid) ui.cursor = { type: "p", id: p.id };
+  render();
+}
+
+document.addEventListener("click", (e) => {
+  const th = e.target.closest("[data-theme]");
+  if (th) { applyTheme(th.dataset.theme); return; }
+  const el = e.target.closest("[data-act]");
+  if (!el || el.tagName === "INPUT") {
+    if (!e.target.closest(".add-menu")) { $("#add-menu").classList.remove("open"); document.querySelector(".chev").setAttribute("aria-expanded", "false"); }
+    if (ui.launcher && !e.target.closest(".dock")) { ui.launcher = null; render(); }
+    return;
+  }
+  e.stopPropagation();
+  const pid = Number(el.dataset.p), tid = Number(el.dataset.t);
+  switch (el.dataset.act) {
+    case "collapse": ui.collapsed = !ui.collapsed; ui.launcher = null; render(); break;
+    case "palette": toast("Abre la paleta de comandos"); break;
+    case "add-menu": { const open = $("#add-menu").classList.toggle("open"); el.setAttribute("aria-expanded", open); break; }
+    case "add": $("#add-menu").classList.remove("open"); document.querySelector('.chev').setAttribute("aria-expanded", "false"); toast(`Elegir ${el.textContent.trim()}`); break;
+    case "filter": ui.filter = el.dataset.f; ui.launcher = null; render(); break;
+    case "toggle": { const p = projects.find((x) => x.id === pid); p.open = !p.open; render(); break; }
+    case "press": pressProject(pid); break;
+    case "launcher": openLauncher(); break;
+    case "launch": launch(pid, el.dataset.kind, el.dataset.name); break;
+    case "remove": toast("Pediría confirmación antes de quitar el proyecto"); break;
+    case "activate": activate(tid); break;
+    case "close": closeTab(tid); break;
+  }
+});
+
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "lsearch") return;
+  ui.launcher.query = e.target.value; ui.launcher.index = 0;
+  render();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.key.toLowerCase() === "b") { e.preventDefault(); ui.collapsed = !ui.collapsed; render(); return; }
+
+  // Dentro del lanzador
+  if (ui.launcher && e.target.id === "lsearch") {
+    const p = projects.find((x) => x.id === ui.current);
+    const items = launcherItems(p, ui.launcher.query);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const d = e.key === "ArrowDown" ? 1 : -1;
+      ui.launcher.index = (ui.launcher.index + d + items.length) % Math.max(1, items.length);
+      render();
+    } else if (e.key === "Enter" && items.length) {
+      e.preventDefault();
+      const it = items[ui.launcher.index];
+      launch(p.id, it.kind, it.name);
+    } else if (e.key === "Escape") {
+      ui.launcher = null; render(); $("#list").focus();
+    }
+    return;
+  }
+
+  if (document.activeElement !== $("#list")) return;
+  const rs = rows();
+  if (!rs.length) return;
+  let i = ui.cursor ? rs.findIndex((r) => r.type === ui.cursor.type && r.id === ui.cursor.id) : -1;
+  const cur = rs[i];
+  const pidOf = (r) => r.type === "p" ? r.id : projectOf(r.id).id;
+  switch (e.key) {
+    case "ArrowDown": e.preventDefault(); ui.cursor = rs[Math.min(rs.length - 1, i + 1)]; ui.peek = ui.peek && ui.cursor.type === "t" ? ui.cursor.id : null; render(); break;
+    case "ArrowUp": e.preventDefault(); ui.cursor = rs[Math.max(0, i - 1)]; ui.peek = ui.peek && ui.cursor.type === "t" ? ui.cursor.id : null; render(); break;
+    case "ArrowRight": case "ArrowLeft":
+      if (cur && cur.type === "p") { e.preventDefault(); projects.find((p) => p.id === cur.id).open = e.key === "ArrowRight"; render(); }
+      else if (cur && e.key === "ArrowLeft") { ui.cursor = { type: "p", id: pidOf(cur) }; render(); }
+      break;
+    case "Enter": if (cur) { e.preventDefault(); cur.type === "p" ? pressProject(cur.id) : activate(cur.id); } break;
+    case "Delete": if (cur && cur.type === "t") closeTab(cur.id); break;
+    case "t": case "T": if (cur) { e.preventDefault(); const p = projects.find((x) => x.id === pidOf(cur)); launch(p.id, "shell", PROFILES[p.host][0]); } break;
+    case "a": case "A": { e.preventDefault(); if (cur) { const pid = pidOf(cur); if (pid !== ui.current) pressProject(pid); } ui.launcher = null; openLauncher(PROFILES[projects.find((x) => x.id === ui.current).host].length); break; }
+    case "i": case "I": if (cur && cur.type === "t") { e.preventDefault(); ui.peek === cur.id ? hidePeek() : showPeek(cur.id, true); } break;
+    case "Escape": ui.launcher = null; hidePeek(); render(); break;
+  }
+});
+
+$("#list").addEventListener("scroll", () => { if (ui.peek) showPeek(ui.peek, true); });
+$("#list").addEventListener("focus", () => {
+  if (!ui.cursor) { ui.cursor = ui.active ? { type: "t", id: ui.active } : rows()[0]; render(); }
+});
+
+/* El tiempo en curso de los agentes avanza solo, sin repintar la lista */
+setInterval(() => {
+  document.querySelectorAll(".ago[data-since]").forEach((el) => {
+    if (el.dataset.since) el.textContent = elapsed(Date.now() - Number(el.dataset.since));
+  });
+}, 1000);
+
+applyTheme("Cobalt2");
+render();
+</script>
+</body>
+</html>

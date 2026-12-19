@@ -179,7 +179,7 @@ fn elevation_and_layers_scale_with_the_font() {
     assert!(small.selection_bar() >= small.hairline());
     assert!(small.scrollbar_width(true) > small.scrollbar_width(false));
     assert!(small.motion_fast() < small.motion_base());
-    assert!(small.sidebar_card_height() > small.row_height() * 2.0);
+    assert!(small.sidebar_card_height() > small.row_height());
 }
 
 #[test]

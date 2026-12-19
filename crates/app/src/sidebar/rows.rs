@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use axf_agents::{AgentState, AttentionKind};
 use axf_workspace::{ProjectId, Tab, TabId, Workspace};
 
-use super::detail::{TabActivity, context_line, format_ago};
+use super::detail::{TabActivity, format_ago};
 
 /// Filtro por tipo de terminal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,11 +98,6 @@ impl TabEntry {
     /// `true` si el proceso de la terminal terminó.
     pub(crate) fn exited(&self) -> bool {
         self.activity.is_ended()
-    }
-
-    /// Perfil y cwd unidos (vacío si no hay ninguno).
-    pub(crate) fn context(&self) -> String {
-        context_line([self.profile.as_deref(), self.cwd.as_deref()]).unwrap_or_default()
     }
 }
 
@@ -224,6 +219,17 @@ pub(crate) fn build_rows(
         }
     }
     rows
+}
+
+/// Índice del bloque de proyecto que contiene la fila `key`: la lista pinta
+/// un hijo por proyecto, con sus terminales dentro.
+pub(crate) fn block_index(rows: &[SidebarRow], key: RowKey) -> Option<usize> {
+    let position = rows.iter().position(|row| row.key() == key)?;
+    rows[..=position]
+        .iter()
+        .filter(|row| matches!(row, SidebarRow::Project { .. }))
+        .count()
+        .checked_sub(1)
 }
 
 /// Icono de la fila de un proyecto según dónde viven sus archivos.
@@ -386,6 +392,16 @@ mod tests {
         fx.workspace.set_expanded(fx.api, false).expect("proyecto");
         let rows = build_rows(&fx.workspace, entry_for(&fx), SidebarFilter::All);
         assert_eq!(tabs(&rows), vec![fx.codex]);
+    }
+
+    #[test]
+    fn rows_map_to_their_project_block() {
+        let fx = fixture();
+        let rows = build_rows(&fx.workspace, entry_for(&fx), SidebarFilter::All);
+        assert_eq!(block_index(&rows, RowKey::Project(fx.api)), Some(0));
+        assert_eq!(block_index(&rows, RowKey::Tab(fx.claude)), Some(0));
+        assert_eq!(block_index(&rows, RowKey::Tab(fx.codex)), Some(1));
+        assert_eq!(block_index(&rows, RowKey::Tab(TabId::new(999))), None);
     }
 
     #[test]

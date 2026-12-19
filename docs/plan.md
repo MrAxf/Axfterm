@@ -116,8 +116,8 @@ Tabla de candidatos por plataforma, en segundo plano y escrita una sola vez:
    (pestaña nueva con el shell del perfil + comando escrito al estar listo).
    Accesos: `agents.open_*` (`Ctrl+Alt+Shift+1…5`; no `Ctrl+Alt+N`, que es
    AltGr en teclados ES), paleta («Abrir agente: …», incluye agentes de
-   usuario; Gemini solo se detecta, `launchable: false` en la tabla), sección «Agentes» en el menú del `+` del panel y fila de botones
-   al pie de la sidebar. Comandos: `[profiles.agent_commands]` por perfil y
+   usuario; Gemini solo se detecta, `launchable: false` en la tabla), sección «Agentes» en el menú del `+` del panel y lanzador del
+   proyecto actual desde el pie de la sidebar (o `A` sobre una fila). Comandos: `[profiles.agent_commands]` por perfil y
    `command` en `[[agents.custom]]`. Cuota: anillo en el botón solo con datos
    locales del CLI (hoy Codex, `rate_limits` de sus sesiones JSONL), leída en
    fondo cada 60 s; `[agents] show_quota`. Sin red.

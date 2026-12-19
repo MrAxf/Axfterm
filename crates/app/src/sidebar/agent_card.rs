@@ -1,6 +1,6 @@
-//! Tarjeta de una terminal con agente, en las tres líneas fijas de
-//! [`super::card`]: marca, título y estado; motivo de la atención, mensaje y
-//! porcentaje; perfil · cwd con el tiempo en curso o la última actividad.
+//! Tarjeta de una terminal con agente, en las dos líneas fijas de
+//! [`super::card`]: marca, título y lo que tocó; punto de estado, motivo de
+//! la atención, mensaje y el tiempo en curso o la última actividad.
 
 use std::rc::Rc;
 use std::time::SystemTime;
@@ -16,9 +16,7 @@ use axf_ui::gpui::{
 };
 use axf_ui::theme;
 
-use super::card::{
-    CardChrome, context_line, detail_line, ellipsis, icon_lane, progress_strip, title_line,
-};
+use super::card::{CardChrome, ellipsis, icon_lane, label, meta_line, title_line};
 use super::rows::{AgentBadge, TabEntry};
 use crate::tab_info;
 
@@ -107,8 +105,41 @@ impl RenderOnce for AgentCard {
         let status = tab_info::agent_status(agent.state);
         let now = SystemTime::now();
         let selected = self.chrome.selected;
-        let tone_color = status.color(ui);
+        let tab = self.entry.tab;
 
+        // Qué tocó el agente, compacto: «+9 −1»; el número de archivos va
+        // en el tooltip y el clic abre el panel Git filtrado.
+        let changes = self.changes.map(|(stat, files, handler)| {
+            let noun = if files == 1 { "archivo" } else { "archivos" };
+            div()
+                .id(SharedString::from(format!("{}-changes", tab.get())))
+                .flex()
+                .flex_shrink_0()
+                .gap(metrics.spacing_xxs())
+                .px(metrics.spacing_xs())
+                .rounded(metrics.radius_full())
+                .bg(ui.ghost_hover)
+                .cursor_pointer()
+                .hover(move |this| this.bg(ui.ghost_active))
+                .text_size(metrics.palette_meta_size())
+                .child(
+                    div()
+                        .text_color(ui.git_added)
+                        .child(format!("+{}", stat.added)),
+                )
+                .child(
+                    div()
+                        .text_color(ui.git_deleted)
+                        .child(format!("−{}", stat.removed)),
+                )
+                .tooltip(axf_ui::components::text_tooltip(format!(
+                    "En {files} {noun} · ver en el panel Git"
+                )))
+                .on_click(move |event, window, cx| {
+                    cx.stop_propagation();
+                    handler(event, window, cx);
+                })
+        });
         let title = title_line(metrics)
             .child(icon_lane(self.icon, ui.muted, metrics))
             .child(
@@ -127,10 +158,11 @@ impl RenderOnce for AgentCard {
                         .child(format!("×{}", agent.count)),
                 )
             })
-            .child(self.chrome.trailing(Some(status), metrics));
+            .children(changes)
+            .child(self.chrome.trailing(metrics));
 
-        // Qué pasa: motivo de la atención, mensaje del agente (o su estado) y
-        // el porcentaje si lo reporta.
+        // Qué pasa: motivo de la atención y mensaje del agente (o su estado),
+        // en el color del estado si pide mirar.
         let attention = agent
             .attention
             .filter(|_| agent.state == AgentState::NeedsAttention)
@@ -146,73 +178,33 @@ impl RenderOnce for AgentCard {
                     .font_weight(FontWeight::MEDIUM)
                     .child(capitalize(kind.label()))
             });
-        let detail_color = match agent.state {
-            AgentState::Error => tone_color,
-            AgentState::Working | AgentState::NeedsAttention => ui.text.opacity(0.85),
-            _ => ui.muted,
+        let text_color = match agent.state {
+            AgentState::Working
+            | AgentState::NeedsAttention
+            | AgentState::Error
+            | AgentState::Finished => status.color(ui),
+            AgentState::Idle | AgentState::Stopped => ui.muted,
         };
-        let detail = detail_line(metrics, metrics.palette_detail_size())
+        let state_label = div()
+            .flex()
+            .items_center()
+            .gap(metrics.spacing_xs())
+            .flex_1()
+            .min_w_0()
             .children(attention)
-            .child(ellipsis(detail_color, detail_text(&agent)))
-            .when_some(self.changes, |this, (stat, files, handler)| {
-                let noun = if files == 1 { "archivo" } else { "archivos" };
-                this.child(
-                    div()
-                        .id(SharedString::from(format!(
-                            "{}-changes",
-                            self.entry.tab.get()
-                        )))
-                        .flex()
-                        .flex_shrink_0()
-                        .gap(metrics.spacing_xxs())
-                        .px(metrics.spacing_xs())
-                        .rounded(metrics.radius_sm())
-                        .cursor_pointer()
-                        .hover(move |this| this.bg(ui.ghost_hover))
-                        .text_size(metrics.palette_meta_size())
-                        .text_color(ui.muted)
-                        .child(
-                            div()
-                                .text_color(ui.git_added)
-                                .child(format!("+{}", stat.added)),
-                        )
-                        .child(
-                            div()
-                                .text_color(ui.git_deleted)
-                                .child(format!("−{}", stat.removed)),
-                        )
-                        .child(format!("en {files} {noun}"))
-                        .tooltip(axf_ui::components::text_tooltip("Ver en el panel Git"))
-                        .on_click(move |event, window, cx| {
-                            cx.stop_propagation();
-                            handler(event, window, cx);
-                        }),
-                )
-            })
-            .when_some(agent.progress, |this, progress| {
-                this.child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(metrics.palette_meta_size())
-                        .text_color(ui.subtle)
-                        .child(format!("{progress} %")),
-                )
-            });
+            .child(label(text_color, detail_text(&agent)));
 
-        // Dónde y cuándo: tiempo en curso mientras trabaja o espera; si no,
-        // la última actividad.
+        // Cuándo: tiempo en curso mientras trabaja o espera; si no, la última
+        // actividad. El porcentaje, si lo reporta, va delante.
         let time = agent.elapsed(now).or_else(|| agent.ago(now));
-        let context = context_line(metrics, ui, self.entry.context(), time);
-        let progress = agent
-            .progress
-            .map(|value| progress_strip(value, status.tone(), metrics));
+        let time = match (agent.progress, time) {
+            (Some(progress), Some(time)) => Some(format!("{progress} %  {time}")),
+            (Some(progress), None) => Some(format!("{progress} %")),
+            (None, time) => time,
+        };
+        let meta = meta_line(metrics, ui, status, state_label, time);
 
-        self.chrome
-            .frame(metrics, ui)
-            .child(title)
-            .child(detail)
-            .child(context)
-            .children(progress)
+        self.chrome.frame(metrics, ui).child(title).child(meta)
     }
 }
 

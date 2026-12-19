@@ -2,6 +2,35 @@
 
 Lo más reciente arriba.
 
+- 2026-12-19: rediseño de las pestañas en la línea de la sidebar (prototipo
+  en `docs/design/tabs/`). La activa del panel con teclado es la tarjeta
+  activa de la sidebar: fondo y borde de acento y título en negrita, sin
+  subrayado; la de un panel sin foco queda como tarjeta neutra. Mismos
+  puntos de estado que las tarjetas y chip `+N −M` con los cambios del
+  agente. Al dejar el ratón sobre una pestaña cae debajo la misma ficha que
+  la sidebar (extraída a `tab_sheet`). El `⌄` de la tira abre el menú del
+  lanzador del pie, en ese panel, más las acciones del panel.
+
+- 2026-12-19: rediseño de la sidebar (prototipo en `docs/design/sidebar/`).
+  Cada proyecto es un bloque; el actual lleva borde de acento y halo. Sus
+  terminales cuelgan de una guía en árbol con codo en acento para la activa
+  y en advertencia para la que pide atención. La barra de agentes da paso a
+  un pie que abre en el proyecto actual: icono de terminal con su menú de
+  perfiles y agentes, y un botón por agente con su anillo de cuota. Con la
+  lista enfocada, `T` abre una terminal en el proyecto de la fila, `A` el
+  menú sobre el pie e `I` la ficha de la tarjeta. Las tarjetas pasan a dos
+  líneas (título y cambios; punto bajo el icono, estado y tiempo) y el
+  estado se marca con puntos (el de «trabajando» late). Al pasar el ratón,
+  una ficha de ancho fijo a la derecha de la sidebar enseña agente, perfil,
+  proyecto y rama, directorio, tiempos, cambios y cuota. El filtro pasa a
+  píldoras con recuentos y el raíl plegado muestra un avatar por proyecto
+  con su aviso.
+
+- 2026-12-18: panel Git. El asistente de commit ya no pierde el footer
+  escrito sin pulsar Enter: entra en la vista previa y en el commit, y
+  «Siguiente» lo añade a la lista. «Sin seguimiento» se fusiona en
+  «Cambios» (los archivos nuevos llevan `U`; diff y descarte según el tipo).
+
 - 2026-12-17: release 0.12.0: control por CLI (`axf`) con skill para agentes y
   paneles por proyecto.
 

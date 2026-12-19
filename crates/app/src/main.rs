@@ -36,6 +36,7 @@ mod statusbar;
 #[cfg(feature = "studio")]
 mod studio;
 mod tab_info;
+mod tab_sheet;
 mod titlebar;
 mod window_state;
 mod workspace_view;
@@ -135,6 +136,9 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("escape", nav::Escape, Some(SIDEBAR_CONTEXT)),
         KeyBinding::new("alt-up", nav::MoveUp, Some(SIDEBAR_CONTEXT)),
         KeyBinding::new("alt-down", nav::MoveDown, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("t", nav::NewTerminal, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("a", nav::Launch, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("i", nav::Peek, Some(SIDEBAR_CONTEXT)),
         KeyBinding::new("down", explorer_nav::Next, Some(EXPLORER_CONTEXT)),
         KeyBinding::new("up", explorer_nav::Previous, Some(EXPLORER_CONTEXT)),
         KeyBinding::new("home", explorer_nav::First, Some(EXPLORER_CONTEXT)),

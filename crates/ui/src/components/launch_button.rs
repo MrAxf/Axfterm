@@ -44,6 +44,7 @@ pub struct LaunchButton {
     tooltip: Option<SharedString>,
     quota: Option<f32>,
     size: ControlSize,
+    diameter: Option<Pixels>,
     on_click: Option<ClickHandler>,
 }
 
@@ -56,6 +57,7 @@ impl LaunchButton {
             tooltip: None,
             quota: None,
             size: ControlSize::Md,
+            diameter: None,
             on_click: None,
         }
     }
@@ -78,6 +80,13 @@ impl LaunchButton {
         self
     }
 
+    /// Lado del botón, si no es la altura del control; el icono sigue el
+    /// tamaño del control.
+    pub fn diameter(mut self, diameter: Pixels) -> Self {
+        self.diameter = Some(diameter);
+        self
+    }
+
     /// Acción al pulsar.
     pub fn on_click(
         mut self,
@@ -93,7 +102,7 @@ impl RenderOnce for LaunchButton {
         let state = theme::state(cx);
         let ui = state.theme.ui;
         let metrics = state.metrics;
-        let side = self.size.height(metrics);
+        let side = self.diameter.unwrap_or_else(|| self.size.height(metrics));
         let stroke = metrics.quota_ring_width();
         let color = brand::icon_color(self.icon, ui.text);
         let ring = self.quota.map(|used| {
@@ -115,7 +124,8 @@ impl RenderOnce for LaunchButton {
             .items_center()
             .justify_center()
             .size(side)
-            .rounded(metrics.radius_md())
+            // Redondo: el hover casa con el anillo de cuota.
+            .rounded(metrics.radius_full())
             .cursor_pointer()
             .hover(move |this| this.bg(ui.ghost_hover))
             .active(move |this| this.bg(ui.ghost_active))

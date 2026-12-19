@@ -1,16 +1,16 @@
-//! Pintado de la sidebar: cabecera, filas y pie.
+//! Pintado de la sidebar: cabecera (añadir proyecto y filtro) y filas.
 
+use axf_agents::AgentState;
 use axf_ui::components::{
-    ControlSize, Icon, IconButton, IconSize, ListRow, SectionHeader, SegmentedControl, StatusDot,
-    with_hand,
+    ControlSize, Icon, IconButton, IconSize, ListRow, SectionHeader, StatusDot, with_hand,
 };
 use axf_ui::gpui::component::button::{Button as KitButton, ButtonVariants as _};
 use axf_ui::gpui::component::menu::DropdownMenu as _;
 use axf_ui::gpui::component::{Icon as KitIcon, Sizable as _, Size as KitSize};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    Anchor, AnyElement, App, ClickEvent, Context, IntoElement, ParentElement as _, Styled as _,
-    Window, div,
+    Anchor, AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use axf_ui::metrics::UiMetrics;
 use axf_ui::{icons, theme};
@@ -26,11 +26,8 @@ use crate::tab_info;
 impl SidebarView {
     pub(super) fn render_header(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let metrics = theme::metrics(cx);
-        let selected = match self.filter {
-            SidebarFilter::All => 0,
-            SidebarFilter::Agents => 1,
-            SidebarFilter::Shells => 2,
-        };
+        let ui = theme::tokens(cx);
+        let counts = self.filter_counts(cx);
         let this = cx.entity().downgrade();
 
         let title = div()
@@ -66,22 +63,58 @@ impl SidebarView {
             .pb(metrics.spacing_sm())
             .child(title)
             .child(
-                SegmentedControl::new("sidebar-filter")
-                    .options(["Todo", "Agentes", "Shells"])
-                    .selected(selected)
-                    .size(ControlSize::Sm)
-                    .full_width()
-                    .on_select(move |index, _, cx| {
-                        let filter = match index {
-                            1 => SidebarFilter::Agents,
-                            2 => SidebarFilter::Shells,
-                            _ => SidebarFilter::All,
-                        };
-                        this.update(cx, |sidebar, cx| sidebar.set_filter(filter, cx))
-                            .ok();
-                    }),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics.spacing_xs())
+                    .children(FILTERS.iter().zip(counts).map(|((filter, label), count)| {
+                        let filter = *filter;
+                        let on = self.filter == filter;
+                        let this = this.clone();
+                        div()
+                            .id(SharedString::from(format!("sidebar-filter-{label}")))
+                            .flex()
+                            .items_center()
+                            .gap(metrics.spacing_xs())
+                            .h(metrics.control_height_sm())
+                            .px(metrics.spacing_sm())
+                            .rounded(metrics.radius_full())
+                            .border_1()
+                            .border_color(if on { ui.accent_muted } else { ui.divider })
+                            .when(on, |this| this.bg(ui.accent_soft))
+                            .cursor_pointer()
+                            .hover(move |this| {
+                                this.bg(if on { ui.accent_soft } else { ui.ghost_hover })
+                            })
+                            .text_size(metrics.text_sm())
+                            .text_color(if on { ui.text } else { ui.muted })
+                            .child(*label)
+                            .child(
+                                div()
+                                    .text_size(metrics.palette_meta_size())
+                                    .text_color(if on { ui.muted } else { ui.subtle })
+                                    .child(count.to_string()),
+                            )
+                            .on_click(move |_, _, cx| {
+                                this.update(cx, |sidebar, cx| sidebar.set_filter(filter, cx))
+                                    .ok();
+                            })
+                    })),
             )
             .into_any_element()
+    }
+
+    /// Terminales por filtro, sin aplicar ninguno: Todo, Agentes, Shells.
+    fn filter_counts(&self, cx: &App) -> [usize; 3] {
+        let model = self.model.read(cx);
+        let (mut all, mut agents) = (0, 0);
+        for (tab, data) in model.workspace.tabs() {
+            all += 1;
+            if tab_info::entry(model, tab, data, cx).agent.is_some() {
+                agents += 1;
+            }
+        }
+        [all, agents, all - agents]
     }
 
     pub(super) fn render_row(
@@ -162,11 +195,14 @@ impl SidebarView {
         let project = *id;
         let toggle = self.model.clone();
         let click = self.model.clone();
-        let add = self.model.clone();
         let remove = self.model.clone();
         // Un proyecto sin terminales no tiene nada que desplegar ni contar:
         // sin chevron ni «0», y una pista en su lugar.
         let empty = *count == 0;
+        // Plegado, solo avisa lo que pide mirar: un agente inactivo o parado
+        // ya se ve al desplegar.
+        let urgent =
+            urgent.filter(|state| !matches!(state, AgentState::Idle | AgentState::Stopped));
         let trailing = match urgent.filter(|_| !*expanded) {
             Some(state) => StatusDot::new(tab_info::agent_status(state)).into_any_element(),
             None if empty => div().into_any_element(),
@@ -194,41 +230,29 @@ impl SidebarView {
             .disclosure((!empty).then_some(*expanded))
             .disclosure_lane(true)
             .emphasis(true)
-            .selected(*current)
+            // El proyecto actual lo marca su bloque, no la cabecera.
             .dimmed(!*current)
             .icon(icon)
             .when_some(detail, |row, detail| row.detail(detail))
+            .detail_icon(branch.is_some().then_some(icons::BRANCH))
             .when(empty && host.is_none() && branch.is_none(), |row| {
                 row.detail("Sin terminales")
             })
             .focused(keyboard)
+            .focus_fill(true)
             .trailing(trailing)
             .actions(
-                div()
-                    .flex()
-                    .gap(metrics.spacing_xxs())
-                    .child(
-                        IconButton::new(format!("project-new-{}", project.get()), icons::PLUS)
-                            .size(ControlSize::Xs)
-                            .icon_size(IconSize::Xs)
-                            .tooltip("Nueva terminal en el proyecto")
-                            .on_click(move |_, window, cx| {
-                                add.update(cx, |model, cx| {
-                                    model.new_tab(Some(project), None, None, window, cx);
-                                });
-                            }),
-                    )
-                    .child(
-                        IconButton::new(format!("project-remove-{}", project.get()), icons::CLOSE)
-                            .size(ControlSize::Xs)
-                            .icon_size(IconSize::Xs)
-                            .tooltip("Quitar proyecto y cerrar sus terminales")
-                            .on_click(move |_, window, cx| {
-                                remove.update(cx, |model, cx| {
-                                    model.request_close(CloseTarget::Project(project), window, cx);
-                                });
-                            }),
-                    ),
+                div().flex().gap(metrics.spacing_xxs()).child(
+                    IconButton::new(format!("project-remove-{}", project.get()), icons::CLOSE)
+                        .size(ControlSize::Xs)
+                        .icon_size(IconSize::Xs)
+                        .tooltip("Quitar proyecto y cerrar sus terminales")
+                        .on_click(move |_, window, cx| {
+                            remove.update(cx, |model, cx| {
+                                model.request_close(CloseTarget::Project(project), window, cx);
+                            });
+                        }),
+                ),
             )
             .on_toggle(move |_, _, cx| {
                 toggle.update(cx, |model, cx| model.toggle_project(project, cx));
@@ -246,12 +270,12 @@ impl SidebarView {
             SidebarFilter::Agents => (
                 icons::SPARKLES,
                 "Ningún agente activo",
-                "Ábrelo con los botones de abajo o desde la paleta de comandos.",
+                "Ábrelo desde el pie de la barra o desde la paleta de comandos.",
             ),
             SidebarFilter::Shells => (
                 icons::TERMINAL,
                 "No hay shells abiertas",
-                "Abre una con el botón + de un proyecto o con Nueva terminal.",
+                "Abre una desde el pie de la barra o con Nueva terminal.",
             ),
             SidebarFilter::All => (
                 icons::FOLDER_PLUS,
@@ -285,6 +309,13 @@ impl SidebarView {
             .into_any_element()
     }
 }
+
+/// Filtros de la cabecera, en orden.
+const FILTERS: [(SidebarFilter, &str); 3] = [
+    (SidebarFilter::All, "Todo"),
+    (SidebarFilter::Agents, "Agentes"),
+    (SidebarFilter::Shells, "Shells"),
+];
 
 /// Chevron estrecho pegado al botón de carpeta: despliega las opciones de
 /// nuevo proyecto (local y, en Windows, WSL). Tiene su propio hover.

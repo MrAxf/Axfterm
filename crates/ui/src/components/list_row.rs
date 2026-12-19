@@ -28,12 +28,14 @@ pub struct ListRow {
     id: SharedString,
     label: SharedString,
     detail: Option<SharedString>,
+    detail_icon: Option<&'static str>,
     indent: usize,
     disclosure: Option<bool>,
     disclosure_lane: bool,
     icon: Option<ProfileIconSource>,
     selected: bool,
     focused: bool,
+    focus_fill: bool,
     dimmed: bool,
     emphasis: bool,
     label_color: Option<crate::gpui::Hsla>,
@@ -50,12 +52,14 @@ impl ListRow {
             id: id.into(),
             label: label.into(),
             detail: None,
+            detail_icon: None,
             indent: 0,
             disclosure: None,
             disclosure_lane: false,
             icon: None,
             selected: false,
             focused: false,
+            focus_fill: false,
             dimmed: false,
             emphasis: false,
             label_color: None,
@@ -69,6 +73,12 @@ impl ListRow {
     /// Texto secundario a la derecha de la etiqueta (ruta, perfil).
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());
+        self
+    }
+
+    /// Icono pequeño delante del detalle (la rama de un proyecto).
+    pub fn detail_icon(mut self, icon: Option<&'static str>) -> Self {
+        self.detail_icon = icon;
         self
     }
 
@@ -124,6 +134,13 @@ impl ListRow {
     /// Foco de teclado visible.
     pub fn focused(mut self, focused: bool) -> Self {
         self.focused = focused;
+        self
+    }
+
+    /// Pinta el foco de teclado como fondo en vez de contorno: para filas
+    /// que ya viven dentro de un marco con borde propio.
+    pub fn focus_fill(mut self, fill: bool) -> Self {
+        self.focus_fill = fill;
         self
     }
 
@@ -224,9 +241,11 @@ impl RenderOnce for ListRow {
                 .child(ProfileIcon::new(source).size(IconSize::Md).color(color))
         });
 
+        // Con icono en el detalle, centrado: un icono no tiene línea base.
         let label = div()
             .flex()
-            .items_baseline()
+            .when(self.detail_icon.is_none(), |this| this.items_baseline())
+            .when(self.detail_icon.is_some(), |this| this.items_center())
             .gap(metrics.spacing_xs())
             .flex_1()
             .min_w_0()
@@ -243,14 +262,28 @@ impl RenderOnce for ListRow {
                     .child(self.label.clone()),
             )
             .when_some(self.detail.clone(), |this, detail| {
+                let icon = self.detail_icon.map(|icon| {
+                    div()
+                        .flex_shrink_0()
+                        .child(Icon::new(icon).size(IconSize::Xs).color(ui.subtle))
+                });
                 this.child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap(metrics.spacing_xxs())
                         .min_w_0()
                         .overflow_hidden()
-                        .text_ellipsis()
                         .text_size(metrics.palette_detail_size())
                         .text_color(ui.subtle)
-                        .child(detail),
+                        .children(icon)
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(detail),
+                        ),
                 )
             });
 
@@ -292,7 +325,7 @@ impl RenderOnce for ListRow {
             .pr(metrics.spacing_xs())
             .rounded(metrics.item_radius())
             .border_1()
-            .border_color(if self.focused {
+            .border_color(if self.focused && !self.focus_fill {
                 ui.focus
             } else {
                 transparent_black()
@@ -302,6 +335,9 @@ impl RenderOnce for ListRow {
             .role(Role::Button)
             .aria_label(self.label.clone())
             .when(selected, |this| this.bg(ui.accent_soft))
+            .when(self.focused && self.focus_fill && !selected, |this| {
+                this.bg(ui.ghost_active)
+            })
             .when(!selected, |this| {
                 this.hover(move |this| this.bg(ui.sidebar_hover))
                     .active(move |this| this.bg(ui.sidebar_active))

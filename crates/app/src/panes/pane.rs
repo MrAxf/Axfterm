@@ -15,6 +15,7 @@ use axf_workspace::{PaneId, TabId};
 use super::drag::TabDrag;
 use super::drop_zone::{DropZone, Rect, drop_zone};
 use super::tab_geometry::ScrollDir;
+use super::tab_peek::TabPeek;
 use crate::model::AppModel;
 
 /// Vista de un panel.
@@ -36,6 +37,8 @@ pub(crate) struct PaneView {
     pub(super) revealed: Option<TabId>,
     /// El teclado está en este panel (calculado en cada render).
     pub(super) keyboard: bool,
+    /// Ficha de la pestaña bajo el puntero.
+    pub(super) peek: TabPeek,
 }
 
 impl std::fmt::Debug for PaneView {
@@ -60,6 +63,7 @@ impl PaneView {
             auto_scrolling: false,
             revealed: None,
             keyboard: false,
+            peek: TabPeek::default(),
         }
     }
 

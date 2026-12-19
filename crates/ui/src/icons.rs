@@ -49,6 +49,8 @@ icons! {
 
     /// Terminal (pestañas y sidebar).
     TERMINAL = "ui/terminal-2" => "icons/tabler/terminal-2.svg";
+    /// Rama git de un proyecto en la sidebar.
+    BRANCH = "ui/branch" => "icons/tabler/git-branch.svg";
     /// Prompt de terminal sin marco.
     TERMINAL_PROMPT = "ui/terminal" => "icons/tabler/terminal.svg";
     /// Alternar la sidebar.

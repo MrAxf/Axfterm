@@ -1,21 +1,20 @@
 //! Marco común de las tarjetas de terminal de la sidebar (shell y agente):
-//! fondo, barra de selección, borde de foco, carril de icono y carril final
-//! con el estado, que cede el sitio al botón de cierre en hover.
+//! fondo, borde de selección y de foco, carril de icono y carril final con el
+//! botón de cierre, que solo se ve en hover.
 //!
-//! Ambas tarjetas tienen la misma altura fija y la misma estructura de tres
-//! líneas: identidad (icono, título, estado), qué está pasando, y dónde y
-//! cuándo (perfil · cwd a la izquierda, tiempo a la derecha). El progreso,
-//! si lo hay, es una barra fina sobre el borde inferior: no ocupa línea.
+//! Ambas tarjetas tienen la misma altura fija y dos líneas: identidad
+//! (icono, título y, en agentes, lo que tocaron) y qué pasa y cuándo (punto
+//! bajo el icono, estado y tiempo a la derecha). El resto lo enseña la ficha
+//! lateral al pasar el ratón.
 
 use std::rc::Rc;
 
 use axf_ui::components::{
-    ControlSize, IconButton, IconSize, ProfileIcon, ProfileIconSource, ProgressBar, StatusDot,
-    TabStatus, Tone,
+    ControlSize, IconButton, IconSize, ProfileIcon, ProfileIconSource, StatusDot, TabStatus,
 };
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    App, ClickEvent, Div, Hsla, InteractiveElement as _, ParentElement as _, Pixels, SharedString,
+    App, ClickEvent, Div, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, transparent_black,
 };
 use axf_ui::metrics::UiMetrics;
@@ -50,18 +49,10 @@ impl CardChrome {
         SharedString::from(format!("{}-group", self.id))
     }
 
-    /// Contenedor de la tarjeta; las líneas se añaden como hijos.
+    /// Contenedor de la tarjeta; las líneas se añaden como hijos. La
+    /// seleccionada lleva fondo y borde de acento (la guía del bloque marca
+    /// su codo en acento); el foco de teclado, el borde de foco.
     pub(super) fn frame(&self, metrics: UiMetrics, ui: UiTokens) -> Stateful<Div> {
-        let bar = self.selected.then(|| {
-            div()
-                .absolute()
-                .left_0()
-                .top(metrics.spacing_sm())
-                .bottom(metrics.spacing_sm())
-                .w(metrics.selection_bar())
-                .rounded(metrics.radius_full())
-                .bg(ui.accent)
-        });
         let on_click = self.on_click.clone();
         div()
             .id(self.id.clone())
@@ -74,12 +65,13 @@ impl CardChrome {
             .h(metrics.sidebar_card_height())
             .overflow_hidden()
             .py(metrics.spacing_xs())
-            .pl(metrics.spacing_xs() + metrics.list_indent())
-            .pr(metrics.spacing_xs())
+            .px(metrics.spacing_xs())
             .rounded(metrics.item_radius())
             .border_1()
             .border_color(if self.focused {
                 ui.focus
+            } else if self.selected {
+                ui.accent_muted
             } else {
                 transparent_black()
             })
@@ -93,11 +85,11 @@ impl CardChrome {
             .when_some(on_click, |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))
             })
-            .children(bar)
     }
 
-    /// Carril final: estado (si lo hay); en hover lo sustituye el cierre.
-    pub(super) fn trailing(&self, status: Option<TabStatus>, metrics: UiMetrics) -> Div {
+    /// Carril final con el cierre, visible solo en hover. El hueco se
+    /// reserva siempre para que el título no salte.
+    pub(super) fn trailing(&self, metrics: UiMetrics) -> Div {
         let group = self.group();
         let close = self.on_close.clone().map(|handler| {
             div()
@@ -116,7 +108,6 @@ impl CardChrome {
                         .on_click(move |event, window, cx| handler(event, window, cx)),
                 )
         });
-        let has_close = close.is_some();
         div()
             .relative()
             .flex()
@@ -124,13 +115,6 @@ impl CardChrome {
             .justify_center()
             .flex_shrink_0()
             .size(metrics.control_height_xs())
-            .children(status.map(|status| {
-                div()
-                    .when(has_close, |this| {
-                        this.group_hover(group.clone(), |this| this.opacity(0.0))
-                    })
-                    .child(StatusDot::new(status))
-            }))
             .children(close)
     }
 }
@@ -150,11 +134,6 @@ pub(super) fn icon_lane(icon: &'static str, fallback: Hsla, metrics: UiMetrics) 
         )
 }
 
-/// Sangría de las líneas secundarias: alineadas con el título.
-pub(super) fn detail_indent(metrics: UiMetrics) -> Pixels {
-    metrics.icon_lg() + metrics.spacing_xs()
-}
-
 /// Primera línea: icono, título y lo que se añada, con alto fijo.
 pub(super) fn title_line(metrics: UiMetrics) -> Div {
     div()
@@ -166,8 +145,17 @@ pub(super) fn title_line(metrics: UiMetrics) -> Div {
         .h(metrics.sidebar_card_title_line())
 }
 
-/// Línea secundaria con alto fijo, alineada con el título.
-pub(super) fn detail_line(metrics: UiMetrics, size: Pixels) -> Div {
+/// Segunda línea, alineada con el icono: el punto de estado en el mismo
+/// carril que él, `label` (estado o mensaje) bajo el título y, a la derecha,
+/// un tiempo que nunca se recorta. El resto (perfil, directorio…) va en la
+/// ficha lateral ([`super::peek`]).
+pub(super) fn meta_line(
+    metrics: UiMetrics,
+    ui: UiTokens,
+    status: TabStatus,
+    label: Div,
+    time: Option<String>,
+) -> Div {
     div()
         .flex()
         .items_center()
@@ -175,32 +163,37 @@ pub(super) fn detail_line(metrics: UiMetrics, size: Pixels) -> Div {
         .gap(metrics.spacing_xs())
         .min_w_0()
         .h(metrics.sidebar_card_line())
-        .pl(detail_indent(metrics))
         .pr(metrics.spacing_xxs())
-        .text_size(size)
+        .text_size(metrics.palette_detail_size())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .w(metrics.icon_lg())
+                .child(StatusDot::new(status).plain()),
+        )
+        .child(label)
+        .children(time.map(|time| {
+            div()
+                .flex_shrink_0()
+                .text_size(metrics.palette_meta_size())
+                .text_color(ui.subtle)
+                .child(time)
+        }))
 }
 
-/// Tercera línea: contexto (perfil · cwd) recortable y, a la derecha, un
-/// tiempo que nunca se recorta.
-pub(super) fn context_line(
-    metrics: UiMetrics,
-    ui: UiTokens,
-    context: String,
-    time: Option<String>,
-) -> Div {
-    detail_line(metrics, metrics.palette_meta_size())
-        .child(ellipsis(ui.subtle, context))
-        .children(time.map(|time| div().flex_shrink_0().text_color(ui.subtle).child(time)))
-}
-
-/// Barra de progreso fina sobre el borde inferior de la tarjeta.
-pub(super) fn progress_strip(value: u8, tone: Tone, metrics: UiMetrics) -> Div {
+/// Etiqueta de estado de la segunda línea: ocupa el hueco y se recorta.
+pub(super) fn label(color: Hsla, text: impl Into<SharedString>) -> Div {
     div()
-        .absolute()
-        .bottom(metrics.hairline())
-        .left(detail_indent(metrics) + metrics.spacing_xs() + metrics.list_indent())
-        .right(metrics.spacing_sm())
-        .child(ProgressBar::new(value).tone(tone))
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .text_color(color)
+        .child(text.into())
 }
 
 /// Texto de una línea que se recorta con elipsis.

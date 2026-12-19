@@ -36,7 +36,7 @@ pub enum TabStatus {
     Stopped,
 }
 
-/// Alias semántico para la barra de agentes.
+/// Alias semántico para el estado de un agente.
 pub type AgentStatus = TabStatus;
 
 impl TabStatus {
@@ -127,12 +127,24 @@ impl TabStatus {
 #[derive(IntoElement, Clone, Copy, Debug)]
 pub struct StatusDot {
     status: TabStatus,
+    plain: bool,
 }
 
 impl StatusDot {
     /// Crea el indicador de un estado.
     pub fn new(status: TabStatus) -> Self {
-        Self { status }
+        Self {
+            status,
+            plain: false,
+        }
+    }
+
+    /// Solo puntos, sin iconos ni spinner, para acompañar a una etiqueta
+    /// que ya nombra el estado: `Working` late con un anillo, `Idle` es un
+    /// aro hueco y el resto, un punto del color del estado.
+    pub fn plain(mut self) -> Self {
+        self.plain = true;
+        self
     }
 }
 
@@ -147,6 +159,9 @@ impl RenderOnce for StatusDot {
             .justify_center()
             .flex_shrink_0()
             .size(metrics.icon_sm());
+        if self.plain {
+            return plain_dot(lane, self.status, color, metrics);
+        }
         if self.status.uses_icon() {
             return lane.child(
                 Icon::new(self.status.icon())
@@ -178,6 +193,38 @@ impl RenderOnce for StatusDot {
             return lane.relative().child(ring).child(dot);
         }
         lane.child(dot)
+    }
+}
+
+/// Punto del modo [`StatusDot::plain`].
+fn plain_dot(
+    lane: crate::gpui::Div,
+    status: TabStatus,
+    color: crate::gpui::Hsla,
+    metrics: crate::metrics::UiMetrics,
+) -> crate::gpui::Div {
+    let dot = div()
+        .size(metrics.status_dot())
+        .rounded(metrics.radius_full());
+    match status {
+        TabStatus::Idle => lane.child(dot.border_1().border_color(color)),
+        TabStatus::Working => {
+            let ring = div()
+                .absolute()
+                .inset_0()
+                .rounded(metrics.radius_full())
+                .border_1()
+                .border_color(color)
+                .with_animation(
+                    "status-dot-working",
+                    Animation::new(ATTENTION_PULSE)
+                        .repeat()
+                        .with_easing(pulsating_between(0.1, 0.9)),
+                    |ring, delta| ring.opacity(delta),
+                );
+            lane.relative().child(ring).child(dot.bg(color))
+        }
+        _ => lane.child(dot.bg(color)),
     }
 }
 

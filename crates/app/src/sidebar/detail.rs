@@ -1,11 +1,8 @@
-//! Textos de detalle de las tarjetas de la sidebar: contexto (perfil, cwd),
-//! estado de la terminal y su última actividad. Funciones puras; la
+//! Textos de detalle de las tarjetas de la sidebar: estado de la terminal y
+//! su última actividad. Funciones puras; la
 //! vista solo elige el color según [`DetailTone`].
 
 use std::time::Duration;
-
-/// Separador entre las partes de una línea de contexto.
-const SEPARATOR: &str = " · ";
 
 /// Actividad del proceso de una terminal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,17 +58,6 @@ pub(crate) fn format_ago(elapsed: Duration) -> String {
     }
 }
 
-/// Une con « · » las partes presentes y no vacías. `None` si no queda nada.
-pub(crate) fn context_line<'a>(parts: impl IntoIterator<Item = Option<&'a str>>) -> Option<String> {
-    let parts: Vec<&str> = parts
-        .into_iter()
-        .flatten()
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .collect();
-    (!parts.is_empty()).then(|| parts.join(SEPARATOR))
-}
-
 /// Sin salida durante menos de esto, la terminal se considera activa.
 const ACTIVE_WINDOW: Duration = Duration::from_secs(10);
 
@@ -115,16 +101,6 @@ mod tests {
         assert_eq!(format_ago(Duration::from_secs(59 * 60)), "hace 59 min");
         assert_eq!(format_ago(Duration::from_secs(2 * 3600 + 5)), "hace 2 h");
         assert_eq!(format_ago(Duration::from_secs(3 * 86_400)), "hace 3 d");
-    }
-
-    #[test]
-    fn context_line_skips_missing_and_empty_parts() {
-        assert_eq!(
-            context_line([Some("pwsh"), None, Some("./src")]).as_deref(),
-            Some("pwsh · ./src")
-        );
-        assert_eq!(context_line([None, Some("  ")]), None);
-        assert_eq!(context_line([Some("ahora")]).as_deref(), Some("ahora"));
     }
 
     #[test]

@@ -1,16 +1,17 @@
-//! Tira de pestañas de un panel: pestañas arrastrables, `+` con menú de
-//! perfiles, agentes y acciones del panel.
+//! Tira de pestañas de un panel: pestañas arrastrables con su ficha al pasar
+//! el ratón, y `+ | ⌄` con el menú del lanzador de la sidebar (perfiles y
+//! agentes, en este panel) más las acciones del panel.
 
-use axf_ui::components::{IconButton, IconSize, TabView};
+use axf_ui::components::{IconButton, IconSize, TabView, with_hand};
 use axf_ui::gpui::base::ElementExt as _;
 use axf_ui::gpui::component::button::{Button as KitButton, ButtonVariants as _};
 use axf_ui::gpui::component::menu::{
     ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem,
 };
-use axf_ui::gpui::component::{Icon as KitIcon, Sizable as _};
+use axf_ui::gpui::component::{Icon as KitIcon, Sizable as _, Size as KitSize};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, AppContext as _, Context, DragMoveEvent, Entity, InteractiveElement as _,
+    Anchor, AnyElement, AppContext as _, Context, DragMoveEvent, Entity, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, div,
 };
@@ -23,6 +24,7 @@ use super::tab_geometry::ScrollDir;
 use super::tab_scroll::OverflowState;
 use crate::actions::{ClosePane, RenameTab, SplitDown, SplitRight};
 use crate::model::{AppModel, CloseTarget};
+use crate::sidebar::launcher::{LaunchChoices, build_menu};
 use crate::tab_info;
 
 impl PaneView {
@@ -41,38 +43,34 @@ impl PaneView {
             .iter()
             .filter_map(|tab| {
                 let data = model.workspace.tab(*tab)?;
-                Some((tab_info::entry(model, *tab, data, cx), data.custom_title))
+                let changes = model
+                    .agent_changes(*tab)
+                    .map(|changes| changes.total())
+                    .map(|stat| (stat.added, stat.removed));
+                Some((
+                    tab_info::entry(model, *tab, data, cx),
+                    data.custom_title,
+                    data.project_id,
+                    changes,
+                ))
             })
             .collect();
         let active = pane.active;
         let active_index = active.and_then(|tab| pane.tabs.iter().position(|id| *id == tab));
-        // Los hosts SSH van aparte, tras los perfiles del usuario.
-        let profile_entry =
-            |profile: &axf_config::Profile| (profile.id.clone(), profile.name.clone());
-        let profiles: Vec<(axf_config::ProfileId, String)> =
-            model.local_profiles().map(profile_entry).collect();
-        let ssh_profiles: Vec<(axf_config::ProfileId, String)> =
-            model.ssh_profiles().map(profile_entry).collect();
-        let agents: Vec<(axf_agents::AgentKind, String, &'static str)> = model
-            .agents
-            .registry()
-            .specs()
-            .iter()
-            .filter(|spec| spec.launchable)
-            .map(|spec| {
-                (
-                    spec.id.clone(),
-                    spec.label.clone(),
-                    crate::icon_ids::agent(&spec.icon),
-                )
-            })
-            .collect();
+        // El desplegable abre lo mismo que el pie de la sidebar, en este
+        // panel: perfiles y agentes del proyecto de sus pestañas.
+        let project = entries
+            .first()
+            .map(|(_, _, project, _)| *project)
+            .or_else(|| model.workspace.current_project());
 
         self.reveal_active(active, active_index, cx);
 
         let mut tabs = Vec::with_capacity(entries.len());
-        for (entry, custom_title) in entries {
+        let this = cx.entity().downgrade();
+        for (entry, custom_title, project, changes) in entries {
             let tab = entry.tab;
+            let peek = self.tab_peek_overlay(project, &entry, cx);
             let icon = tab_info::icon(&entry);
             let status = tab_info::status(&entry);
             let is_active = active == Some(tab);
@@ -86,11 +84,19 @@ impl PaneView {
             let close = self.model.clone();
             let middle = self.model.clone();
             let menu_model = self.model.clone();
+            let dragged = this.clone();
             tabs.push(
                 div()
                     .id(("tab", tab.get()))
+                    .relative()
                     .flex_shrink_0()
-                    .on_drag(drag, |drag, _, _, cx| cx.new(|_| DragGhost::tab(drag)))
+                    .on_drag(drag, move |drag, _, _, cx| {
+                        let _ = dragged.update(cx, |this, cx| this.hide_tab_peek(cx));
+                        cx.new(|_| DragGhost::tab(drag))
+                    })
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        this.hover_tab(tab, *hovered, cx);
+                    }))
                     .rounded(metrics.radius_md())
                     .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
                         middle.update(cx, |model, cx| {
@@ -103,6 +109,8 @@ impl PaneView {
                             .active(is_active)
                             .focused(is_active && pane_focused)
                             .status(status)
+                            .changes(changes)
+                            .detail_on_hover()
                             .on_click(move |event, window, cx| {
                                 activate
                                     .update(cx, |model, cx| model.activate_tab(tab, window, cx));
@@ -117,9 +125,14 @@ impl PaneView {
                                 });
                             }),
                     )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| this.hide_tab_peek(cx)),
+                    )
                     .context_menu(move |menu, _, _| {
                         tab_context_menu(menu, &menu_model, tab, custom_title)
                     })
+                    .children(peek)
                     .into_any_element(),
             );
         }
@@ -177,13 +190,13 @@ impl PaneView {
                 }
             });
 
+        // `+ | ⌄`: el mismo par que «añadir proyecto» en la sidebar.
         let new_tab = self.model.clone();
         let menu_model = self.model.clone();
         let actions = div()
             .flex()
             .items_center()
             .flex_shrink_0()
-            .gap(metrics.spacing_xxs())
             .px(metrics.spacing_xs())
             .child(
                 IconButton::new(format!("pane-new-{}", pane_id.get()), icons::PLUS)
@@ -197,63 +210,37 @@ impl PaneView {
                     }),
             )
             .child(
-                KitButton::new(SharedString::from(format!("pane-menu-{}", pane_id.get())))
-                    .icon(KitIcon::default().path(icons::CHEVRON_DOWN))
-                    .ghost()
-                    .xsmall()
-                    .tooltip("Perfiles, agentes y divisiones")
-                    .dropdown_menu(move |mut menu, _, _| {
-                        let ssh_start = profiles.len();
-                        let all = profiles.iter().chain(ssh_profiles.iter()).cloned();
-                        for (index, (id, name)) in all.enumerate() {
-                            if index == ssh_start {
-                                menu = menu.separator().label("SSH");
-                            }
-                            let model = menu_model.clone();
-                            menu = menu.item(PopupMenuItem::new(name).on_click(
-                                move |_, window, cx| {
-                                    let profile = id.clone();
-                                    model.update(cx, |model, cx| {
-                                        model.new_tab(
-                                            None,
-                                            Some(profile),
-                                            Some(pane_id),
-                                            window,
-                                            cx,
-                                        );
-                                    });
-                                },
-                            ));
+                with_hand(
+                    KitButton::new(SharedString::from(format!("pane-menu-{}", pane_id.get())))
+                        .icon(
+                            KitIcon::default()
+                                .path(icons::CHEVRON_DOWN)
+                                .with_size(KitSize::XSmall),
+                        )
+                        .ghost()
+                        .xsmall()
+                        .accessibility_label("Perfiles, agentes y panel")
+                        .tooltip("Perfiles, agentes y panel")
+                        .w(metrics.icon_lg())
+                        .px_0(),
+                )
+                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+                    let mut menu = match project {
+                        Some(project) => {
+                            let choices = LaunchChoices::of(menu_model.read(cx), project, cx);
+                            build_menu(menu, &menu_model, &choices, Some(pane_id))
                         }
-                        if ssh_profiles.is_empty() {
-                            menu = menu.separator().label("SSH");
-                        }
-                        menu =
-                            menu.menu("Nuevo perfil SSH…", Box::new(crate::actions::NewSshProfile));
-                        menu = menu.separator().label("Agentes");
-                        for (kind, label, icon) in agents.clone() {
-                            let model = menu_model.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new(label)
-                                    .icon(KitIcon::default().path(icon))
-                                    .on_click(move |_, window, cx| {
-                                        model.update(cx, |model, cx| {
-                                            model.launch_agent(
-                                                &kind,
-                                                None,
-                                                Some(pane_id),
-                                                window,
-                                                cx,
-                                            );
-                                        });
-                                    }),
-                            );
-                        }
-                        menu.separator()
-                            .menu("Dividir a la derecha", Box::new(SplitRight))
-                            .menu("Dividir hacia abajo", Box::new(SplitDown))
-                            .menu("Cerrar panel", Box::new(ClosePane))
-                    }),
+                        None => menu,
+                    };
+                    menu = menu
+                        .separator()
+                        .menu("Nuevo perfil SSH…", Box::new(crate::actions::NewSshProfile));
+                    menu.separator()
+                        .label("Panel")
+                        .menu("Dividir a la derecha", Box::new(SplitRight))
+                        .menu("Dividir hacia abajo", Box::new(SplitDown))
+                        .menu("Cerrar panel", Box::new(ClosePane))
+                }),
             );
 
         div()

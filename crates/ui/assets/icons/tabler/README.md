@@ -16,6 +16,9 @@ de gpui-kit.
   reflejo horizontal de sus equivalentes `left` (misma geometría que los de
   Tabler).
 
+- `git-branch` (2026-12-19), desde
+  `https://cdn.jsdelivr.net/npm/@tabler/icons@3.55.0/icons/outline/`.
+
 - `plug-connected` (2026-12-05), desde
   `https://cdn.jsdelivr.net/npm/@tabler/icons@3.55.0/icons/outline/`.
 

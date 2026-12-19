@@ -282,6 +282,27 @@ impl UiMetrics {
         px(self.unit() * 3.0)
     }
 
+    /// Botón redondo de agente en el pie de la sidebar: deja aire entre el
+    /// icono y el anillo de cuota.
+    pub fn quick_launch_button(self) -> Pixels {
+        px(self.unit() * 1.75)
+    }
+
+    /// Ancho fijo de la ficha lateral de una terminal de la sidebar.
+    pub fn sidebar_peek_width(self) -> Pixels {
+        px(self.unit() * 21.5)
+    }
+
+    /// Columna de las claves («Perfil», «Directorio») de la ficha lateral.
+    pub fn sidebar_peek_key_width(self) -> Pixels {
+        px(self.unit() * 5.5)
+    }
+
+    /// Barra de cuota de la ficha lateral.
+    pub fn sidebar_peek_meter_width(self) -> Pixels {
+        px(self.unit() * 6.0)
+    }
+
     /// Icono de perfil dentro de una tarjeta de terminal.
     pub fn sidebar_tab_icon(self) -> Pixels {
         px(self.unit() * 1.5)
@@ -621,13 +642,14 @@ impl UiMetrics {
         px(self.unit() * 1.0625)
     }
 
-    /// Alto fijo de una tarjeta de terminal o de agente: siempre tres líneas,
-    /// para que la lista no salte al cambiar de estado.
+    /// Alto fijo de una tarjeta de terminal o de agente: siempre dos líneas
+    /// (título; estado, contexto y tiempo), para que la lista no salte al
+    /// cambiar de estado.
     pub fn sidebar_card_height(self) -> Pixels {
         self.spacing_xs() * 2.0
             + self.sidebar_card_title_line()
-            + self.sidebar_card_line() * 2.0
-            + self.spacing_xxs() * 2.0
+            + self.sidebar_card_line()
+            + self.spacing_xxs()
             + self.hairline() * 2.0
     }
 

@@ -1,7 +1,6 @@
-//! Tarjeta de una terminal sin agente, en las tres líneas fijas de
-//! [`super::card`]: icono, título y estado; estado del proceso (en espera,
-//! con actividad, terminado, código de salida); perfil · cwd con la última
-//! actividad.
+//! Tarjeta de una terminal sin agente, en las dos líneas fijas de
+//! [`super::card`]: icono y título; punto y estado del proceso (en espera,
+//! con actividad, terminado, código de salida) y la última actividad.
 
 use axf_ui::components::TabStatus;
 use axf_ui::gpui;
@@ -14,10 +13,9 @@ use axf_ui::theme;
 
 use std::rc::Rc;
 
-use super::card::{CardChrome, context_line, detail_line, ellipsis, icon_lane, title_line};
+use super::card::{CardChrome, ellipsis, icon_lane, label, meta_line, title_line};
 use super::detail::{DetailTone, activity_ago, activity_text};
 use super::rows::TabEntry;
-use crate::tab_info;
 
 /// Tarjeta de shell en la sidebar.
 #[derive(IntoElement)]
@@ -79,25 +77,28 @@ impl RenderOnce for ShellCard {
                 ellipsis(if exited { ui.muted } else { ui.text }, entry.title.clone())
                     .when(selected, |this| this.font_weight(FontWeight::MEDIUM)),
             )
-            .child(self.chrome.trailing(tab_info::status(&entry), metrics));
+            .child(self.chrome.trailing(metrics));
 
+        // El punto sigue a la actividad: con actividad, del color de «en
+        // ejecución»; en espera, aro hueco; terminado, apagado; con error,
+        // del de error.
         let (text, tone) = activity_text(&entry.activity);
-        let color = match tone {
-            DetailTone::Subtle => ui.subtle,
-            DetailTone::Muted | DetailTone::Active => ui.muted,
-            DetailTone::Error => TabStatus::Error.color(ui),
+        let (status, color) = match tone {
+            DetailTone::Active => (TabStatus::Running, ui.muted),
+            DetailTone::Subtle => (TabStatus::Idle, ui.muted),
+            DetailTone::Muted => (TabStatus::Stopped, ui.subtle),
+            DetailTone::Error => (TabStatus::Error, TabStatus::Error.color(ui)),
         };
-        let detail = detail_line(metrics, metrics.palette_detail_size()).child(
-            ellipsis(color, text).when(tone == DetailTone::Error, |this| {
+        let meta = meta_line(
+            metrics,
+            ui,
+            status,
+            label(color, text).when(tone == DetailTone::Error, |this| {
                 this.font_weight(FontWeight::MEDIUM)
             }),
+            activity_ago(&entry.activity),
         );
-        let context = context_line(metrics, ui, entry.context(), activity_ago(&entry.activity));
 
-        self.chrome
-            .frame(metrics, ui)
-            .child(title)
-            .child(detail)
-            .child(context)
+        self.chrome.frame(metrics, ui).child(title).child(meta)
     }
 }
