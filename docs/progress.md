@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-19: release 0.13.0: rediseño de la sidebar y de las pestañas, y
+  arreglos del panel Git.
+
 - 2026-12-19: rediseño de las pestañas en la línea de la sidebar (prototipo
   en `docs/design/tabs/`). La activa del panel con teclado es la tarjeta
   activa de la sidebar: fondo y borde de acento y título en negrita, sin
