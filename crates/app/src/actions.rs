@@ -253,6 +253,8 @@ pub(crate) const GIT_CONTEXT: &str = "GitList";
 pub(crate) const GIT_GRAPH_CONTEXT: &str = "GitGraph";
 /// Contexto del selector de ramas de Git.
 pub(crate) const GIT_BRANCHES_CONTEXT: &str = "GitBranches";
+/// Contexto del lanzador de terminales y agentes.
+pub(crate) const LAUNCHER_CONTEXT: &str = "Launcher";
 /// Contexto del asistente de commit de Git.
 pub(crate) const GIT_COMMIT_CONTEXT: &str = "GitCommit";
 /// Contexto de la paleta de comandos.
@@ -733,6 +735,18 @@ fn icon_entry(id: &str) -> Option<&'static str> {
 /// Icono de la acción `id` (genérico si no hay entrada).
 pub(crate) fn icon(id: &str) -> &'static str {
     icon_entry(id).unwrap_or(icons::CHEVRON_RIGHT)
+}
+
+/// Fila de menú de la acción `id`: su etiqueta, icono y atajo vigente; al
+/// elegirla se despacha la acción.
+pub(crate) fn menu_entry(id: &str, cx: &axf_ui::gpui::App) -> axf_ui::components::MenuEntry {
+    let entry = axf_ui::components::MenuEntry::new(find(id).map_or(id, |spec| spec.label))
+        .icon(icon(id))
+        .keys_opt(crate::titlebar::shortcut(id, cx));
+    match find(id) {
+        Some(spec) => entry.action((spec.build)()),
+        None => entry,
+    }
 }
 
 /// Busca una acción por id.

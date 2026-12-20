@@ -1,174 +1,34 @@
-//! Lanzador: abrir una terminal o un agente en un proyecto.
+//! Lanzador de la sidebar: abrir una terminal o un agente en un proyecto.
 //!
-//! - El pie de la sidebar abre en el **proyecto actual**: el icono de
-//!   terminal (perfil del proyecto o el global) con su desplegable de
-//!   perfiles y agentes, y un botón por agente con el anillo de cuota cuando
-//!   el CLI la deja en disco.
+//! - El pie abre en el **proyecto actual**: el icono de terminal (perfil del
+//!   proyecto o el global) con su desplegable, el [`LauncherPopover`], y un
+//!   botón por agente con el anillo de cuota cuando el CLI la deja en disco.
 //! - Con el teclado, `T` abre una terminal en el proyecto de la fila del
-//!   cursor y `A` despliega el mismo menú sobre el pie.
-//!
-//! El menú es el mismo en ambos sitios ([`build_menu`]) y en el desplegable
-//! de cada tira de pestañas, que abre en su panel.
+//!   cursor y `A` abre el mismo lanzador sobre el pie.
 
 use std::time::{Duration, SystemTime};
 
-use axf_agents::{AgentKind, Quota};
-use axf_config::ProfileId;
+use axf_agents::Quota;
 use axf_ui::components::{ControlSize, LaunchButton, SplitButton};
 use axf_ui::gpui::component::button::Button as KitButton;
-use axf_ui::gpui::component::menu::{PopupMenu, PopupMenuItem};
 use axf_ui::gpui::component::{Icon as KitIcon, Sizable as _};
 use axf_ui::gpui::{
-    Anchor, AnyElement, App, Context, DismissEvent, Entity, Focusable as _, IntoElement,
-    ParentElement as _, Pixels, Point, Styled as _, Subscription, Window, div, point,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Pixels,
+    Point, Styled as _, Subscription, Window, div, point,
 };
 use axf_ui::{icons, theme};
-use axf_workspace::{PaneId, ProjectId};
+use axf_workspace::ProjectId;
 
 use super::SidebarView;
 use super::rows::RowKey;
-use crate::actions;
-use crate::keymap::ActiveKeymap;
-use crate::model::AppModel;
+use crate::launcher::items::LaunchChoices;
+use crate::launcher::{LauncherEvent, LauncherPopover};
 
-/// Menú del lanzador abierto con el teclado.
-pub(super) struct KeyboardLauncher {
-    pub(super) view: Entity<PopupMenu>,
+/// Lanzador abierto desde el pie o con `A`.
+pub(super) struct OpenLauncher {
+    pub(super) view: Entity<LauncherPopover>,
     pub(super) position: Point<Pixels>,
     _subscription: Subscription,
-}
-
-/// Agente lanzable, ya resuelto para pintar.
-#[derive(Clone, Debug)]
-struct AgentChoice {
-    kind: AgentKind,
-    label: String,
-    icon: &'static str,
-    keys: Option<String>,
-    quota: Option<Quota>,
-}
-
-/// Perfil de terminal para el menú.
-#[derive(Clone, Debug)]
-struct ProfileChoice {
-    id: ProfileId,
-    name: String,
-    ssh: bool,
-}
-
-/// Lo que se puede abrir en un proyecto.
-#[derive(Clone, Debug)]
-pub(crate) struct LaunchChoices {
-    project: ProjectId,
-    /// Nombre del perfil que abre «Terminal».
-    default_profile: Option<String>,
-    profiles: Vec<ProfileChoice>,
-    agents: Vec<AgentChoice>,
-}
-
-impl LaunchChoices {
-    pub(crate) fn of(model: &AppModel, project: ProjectId, cx: &App) -> Self {
-        let keymap = cx.try_global::<ActiveKeymap>();
-        let project_profile = model
-            .workspace
-            .project(project)
-            .and_then(|project| project.default_profile.clone());
-        let default_profile = model
-            .profile_or_default(project_profile.as_ref())
-            .map(|profile| profile.name.clone());
-        let profiles = model
-            .profiles()
-            .map(|profile| ProfileChoice {
-                id: profile.id.clone(),
-                name: profile.name.clone(),
-                ssh: profile.is_ssh(),
-            })
-            .collect();
-        let agents = model
-            .agents
-            .registry()
-            .specs()
-            .iter()
-            .filter(|spec| spec.launchable)
-            .map(|spec| AgentChoice {
-                kind: spec.id.clone(),
-                label: spec.label.clone(),
-                icon: crate::icon_ids::agent(&spec.icon),
-                keys: actions::agent_launch_action(spec.id.as_str())
-                    .and_then(|action| keymap.and_then(|keymap| keymap.0.display_for(action.id))),
-                quota: model.quota(&spec.id).cloned(),
-            })
-            .collect();
-        Self {
-            project,
-            default_profile,
-            profiles,
-            agents,
-        }
-    }
-}
-
-/// Rellena `menu`: perfiles (los SSH aparte) y agentes. Abren en `pane` si
-/// se da (el desplegable de una tira) o, si no, en el proyecto de `choices`.
-pub(crate) fn build_menu(
-    mut menu: PopupMenu,
-    model: &Entity<AppModel>,
-    choices: &LaunchChoices,
-    pane: Option<PaneId>,
-) -> PopupMenu {
-    let project = pane.is_none().then_some(choices.project);
-    menu = menu.label("Terminal");
-    let mut ssh_started = false;
-    for profile in &choices.profiles {
-        if profile.ssh && !ssh_started {
-            ssh_started = true;
-            menu = menu.separator().label("SSH");
-        }
-        let model = model.clone();
-        let id = profile.id.clone();
-        menu = menu.item(PopupMenuItem::new(profile.name.clone()).on_click(
-            move |_, window, cx| {
-                let profile = id.clone();
-                model.update(cx, |model, cx| {
-                    model.new_tab(project, Some(profile), pane, window, cx);
-                });
-            },
-        ));
-    }
-    if choices.agents.is_empty() {
-        return menu;
-    }
-    menu = menu.separator().label("Agente");
-    for agent in &choices.agents {
-        let model = model.clone();
-        let kind = agent.kind.clone();
-        let label = match &agent.quota {
-            Some(quota) => format!("{}  ·  {} %", agent.label, percent(quota.used)),
-            None => agent.label.clone(),
-        };
-        menu = menu.item(
-            PopupMenuItem::new(label)
-                .icon(KitIcon::default().path(agent.icon))
-                .on_click(move |_, window, cx| {
-                    model.update(cx, |model, cx| {
-                        model.launch_agent(&kind, project, pane, window, cx);
-                    });
-                }),
-        );
-    }
-    menu
-}
-
-/// Constructor del menú para un desplegable: resuelve las opciones al
-/// abrirse, no en cada pintado.
-pub(super) fn menu_for(
-    model: Entity<AppModel>,
-    project: ProjectId,
-) -> impl Fn(PopupMenu, &mut Window, &mut Context<'_, PopupMenu>) -> PopupMenu + 'static {
-    move |menu, _, cx| {
-        let choices = LaunchChoices::of(model.read(cx), project, cx);
-        build_menu(menu, &model, &choices, None)
-    }
 }
 
 impl SidebarView {
@@ -181,13 +41,15 @@ impl SidebarView {
             let project = model.workspace.current_project()?;
             (project, model.workspace.project(project)?.name.clone())
         };
-        let choices = LaunchChoices::of(self.model.read(cx), project, cx);
+        let choices = LaunchChoices::of(self.model.read(cx), project, false, cx);
         let now = SystemTime::now();
         let terminal_tip = match &choices.default_profile {
             Some(profile) => format!("Nueva terminal en {project_name} ({profile}) · T"),
             None => format!("Nueva terminal en {project_name} · T"),
         };
         let open = self.model.clone();
+        let launcher_open = self.launcher.is_some();
+        let toggle = cx.entity().downgrade();
         let terminal = SplitButton::new("sidebar-dock-launch")
             .primary()
             .size(ControlSize::Sm)
@@ -204,12 +66,20 @@ impl SidebarView {
                         });
                     }),
             )
-            // Sube desde el pie: la esquina inferior del menú, en el botón.
-            .dropdown_menu_with_anchor(Anchor::BottomLeft, menu_for(self.model.clone(), project));
-        let agents = choices.agents.iter().map(|agent| {
+            // Sube desde el pie, sobre el botón.
+            .on_menu_click(launcher_open, move |_, window, cx| {
+                let _ = toggle.update(cx, |this, cx| {
+                    if this.launcher.is_some() {
+                        this.close_launcher(window, cx);
+                    } else if !crate::launcher::just_closed(this.launcher_closed_at) {
+                        this.open_launcher(project, window, cx);
+                    }
+                });
+            });
+        let agents = choices.agents().map(|(kind, agent)| {
             let launcher = self.model.clone();
-            let kind = agent.kind.clone();
-            LaunchButton::new(format!("sidebar-dock-agent-{}", agent.kind), agent.icon)
+            let kind = kind.clone();
+            LaunchButton::new(format!("sidebar-dock-agent-{kind}"), agent.icon)
                 .size(ControlSize::Sm)
                 .diameter(metrics.quick_launch_button())
                 .quota(agent.quota.as_ref().map(|quota| quota.used))
@@ -292,25 +162,43 @@ impl SidebarView {
         else {
             return;
         };
-        let choices = LaunchChoices::of(self.model.read(cx), project, cx);
+        self.open_launcher(project, window, cx);
+    }
+
+    /// Abre el lanzador de `project` sobre el pie.
+    pub(super) fn open_launcher(
+        &mut self,
+        project: ProjectId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let position = self.launcher_position(cx);
         let model = self.model.clone();
-        let view = PopupMenu::build(window, cx, move |menu, _, _| {
-            build_menu(menu, &model, &choices, None)
-        });
+        let view = cx.new(|cx| LauncherPopover::new(model, project, None, window, cx));
         let subscription =
-            cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
-                this.launcher = None;
-                window.focus(&this.focus, cx);
-                cx.notify();
+            cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+                LauncherEvent::Dismiss => this.close_launcher(window, cx),
+                LauncherEvent::Done => {
+                    this.launcher = None;
+                    cx.notify();
+                }
             });
-        window.focus(&view.focus_handle(cx), cx);
-        self.launcher = Some(KeyboardLauncher {
+        view.update(cx, |view, cx| view.focus_input(window, cx));
+        self.launcher = Some(OpenLauncher {
             view,
             position,
             _subscription: subscription,
         });
         cx.notify();
+    }
+
+    /// Cierra el lanzador sin abrir nada y devuelve el foco a la lista.
+    pub(super) fn close_launcher(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.launcher.take().is_some() {
+            self.launcher_closed_at = Some(std::time::Instant::now());
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
     }
 
     /// Esquina superior izquierda del pie, en coordenadas de ventana: el

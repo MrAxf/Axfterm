@@ -2,6 +2,30 @@
 
 Lo más reciente arriba.
 
+- 2026-12-20: menús con el diseño nuevo. El desplegable de nueva terminal o
+  agente (pie de la sidebar, tecla `A` y `⌄` de cada tira) es un lanzador
+  propio con filtro (`LauncherPopover`, prototipo en `docs/design/tabs/`):
+  grupos Terminal, Agente y Panel, icono por perfil, barra de cuota por
+  agente, atajos y ↑↓ / Enter / Esc. Ya no ofrece perfiles SSH ni «Nuevo
+  perfil SSH…»: eso va con los proyectos. Todos los menús desplegables y
+  contextuales usan las mismas filas (`MenuEntry`): icono, etiqueta y atajo a
+  la derecha, sin «(Enter)» en el texto; «añadir proyecto» lleva iconos de
+  carpeta, WSL y SSH. El menú de una pestaña añade «Cerrar las demás» y
+  «Cerrar todas» (del panel), con confirmación si hay procesos vivos.
+
+- 2026-12-20: rediseño de la barra de estado en la línea de la sidebar y las
+  pestañas (prototipo en `docs/design/footer/`). Los agentes pasan a la
+  izquierda, en una zona del ancho de la sidebar (o de su raíl): una píldora
+  tintada por estado con su punto y su número; plegada, solo el estado más
+  urgente con el total. El clic va al siguiente agente que requiere
+  atención y al pasar el ratón sube una ficha con los agentes activos
+  agrupados por estado, con proyecto y tiempo; clic en uno va a su pestaña.
+  El contexto de la terminal empieza donde empiezan los paneles. Sin
+  separadores: elementos en píldora fantasma; `config.toml` con errores es
+  una píldora ámbar. Sale el selector de tema (sigue en la paleta).
+  El proyecto plegado de la sidebar y la paleta usan también los puntos
+  nuevos de estado (sin spinner ni iconos).
+
 - 2026-12-19: release 0.13.0: rediseño de la sidebar y de las pestañas, y
   arreglos del panel Git.
 

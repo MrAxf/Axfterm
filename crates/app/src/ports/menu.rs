@@ -1,44 +1,72 @@
 //! Menú de una fila de puertos: lo usan el clic derecho y Shift+F10 / tecla
 //! Menú. Cada entrada es una [`RowAction`] sobre la fila.
 
-use axf_ui::gpui::component::menu::{PopupMenu, PopupMenuItem};
+use axf_ui::components::{MenuEntry, PopupMenuExt as _};
+use axf_ui::gpui::component::menu::PopupMenu;
 use axf_ui::gpui::{
     App, Context, DismissEvent, Focusable as _, Pixels, Point, WeakEntity, Window, point,
 };
-use axf_ui::theme;
+use axf_ui::{icons, theme};
 
 use super::{KeyboardMenu, PortRow, PortsView, RowAction};
 
-/// Entrada del menú: `(etiqueta, acción, activa)`; `None` es un separador.
-type Entry = Option<(String, RowAction, bool)>;
+/// Entrada del menú: `(etiqueta, atajo, icono, acción, activa)`; `None` es
+/// un separador.
+type Entry = Option<(String, Option<&'static str>, &'static str, RowAction, bool)>;
 
 /// Entradas de una fila.
 fn entries(row: &PortRow) -> Vec<Entry> {
-    let item = |label: String, action, enabled| Some((label, action, enabled));
+    let item = |label: String, keys, icon, action| Some((label, keys, icon, action, true));
     let mut list = vec![
         item(
-            format!("Abrir {}  (Enter)", row.entry.url("http")),
+            format!("Abrir {}", row.entry.url("http")),
+            Some("Enter"),
+            icons::EXTERNAL_LINK,
             RowAction::Open,
-            true,
         ),
-        item("Abrir con https".to_owned(), RowAction::OpenHttps, true),
+        item(
+            "Abrir con https".to_owned(),
+            None,
+            icons::EXTERNAL_LINK,
+            RowAction::OpenHttps,
+        ),
         None,
-        item("Copiar URL  (Ctrl+C)".to_owned(), RowAction::CopyUrl, true),
-        item("Copiar PID".to_owned(), RowAction::CopyPid, true),
+        item(
+            "Copiar URL".to_owned(),
+            Some("Ctrl+C"),
+            icons::DUPLICATE,
+            RowAction::CopyUrl,
+        ),
+        item(
+            "Copiar PID".to_owned(),
+            None,
+            icons::DUPLICATE,
+            RowAction::CopyPid,
+        ),
     ];
     if row.owner.is_some_and(|owner| owner.tab.is_some()) {
         list.push(item(
-            "Ir a la terminal  (Ctrl+T)".to_owned(),
+            "Ir a la terminal".to_owned(),
+            Some("Ctrl+T"),
+            icons::TERMINAL,
             RowAction::GoToTerminal,
-            true,
         ));
     }
     list.push(None);
-    let kill = match row.relay {
-        Some(relay) => format!("Reenviado por {relay}: ciérralo desde su origen"),
-        None => format!("Cerrar «{}»…  (Supr)", row.name),
+    let (kill, keys) = match row.relay {
+        Some(relay) => (
+            format!("Reenviado por {relay}: ciérralo desde su origen"),
+            None,
+        ),
+        None => (format!("Cerrar «{}»…", row.name), Some("Supr")),
     };
-    list.push(item(kill, RowAction::Kill, row.killable()));
+    list.push(Some((
+        kill,
+        keys,
+        icons::CLOSE,
+        RowAction::Kill,
+        row.killable(),
+    )));
     list
 }
 
@@ -46,18 +74,22 @@ fn entries(row: &PortRow) -> Vec<Entry> {
 pub(super) fn build(menu: PopupMenu, view: WeakEntity<PortsView>, row: PortRow) -> PopupMenu {
     let mut menu = menu;
     for entry in entries(&row) {
-        let Some((label, action, enabled)) = entry else {
+        let Some((label, keys, icon, action, enabled)) = entry else {
             menu = menu.separator();
             continue;
         };
         let view = view.clone();
         let row = row.clone();
-        menu = menu.item(PopupMenuItem::new(label).disabled(!enabled).on_click(
-            move |_, window, cx| {
-                view.update(cx, |view, cx| view.run(row.clone(), action, window, cx))
-                    .ok();
-            },
-        ));
+        menu = menu.entry(
+            MenuEntry::new(label)
+                .icon(icon)
+                .keys_opt(keys)
+                .disabled(!enabled)
+                .on_click(move |_, window, cx| {
+                    view.update(cx, |view, cx| view.run(row.clone(), action, window, cx))
+                        .ok();
+                }),
+        );
     }
     menu
 }
@@ -129,7 +161,7 @@ mod tests {
         entries(row)
             .into_iter()
             .flatten()
-            .map(|(label, _, enabled)| (label, enabled))
+            .map(|(label, _, _, _, enabled)| (label, enabled))
             .collect()
     }
 

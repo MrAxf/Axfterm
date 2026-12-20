@@ -2,73 +2,103 @@
 //! Menú. Cada entrada es una [`RowAction`] sobre la fila.
 
 use axf_git::Group;
-use axf_ui::gpui::component::menu::{PopupMenu, PopupMenuItem};
+use axf_ui::components::{MenuEntry, PopupMenuExt as _};
+use axf_ui::gpui::component::menu::PopupMenu;
 use axf_ui::gpui::{
     App, Context, DismissEvent, Focusable as _, Pixels, Point, WeakEntity, Window, point,
 };
-use axf_ui::theme;
+use axf_ui::{icons, theme};
 
 use super::rows::Row;
 use super::{GitView, KeyboardMenu, RowAction};
 
-/// `(etiqueta, acción)` de una fila; `None` es un separador.
-fn entries(row: Row) -> Vec<Option<(&'static str, RowAction)>> {
-    let item = |label, action| Some((label, action));
+/// Una entrada: `(etiqueta, atajo, icono, acción)`.
+type Entry = (&'static str, Option<&'static str>, &'static str, RowAction);
+
+/// Entradas de una fila; `None` es un separador.
+fn entries(row: Row) -> Vec<Option<Entry>> {
+    let item = |label, keys, icon, action| Some((label, keys, icon, action));
+    let stage = |label| item(label, Some("Espacio"), icons::PLUS, RowAction::Stage);
+    let unstage = |label| {
+        item(
+            label,
+            Some("Espacio"),
+            icons::WINDOW_MINIMIZE,
+            RowAction::Unstage,
+        )
+    };
+    let discard = |label| item(label, Some("Supr"), icons::UNDO, RowAction::Discard);
+    let reveal = item(
+        "Mostrar en el explorador",
+        None,
+        icons::FILE_TREE,
+        RowAction::Reveal,
+    );
+    let copy = item("Copiar ruta", None, icons::DUPLICATE, RowAction::CopyPath);
     match row {
         Row::Group { group, .. } => {
             let mut list = Vec::new();
             if RowAction::Stage.applies(group) {
-                list.push(item("Preparar todos  (Espacio)", RowAction::Stage));
+                list.push(stage("Preparar todos"));
             }
             if RowAction::Unstage.applies(group) {
-                list.push(item(
-                    "Quitar todos del índice  (Espacio)",
-                    RowAction::Unstage,
-                ));
+                list.push(unstage("Quitar todos del índice"));
             }
             if RowAction::Discard.applies(group) {
                 list.push(None);
-                list.push(item("Descartar todos…  (Supr)", RowAction::Discard));
+                list.push(discard("Descartar todos…"));
             }
             list
         }
         Row::Dir { group, .. } => {
             let mut list = Vec::new();
             if RowAction::Stage.applies(group) {
-                list.push(item("Preparar carpeta  (Espacio)", RowAction::Stage));
+                list.push(stage("Preparar carpeta"));
             }
             if RowAction::Unstage.applies(group) {
-                list.push(item(
-                    "Quitar carpeta del índice  (Espacio)",
-                    RowAction::Unstage,
-                ));
+                list.push(unstage("Quitar carpeta del índice"));
             }
             list.push(None);
-            list.push(item("Mostrar en el explorador", RowAction::Reveal));
-            list.push(item("Copiar ruta", RowAction::CopyPath));
+            list.push(reveal);
+            list.push(copy);
             if RowAction::Discard.applies(group) {
                 list.push(None);
-                list.push(item("Descartar carpeta…  (Supr)", RowAction::Discard));
+                list.push(discard("Descartar carpeta…"));
             }
             list
         }
         Row::File { group, .. } => {
-            let mut list = vec![item("Ver diff  (Enter)", RowAction::OpenDiff)];
+            let mut list = vec![item(
+                "Ver diff",
+                Some("Enter"),
+                icons::FILE_DIFF,
+                RowAction::OpenDiff,
+            )];
             if group == Group::Conflicts {
-                list.push(item("Marcar como resuelto  (Espacio)", RowAction::Stage));
+                list.push(item(
+                    "Marcar como resuelto",
+                    Some("Espacio"),
+                    icons::CHECK,
+                    RowAction::Stage,
+                ));
             } else if RowAction::Stage.applies(group) {
-                list.push(item("Preparar  (Espacio)", RowAction::Stage));
+                list.push(stage("Preparar"));
             }
             if RowAction::Unstage.applies(group) {
-                list.push(item("Quitar del índice  (Espacio)", RowAction::Unstage));
+                list.push(unstage("Quitar del índice"));
             }
             list.push(None);
-            list.push(item("Abrir archivo  (Ctrl+O)", RowAction::OpenFile));
-            list.push(item("Mostrar en el explorador", RowAction::Reveal));
-            list.push(item("Copiar ruta", RowAction::CopyPath));
+            list.push(item(
+                "Abrir archivo",
+                Some("Ctrl+O"),
+                icons::FILE,
+                RowAction::OpenFile,
+            ));
+            list.push(reveal);
+            list.push(copy);
             if RowAction::Discard.applies(group) {
                 list.push(None);
-                list.push(item("Descartar cambios…  (Supr)", RowAction::Discard));
+                list.push(discard("Descartar cambios…"));
             }
             list
         }
@@ -79,15 +109,17 @@ fn entries(row: Row) -> Vec<Option<(&'static str, RowAction)>> {
 pub(super) fn build(menu: PopupMenu, view: WeakEntity<GitView>, row: Row) -> PopupMenu {
     let mut menu = menu;
     for entry in entries(row) {
-        let Some((label, action)) = entry else {
+        let Some((label, keys, icon, action)) = entry else {
             menu = menu.separator();
             continue;
         };
         let view = view.clone();
-        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-            view.update(cx, |view, cx| view.run(row, action, window, cx))
-                .ok();
-        }));
+        menu = menu.entry(MenuEntry::new(label).icon(icon).keys_opt(keys).on_click(
+            move |_, window, cx| {
+                view.update(cx, |view, cx| view.run(row, action, window, cx))
+                    .ok();
+            },
+        ));
     }
     menu
 }
@@ -138,7 +170,7 @@ mod tests {
         entries(row)
             .into_iter()
             .flatten()
-            .map(|(label, _)| label)
+            .map(|(label, ..)| label)
             .collect()
     }
 

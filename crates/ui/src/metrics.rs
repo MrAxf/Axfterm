@@ -616,6 +616,26 @@ impl UiMetrics {
         px(self.unit() * 1.625)
     }
 
+    /// Altura de un elemento (píldora) de la barra de estado.
+    pub fn statusbar_item_height(self) -> Pixels {
+        px(self.unit() * 1.3)
+    }
+
+    /// Ancho del lanzador de terminales y agentes.
+    pub fn launcher_width(self) -> Pixels {
+        px(self.unit() * 20.0)
+    }
+
+    /// Ancho de la barra de cuota de un agente en el lanzador.
+    pub fn launcher_quota_width(self) -> Pixels {
+        px(self.unit() * 3.25)
+    }
+
+    /// Ancho de la ficha de agentes que abre la barra de estado.
+    pub fn statusbar_agents_width(self) -> Pixels {
+        px(self.unit() * 24.0)
+    }
+
     /// Ancho máximo del contenido de la pantalla de bienvenida.
     pub fn welcome_width(self) -> Pixels {
         px(self.unit() * 40.0)

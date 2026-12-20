@@ -1,30 +1,30 @@
 //! Tira de pestañas de un panel: pestañas arrastrables con su ficha al pasar
-//! el ratón, y `+ | ⌄` con el menú del lanzador de la sidebar (perfiles y
-//! agentes, en este panel) más las acciones del panel.
+//! el ratón, y `+ | ⌄` con el lanzador (perfiles y agentes, en este panel)
+//! más las acciones del panel.
 
-use axf_ui::components::{IconButton, IconSize, TabView, with_hand};
+use axf_ui::components::{IconButton, IconSize, MenuEntry, PopupMenuExt as _, TabView, with_hand};
 use axf_ui::gpui::base::ElementExt as _;
+use axf_ui::gpui::base::Selectable as _;
 use axf_ui::gpui::component::button::{Button as KitButton, ButtonVariants as _};
-use axf_ui::gpui::component::menu::{
-    ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem,
-};
+use axf_ui::gpui::component::menu::{ContextMenuExt as _, PopupMenu};
 use axf_ui::gpui::component::{Icon as KitIcon, Sizable as _, Size as KitSize};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    Anchor, AnyElement, AppContext as _, Context, DragMoveEvent, Entity, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, div,
+    Anchor, AnchoredPositionMode, AnyElement, App, AppContext as _, Context, DragMoveEvent, Entity,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored, deferred, div,
+    point, px,
 };
 use axf_ui::{icons, theme};
-use axf_workspace::TabId;
+use axf_workspace::{PaneId, ProjectId, TabId};
 
 use super::drag::{DragGhost, TabDrag};
 use super::pane::PaneView;
 use super::tab_geometry::ScrollDir;
 use super::tab_scroll::OverflowState;
-use crate::actions::{ClosePane, RenameTab, SplitDown, SplitRight};
+use crate::actions::RenameTab;
+use crate::launcher::{LauncherEvent, LauncherPopover};
 use crate::model::{AppModel, CloseTarget};
-use crate::sidebar::launcher::{LaunchChoices, build_menu};
 use crate::tab_info;
 
 impl PaneView {
@@ -56,6 +56,7 @@ impl PaneView {
             })
             .collect();
         let active = pane.active;
+        let alone = pane.tabs.len() <= 1;
         let active_index = active.and_then(|tab| pane.tabs.iter().position(|id| *id == tab));
         // El desplegable abre lo mismo que el pie de la sidebar, en este
         // panel: perfiles y agentes del proyecto de sus pestañas.
@@ -129,8 +130,8 @@ impl PaneView {
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| this.hide_tab_peek(cx)),
                     )
-                    .context_menu(move |menu, _, _| {
-                        tab_context_menu(menu, &menu_model, tab, custom_title)
+                    .context_menu(move |menu, _, cx| {
+                        tab_context_menu(menu, &menu_model, tab, pane_id, custom_title, alone, cx)
                     })
                     .children(peek)
                     .into_any_element(),
@@ -192,8 +193,10 @@ impl PaneView {
 
         // `+ | ⌄`: el mismo par que «añadir proyecto» en la sidebar.
         let new_tab = self.model.clone();
-        let menu_model = self.model.clone();
+        let launcher_open = self.launcher.is_some();
+        let launcher = self.launcher.as_ref().map(|launcher| launcher.view.clone());
         let actions = div()
+            .relative()
             .flex()
             .items_center()
             .flex_shrink_0()
@@ -224,24 +227,32 @@ impl PaneView {
                         .w(metrics.icon_lg())
                         .px_0(),
                 )
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-                    let mut menu = match project {
-                        Some(project) => {
-                            let choices = LaunchChoices::of(menu_model.read(cx), project, cx);
-                            build_menu(menu, &menu_model, &choices, Some(pane_id))
-                        }
-                        None => menu,
-                    };
-                    menu = menu
-                        .separator()
-                        .menu("Nuevo perfil SSH…", Box::new(crate::actions::NewSshProfile));
-                    menu.separator()
-                        .label("Panel")
-                        .menu("Dividir a la derecha", Box::new(SplitRight))
-                        .menu("Dividir hacia abajo", Box::new(SplitDown))
-                        .menu("Cerrar panel", Box::new(ClosePane))
-                }),
-            );
+                .when(launcher_open, |this| this.selected(true))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.launcher.is_some() {
+                        this.close_launcher(window, cx);
+                    } else if let Some(project) = project
+                        && !crate::launcher::just_closed(this.launcher_closed_at)
+                    {
+                        this.open_launcher(project, window, cx);
+                    }
+                })),
+            )
+            .children(launcher.map(|view| {
+                // Caja en la esquina inferior derecha del `⌄`: el lanzador
+                // cuelga de ahí hacia abajo, alineado a la derecha.
+                div().absolute().bottom_0().right_0().child(
+                    deferred(
+                        anchored()
+                            .anchor(Anchor::TopRight)
+                            .position_mode(AnchoredPositionMode::Local)
+                            .position(point(px(0.0), metrics.spacing_xs()))
+                            .snap_to_window_with_margin(metrics.spacing_sm())
+                            .child(view),
+                    )
+                    .with_priority(1),
+                )
+            }));
 
         div()
             .flex()
@@ -258,36 +269,115 @@ impl PaneView {
     }
 }
 
+/// Lanzador abierto desde el `⌄` de la tira.
+pub(super) struct PaneLauncher {
+    view: Entity<LauncherPopover>,
+    _subscription: Subscription,
+}
+
+impl PaneView {
+    /// Abre el lanzador del panel (perfiles, agentes y acciones del panel).
+    fn open_launcher(
+        &mut self,
+        project: ProjectId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.hide_tab_peek(cx);
+        let model = self.model.clone();
+        let pane = self.pane;
+        let view = cx.new(|cx| LauncherPopover::new(model, project, Some(pane), window, cx));
+        let subscription =
+            cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+                LauncherEvent::Dismiss => this.close_launcher(window, cx),
+                LauncherEvent::Done => {
+                    this.launcher = None;
+                    cx.notify();
+                }
+            });
+        view.update(cx, |view, cx| view.focus_input(window, cx));
+        self.launcher = Some(PaneLauncher {
+            view,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    /// Cierra el lanzador sin abrir nada; el foco vuelve al panel.
+    fn close_launcher(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.launcher.take().is_some() {
+            self.launcher_closed_at = Some(std::time::Instant::now());
+            let pane = self.pane;
+            self.model
+                .update(cx, |model, cx| model.activate_pane(pane, window, cx));
+            cx.notify();
+        }
+    }
+}
+
 /// Menú contextual de una pestaña. Cada entrada actúa sobre la pestaña
-/// pulsada, no sobre la enfocada.
+/// pulsada, no sobre la enfocada; el atajo que se muestra es el de la acción
+/// equivalente sobre la pestaña activa.
 fn tab_context_menu(
     menu: PopupMenu,
     model: &Entity<AppModel>,
     tab: TabId,
+    pane: PaneId,
     custom_title: bool,
+    alone: bool,
+    cx: &App,
 ) -> PopupMenu {
     let rename = model.clone();
     let reset = model.clone();
     let close = model.clone();
-    menu.item(
-        PopupMenuItem::new("Renombrar…").on_click(move |_, window, cx| {
-            rename.update(cx, |model, cx| model.activate_tab(tab, window, cx));
-            window.dispatch_action(Box::new(RenameTab), cx);
-        }),
+    let others = model.clone();
+    let all = model.clone();
+    let keys = |id: &str| crate::titlebar::shortcut(id, cx);
+    menu.entry(
+        MenuEntry::new("Renombrar…")
+            .icon(icons::RENAME)
+            .keys_opt(keys("tab.rename"))
+            .on_click(move |_, window, cx| {
+                rename.update(cx, |model, cx| model.activate_tab(tab, window, cx));
+                window.dispatch_action(Box::new(RenameTab), cx);
+            }),
     )
-    .item(
-        PopupMenuItem::new("Restaurar nombre")
+    .entry(
+        MenuEntry::new("Restaurar nombre")
+            .icon(icons::RESTART)
             .disabled(!custom_title)
             .on_click(move |_, _, cx| {
                 reset.update(cx, |model, cx| model.reset_tab_title(tab, cx));
             }),
     )
     .separator()
-    .item(
-        PopupMenuItem::new("Cerrar terminal").on_click(move |_, window, cx| {
-            close.update(cx, |model, cx| {
-                model.request_close(CloseTarget::Tab(tab), window, cx)
-            });
-        }),
+    .entry(
+        MenuEntry::new("Cerrar")
+            .icon(icons::CLOSE)
+            .keys_opt(keys("tab.close"))
+            .on_click(move |_, window, cx| {
+                close.update(cx, |model, cx| {
+                    model.request_close(CloseTarget::Tab(tab), window, cx)
+                });
+            }),
+    )
+    .entry(
+        MenuEntry::new("Cerrar las demás")
+            .icon(icons::CLOSE)
+            .disabled(alone)
+            .on_click(move |_, window, cx| {
+                others.update(cx, |model, cx| {
+                    model.request_close(CloseTarget::OtherTabs(tab), window, cx)
+                });
+            }),
+    )
+    .entry(
+        MenuEntry::new("Cerrar todas")
+            .icon(icons::CLOSE)
+            .on_click(move |_, window, cx| {
+                all.update(cx, |model, cx| {
+                    model.request_close(CloseTarget::PaneTabs(pane), window, cx)
+                });
+            }),
     )
 }

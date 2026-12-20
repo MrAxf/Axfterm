@@ -5,6 +5,7 @@
 //! dos mitades se leen como un solo control y comparten el hover en la
 //! variante ghost.
 
+use crate::gpui::base::Selectable as _;
 use crate::gpui::component::button::{
     Button as KitButton, ButtonVariant as KitVariant, ButtonVariants as _,
 };
@@ -12,12 +13,12 @@ use crate::gpui::component::menu::{DropdownMenu as _, PopupMenu};
 use crate::gpui::component::{Disableable as _, Sizable as _};
 use crate::gpui::prelude::FluentBuilder as _;
 use crate::gpui::{
-    Anchor, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement,
-    RenderOnce, SharedString, Styled, Window, div, px,
+    Anchor, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement, RenderOnce, SharedString, Styled, Window, div, px,
 };
 use crate::theme;
 
-use super::{ControlSize, with_hand};
+use super::{ClickHandler, ControlSize, with_hand};
 
 /// Variante visual del grupo.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,6 +50,10 @@ pub struct SplitButton {
     anchor: Anchor,
     menu_accessibility_label: Option<SharedString>,
     disabled: bool,
+    /// En vez de un `PopupMenu`, el desplegable lo abre quien llama.
+    on_menu_click: Option<ClickHandler>,
+    /// Con `on_menu_click`: el desplegable está abierto.
+    menu_open: bool,
 }
 
 impl SplitButton {
@@ -63,6 +68,8 @@ impl SplitButton {
             anchor: Anchor::BottomLeft,
             menu_accessibility_label: None,
             disabled: false,
+            on_menu_click: None,
+            menu_open: false,
         }
     }
 
@@ -89,6 +96,18 @@ impl SplitButton {
     ) -> Self {
         self.anchor = anchor;
         self.dropdown_menu(menu)
+    }
+
+    /// El chevron no abre un `PopupMenu`: llama a `handler`, que abre un
+    /// desplegable propio; `open` dice si está abierto.
+    pub fn on_menu_click(
+        mut self,
+        open: bool,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_menu_click = Some(std::rc::Rc::new(handler));
+        self.menu_open = open;
+        self
     }
 
     /// Variante visual.
@@ -132,7 +151,7 @@ impl SplitButton {
 }
 
 impl RenderOnce for SplitButton {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = theme::state(cx);
         let ui = state.theme.ui;
         let metrics = state.metrics;
@@ -141,14 +160,19 @@ impl RenderOnce for SplitButton {
         let Some(button) = self.button else {
             return div().into_any_element();
         };
-        let Some(menu) = self.menu else {
+        let custom = self.on_menu_click.take();
+        if self.menu.is_none() && custom.is_none() {
             return with_hand(button).into_any_element();
-        };
+        }
 
         let id = self.id;
         let group = format!("{id}-split");
         let menu_open = window.use_keyed_state(ElementId::from(id.clone()), cx, |_, _| false);
-        let is_open = *menu_open.read(cx);
+        let is_open = if custom.is_some() {
+            self.menu_open
+        } else {
+            *menu_open.read(cx)
+        };
         let is_ghost = self.variant == SplitButtonVariant::Ghost;
         let surfaced = !is_ghost || is_open;
         let kit_variant = match self.variant {
@@ -176,7 +200,7 @@ impl RenderOnce for SplitButton {
             .menu_accessibility_label
             .unwrap_or_else(|| SharedString::from("Más opciones"));
         let open_state = menu_open.clone();
-        let caret = with_hand(
+        let caret_button = with_hand(
             KitButton::new(caret_id)
                 .dropdown_caret(true)
                 .accessibility_label(accessibility_label)
@@ -190,14 +214,23 @@ impl RenderOnce for SplitButton {
                 .rounded_tr(radius)
                 .rounded_bl(px(0.0))
                 .rounded_br(radius),
-        )
-        .dropdown_menu_with_anchor(self.anchor, menu)
-        .on_open_change(move |open, _, cx| {
-            open_state.update(cx, |state, cx| {
-                *state = *open;
-                cx.notify();
-            });
-        });
+        );
+        let caret = match (custom, self.menu) {
+            (Some(handler), _) => caret_button
+                .when(is_open, |this| this.selected(true))
+                .on_click(move |event, window, cx| handler(event, window, cx))
+                .into_any_element(),
+            (None, Some(menu)) => caret_button
+                .dropdown_menu_with_anchor(self.anchor, menu)
+                .on_open_change(move |open, _, cx| {
+                    open_state.update(cx, |state, cx| {
+                        *state = *open;
+                        cx.notify();
+                    });
+                })
+                .into_any_element(),
+            (None, None) => caret_button.into_any_element(),
+        };
 
         let action_wrap = div()
             .flex()

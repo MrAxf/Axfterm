@@ -1,6 +1,7 @@
 //! Pintado de la sidebar: cabecera (añadir proyecto y filtro) y filas.
 
 use axf_agents::AgentState;
+use axf_ui::components::PopupMenuExt as _;
 use axf_ui::components::{
     ControlSize, Icon, IconButton, IconSize, ListRow, SectionHeader, StatusDot, with_hand,
 };
@@ -19,7 +20,7 @@ use super::SidebarView;
 use super::agent_card::AgentCard;
 use super::rows::{SidebarFilter, SidebarRow};
 use super::shell_card::ShellCard;
-use crate::actions::{AddProject, AddSshProject, AddWslProject, RenameTab};
+use crate::actions::{self, AddProject, RenameTab};
 use crate::model::CloseTarget;
 use crate::tab_info;
 
@@ -204,7 +205,9 @@ impl SidebarView {
         let urgent =
             urgent.filter(|state| !matches!(state, AgentState::Idle | AgentState::Stopped));
         let trailing = match urgent.filter(|_| !*expanded) {
-            Some(state) => StatusDot::new(tab_info::agent_status(state)).into_any_element(),
+            Some(state) => StatusDot::new(tab_info::agent_status(state))
+                .plain()
+                .into_any_element(),
             None if empty => div().into_any_element(),
             None => div()
                 .min_w(metrics.control_height_xs())
@@ -334,13 +337,17 @@ fn add_project_menu(metrics: UiMetrics) -> impl IntoElement {
             .w(metrics.icon_lg())
             .px_0(),
     )
-    .dropdown_menu_with_anchor(Anchor::TopRight, |menu, _, _| {
-        let menu = menu.menu("Carpeta local…", Box::new(AddProject));
+    .dropdown_menu_with_anchor(Anchor::TopRight, |menu, _, cx| {
+        let menu = menu.entry(
+            actions::menu_entry("project.add", cx)
+                .label("Carpeta local…")
+                .icon(icons::FOLDER),
+        );
         let menu = if cfg!(windows) {
-            menu.menu("Carpeta de WSL…", Box::new(AddWslProject))
+            menu.entry(actions::menu_entry("project.add_wsl", cx).label("Carpeta de WSL…"))
         } else {
             menu
         };
-        menu.menu("Carpeta por SSH…", Box::new(AddSshProject))
+        menu.entry(actions::menu_entry("project.add_ssh", cx).label("Carpeta por SSH…"))
     })
 }

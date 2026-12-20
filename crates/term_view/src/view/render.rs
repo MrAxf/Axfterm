@@ -5,11 +5,14 @@ use super::TerminalView;
 use super::input_handler::ImeAnchor;
 use crate::element::{CursorPaint, TerminalElement};
 use crate::{CopySelection, FindInTerminal, PasteSelection, TERMINAL_CONTEXT};
+use axf_ui::components::{MenuEntry, PopupMenuExt as _};
+use axf_ui::gpui::Action;
 use axf_ui::gpui::component::menu::ContextMenuExt as _;
 use axf_ui::gpui::{
     Context, ExternalPaths, InteractiveElement, IntoElement, ModifiersChangedEvent, MouseButton,
     ParentElement, Render, Styled, Window, div,
 };
+use axf_ui::icons;
 use std::rc::Rc;
 
 impl Render for TerminalView {
@@ -127,11 +130,13 @@ impl Render for TerminalView {
             .children(exit_overlay)
             .children(notice_overlay)
             .context_menu(|menu, _, _| {
-                menu.menu("Copiar", Box::new(CopySelection))
+                let entry = |label: &'static str, icon: &'static str, action: Box<dyn Action>| {
+                    MenuEntry::new(label).icon(icon).action(action)
+                };
+                menu.entry(entry("Copiar", icons::DUPLICATE, Box::new(CopySelection)))
+                    .entry(entry("Pegar", icons::FILE_IMPORT, Box::new(PasteSelection)))
                     .separator()
-                    .menu("Pegar", Box::new(PasteSelection))
-                    .separator()
-                    .menu("Buscar…", Box::new(FindInTerminal))
+                    .entry(entry("Buscar…", icons::SEARCH, Box::new(FindInTerminal)))
             });
 
         div()

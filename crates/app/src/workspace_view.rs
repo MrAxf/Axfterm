@@ -732,6 +732,15 @@ impl Render for WorkspaceView {
         let sidebar_width = metrics
             .sidebar_width(SIDEBAR_BASE_WIDTH)
             .min(window.viewport_size().width * 0.4);
+        // La zona de agentes de la barra de estado va justo bajo la sidebar.
+        let lead = if self.sidebar_visible {
+            sidebar_width
+        } else {
+            metrics.rail_width()
+        };
+        let collapsed = !self.sidebar_visible;
+        self.statusbar
+            .update(cx, |bar, cx| bar.set_lead(lead, collapsed, cx));
         let titlebar = titlebar::render(self.titlebar_state(cx), window, cx);
         let overlay = self.overlay.as_ref().map(|overlay| match overlay {
             Overlay::Palette { view, .. } => view.clone().into_any_element(),

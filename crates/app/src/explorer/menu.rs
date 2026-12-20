@@ -1,11 +1,12 @@
 //! Menú de una fila del explorador: las acciones de su regla de apertura y
 //! las operaciones de ruta. Lo usan el clic derecho y Shift+F10 / tecla Menú.
 
-use axf_ui::gpui::component::menu::{PopupMenu, PopupMenuItem};
+use axf_ui::components::{MenuEntry, PopupMenuExt as _};
+use axf_ui::gpui::component::menu::PopupMenu;
 use axf_ui::gpui::{
     App, Context, DismissEvent, Entity, Focusable as _, Pixels, Point, Window, point,
 };
-use axf_ui::theme;
+use axf_ui::{icons, theme};
 use axf_workspace::ProjectId;
 
 use super::tree::{Row, RowKind};
@@ -28,22 +29,21 @@ pub(super) fn build(
             match rule {
                 Some(rule) => {
                     let default = rule.default_action().cloned();
-                    menu = menu.label(rule.name.clone());
+                    menu = menu.section(rule.name.clone());
                     for action in rule.actions {
                         let is_default = default.as_ref() == Some(&action);
                         let model = model.clone();
                         let rel = rel.clone();
-                        let label = if is_default {
-                            format!("{}  (Enter)", action.label)
-                        } else {
-                            action.label.clone()
-                        };
-                        menu =
-                            menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                                model.update(cx, |model, cx| {
-                                    model.run_file_action(project, &rel, &action, window, cx);
-                                });
-                            }));
+                        menu = menu.entry(
+                            MenuEntry::new(action.label.clone())
+                                .icon(icons::PLAYER_PLAY)
+                                .keys_opt(is_default.then_some("Enter"))
+                                .on_click(move |_, window, cx| {
+                                    model.update(cx, |model, cx| {
+                                        model.run_file_action(project, &rel, &action, window, cx);
+                                    });
+                                }),
+                        );
                     }
                     menu = menu.separator();
                 }
@@ -51,12 +51,15 @@ pub(super) fn build(
                     let model = model.clone();
                     let rel = rel.clone();
                     menu = menu
-                        .item(
-                            PopupMenuItem::new("Abrir  (Enter)").on_click(move |_, _, cx| {
-                                model.update(cx, |model, cx| {
-                                    model.open_with_system(project, &rel, cx);
-                                });
-                            }),
+                        .entry(
+                            MenuEntry::new("Abrir")
+                                .icon(icons::EXTERNAL_LINK)
+                                .keys("Enter")
+                                .on_click(move |_, _, cx| {
+                                    model.update(cx, |model, cx| {
+                                        model.open_with_system(project, &rel, cx);
+                                    });
+                                }),
                         )
                         .separator();
                 }
@@ -66,12 +69,14 @@ pub(super) fn build(
             let model = model.clone();
             let rel = rel.clone();
             menu = menu
-                .item(
-                    PopupMenuItem::new("Nueva terminal aquí").on_click(move |_, window, cx| {
-                        model.update(cx, |model, cx| {
-                            model.new_terminal_in_dir(project, &rel, window, cx);
-                        });
-                    }),
+                .entry(
+                    MenuEntry::new("Nueva terminal aquí")
+                        .icon(icons::TERMINAL)
+                        .on_click(move |_, window, cx| {
+                            model.update(cx, |model, cx| {
+                                model.new_terminal_in_dir(project, &rel, window, cx);
+                            });
+                        }),
                 )
                 .separator();
         }
@@ -79,24 +84,27 @@ pub(super) fn build(
     }
     let insert = model.clone();
     let insert_rel = rel.clone();
-    menu = menu.item(
-        PopupMenuItem::new("Insertar ruta en la terminal  (Ctrl+Enter)").on_click(
-            move |_, _, cx| {
+    menu = menu.entry(
+        MenuEntry::new("Insertar ruta en la terminal")
+            .icon(icons::TERMINAL_PROMPT)
+            .keys("Ctrl+Enter")
+            .on_click(move |_, _, cx| {
                 insert.update(cx, |model, cx| {
                     model.insert_paths(project, std::slice::from_ref(&insert_rel), cx);
                 });
-            },
-        ),
+            }),
     );
     if row.kind == RowKind::File {
         let system = model.clone();
         let system_rel = rel.clone();
-        menu = menu.item(
-            PopupMenuItem::new("Abrir con la aplicación del sistema").on_click(move |_, _, cx| {
-                system.update(cx, |model, cx| {
-                    model.open_with_system(project, &system_rel, cx)
-                });
-            }),
+        menu = menu.entry(
+            MenuEntry::new("Abrir con la aplicación del sistema")
+                .icon(icons::EXTERNAL_LINK)
+                .on_click(move |_, _, cx| {
+                    system.update(cx, |model, cx| {
+                        model.open_with_system(project, &system_rel, cx)
+                    });
+                }),
         );
     }
     let reveal = model.clone();
@@ -105,27 +113,35 @@ pub(super) fn build(
     let copy_rel = rel.clone();
     let copy_relative = model.clone();
     let relative_rel = rel;
-    menu.item(
-        PopupMenuItem::new("Mostrar en el explorador del sistema").on_click(move |_, _, cx| {
-            reveal.update(cx, |model, cx| {
-                model.reveal_in_system(project, &reveal_rel, cx)
-            });
-        }),
+    menu.entry(
+        MenuEntry::new("Mostrar en el explorador del sistema")
+            .icon(icons::FOLDER_OPEN)
+            .on_click(move |_, _, cx| {
+                reveal.update(cx, |model, cx| {
+                    model.reveal_in_system(project, &reveal_rel, cx)
+                });
+            }),
     )
     .separator()
-    .item(
-        PopupMenuItem::new("Copiar ruta  (Ctrl+C)").on_click(move |_, _, cx| {
-            copy.update(cx, |model, cx| {
-                model.copy_path(project, &copy_rel, false, cx)
-            });
-        }),
+    .entry(
+        MenuEntry::new("Copiar ruta")
+            .icon(icons::DUPLICATE)
+            .keys("Ctrl+C")
+            .on_click(move |_, _, cx| {
+                copy.update(cx, |model, cx| {
+                    model.copy_path(project, &copy_rel, false, cx)
+                });
+            }),
     )
-    .item(
-        PopupMenuItem::new("Copiar ruta relativa  (Ctrl+Shift+C)").on_click(move |_, _, cx| {
-            copy_relative.update(cx, |model, cx| {
-                model.copy_path(project, &relative_rel, true, cx)
-            });
-        }),
+    .entry(
+        MenuEntry::new("Copiar ruta relativa")
+            .icon(icons::DUPLICATE)
+            .keys("Ctrl+Shift+C")
+            .on_click(move |_, _, cx| {
+                copy_relative.update(cx, |model, cx| {
+                    model.copy_path(project, &relative_rel, true, cx)
+                });
+            }),
     )
 }
 

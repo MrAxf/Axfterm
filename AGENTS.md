@@ -23,7 +23,7 @@ UI. El código original es solo referencia; este workspace no depende de él.
    va tras `#[cfg(test)]` o la feature `testing`.
 3. **Una vista GPUI = una `Entity` propia** con su estado (`WorkspaceView`,
    `SidebarView`, `PaneGroupView`, `PaneView`, `TerminalView`, `Palette`,
-   `SshDialog`, `SshWizard`, `AskpassDialog`, `FolderBrowser`,
+   `SshDialog`, `SshWizard`, `AskpassDialog`, `FolderBrowser`, `LauncherPopover`,
    `RightDockView`, `ExplorerView`, `ContainersView`, `PortsView`, `GitView`). Se
    comunican por eventos y por el modelo compartido. No existe un "Shell" dios.
 4. **Tablas en vez de `match` disperso** para conocimiento de dominio (agentes,

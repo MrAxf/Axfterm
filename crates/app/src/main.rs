@@ -18,6 +18,7 @@ mod git;
 mod history;
 mod icon_ids;
 mod keymap;
+mod launcher;
 mod logging;
 mod model;
 mod notifications;
@@ -54,11 +55,11 @@ use axf_ui::gpui::{
 use actions::{
     ASKPASS_CONTEXT, CONFIRM_CLOSE_CONTEXT, CONTAINERS_CONTEXT, EXPLORER_CONTEXT,
     FOLDER_BROWSER_CONTEXT, GIT_BRANCHES_CONTEXT, GIT_COMMIT_CONTEXT, GIT_CONTEXT,
-    GIT_GRAPH_CONTEXT, NOTIFICATIONS_CONTEXT, PALETTE_CONTEXT, PORTS_CONTEXT, RENAME_CONTEXT,
-    SETTINGS_CONTEXT, SIDEBAR_CONTEXT, SSH_CONTEXT, SSH_WIZARD_CONTEXT, WSL_CONTEXT,
-    commit as commit_nav, containers as containers_nav, explorer as explorer_nav, git as git_nav,
-    palette as palette_nav, ports as ports_nav, settings as settings_nav, sidebar as nav,
-    ssh_wizard as ssh_wizard_nav, wsl as wsl_nav,
+    GIT_GRAPH_CONTEXT, LAUNCHER_CONTEXT, NOTIFICATIONS_CONTEXT, PALETTE_CONTEXT, PORTS_CONTEXT,
+    RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, SSH_CONTEXT, SSH_WIZARD_CONTEXT,
+    WSL_CONTEXT, commit as commit_nav, containers as containers_nav, explorer as explorer_nav,
+    git as git_nav, palette as palette_nav, ports as ports_nav, settings as settings_nav,
+    sidebar as nav, ssh_wizard as ssh_wizard_nav, wsl as wsl_nav,
 };
 use keymap::{ActiveKeymap, Keymap};
 use model::{AppModel, Startup};
@@ -82,6 +83,9 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("down", palette_nav::Next, Some(GIT_BRANCHES_CONTEXT)),
         KeyBinding::new("up", palette_nav::Previous, Some(GIT_BRANCHES_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(GIT_BRANCHES_CONTEXT)),
+        KeyBinding::new("down", palette_nav::Next, Some(LAUNCHER_CONTEXT)),
+        KeyBinding::new("up", palette_nav::Previous, Some(LAUNCHER_CONTEXT)),
+        KeyBinding::new("escape", palette_nav::Cancel, Some(LAUNCHER_CONTEXT)),
         KeyBinding::new("down", commit_nav::Next, Some(GIT_COMMIT_CONTEXT)),
         KeyBinding::new("up", commit_nav::Previous, Some(GIT_COMMIT_CONTEXT)),
         KeyBinding::new("enter", commit_nav::Advance, Some(GIT_COMMIT_CONTEXT)),

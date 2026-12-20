@@ -39,6 +39,10 @@ pub(crate) struct PaneView {
     pub(super) keyboard: bool,
     /// Ficha de la pestaña bajo el puntero.
     pub(super) peek: TabPeek,
+    /// Lanzador abierto desde el `⌄` de la tira.
+    pub(super) launcher: Option<super::tab_strip::PaneLauncher>,
+    /// Cuándo se cerró el lanzador (ver [`crate::launcher::just_closed`]).
+    pub(super) launcher_closed_at: Option<std::time::Instant>,
 }
 
 impl std::fmt::Debug for PaneView {
@@ -64,6 +68,8 @@ impl PaneView {
             revealed: None,
             keyboard: false,
             peek: TabPeek::default(),
+            launcher: None,
+            launcher_closed_at: None,
         }
     }
 

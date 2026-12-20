@@ -443,7 +443,7 @@ impl Palette {
                     }),
             )
             .when_some(item.status, |this, status| {
-                this.child(StatusDot::new(status))
+                this.child(StatusDot::new(status).plain())
             })
             .when(!self.grouped, |this| {
                 this.child(

@@ -1,42 +1,86 @@
 //! Menú de una fila del grafo: clic derecho y Shift+F10 / tecla Menú.
 
-use axf_ui::gpui::component::menu::{PopupMenu, PopupMenuItem};
+use axf_ui::components::{MenuEntry, PopupMenuExt as _};
+use axf_ui::gpui::component::menu::PopupMenu;
 use axf_ui::gpui::{
     App, Context, DismissEvent, Focusable as _, Pixels, Point, WeakEntity, Window, point,
 };
-use axf_ui::theme;
+use axf_ui::{icons, theme};
 
 use axf_git::WebRemote;
 
 use super::rows::Item;
 use super::{GitGraphView, GraphAction, KeyboardMenu};
 
-/// `(etiqueta, acción)` de una fila; `None` es un separador. `web` es el
-/// texto del enlace al remoto («Abrir en GitHub»), si lo hay.
-fn entries(row: Item, web: Option<&'static str>) -> Vec<Option<(&'static str, GraphAction)>> {
-    let item = |label, action| Some((label, action));
+/// Una entrada: `(etiqueta, atajo, icono, acción)`.
+type Entry = (
+    &'static str,
+    Option<&'static str>,
+    &'static str,
+    GraphAction,
+);
+
+/// Entradas de una fila; `None` es un separador. `web` es el texto del
+/// enlace al remoto («Abrir en GitHub»), si lo hay.
+fn entries(row: Item, web: Option<&'static str>) -> Vec<Option<Entry>> {
+    let item = |label, keys, icon, action| Some((label, keys, icon, action));
     match row {
         Item::Commit(_) => {
             let mut list = vec![
-                item("Ver archivos  (Enter)", GraphAction::Toggle),
-                item("Ver commit en una pestaña", GraphAction::ShowCommit),
+                item(
+                    "Ver archivos",
+                    Some("Enter"),
+                    icons::FOLDER_OPEN,
+                    GraphAction::Toggle,
+                ),
+                item(
+                    "Ver commit en una pestaña",
+                    None,
+                    icons::GIT_COMMIT,
+                    GraphAction::ShowCommit,
+                ),
             ];
             if let Some(label) = web {
-                list.push(item(label, GraphAction::OpenWeb));
+                list.push(item(
+                    label,
+                    None,
+                    icons::EXTERNAL_LINK,
+                    GraphAction::OpenWeb,
+                ));
             }
             list.extend([
                 None,
-                item("Copiar hash", GraphAction::CopyHash),
-                item("Copiar mensaje", GraphAction::CopyMessage),
+                item("Copiar hash", None, icons::DUPLICATE, GraphAction::CopyHash),
+                item(
+                    "Copiar mensaje",
+                    None,
+                    icons::DUPLICATE,
+                    GraphAction::CopyMessage,
+                ),
             ]);
             list
         }
         Item::File { .. } => vec![
-            item("Ver diff  (Enter)", GraphAction::OpenDiff),
-            item("Abrir archivo  (Ctrl+O)", GraphAction::OpenFile),
+            item(
+                "Ver diff",
+                Some("Enter"),
+                icons::FILE_DIFF,
+                GraphAction::OpenDiff,
+            ),
+            item(
+                "Abrir archivo",
+                Some("Ctrl+O"),
+                icons::FILE,
+                GraphAction::OpenFile,
+            ),
             None,
-            item("Copiar ruta", GraphAction::CopyPath),
-            item("Copiar hash del commit", GraphAction::CopyHash),
+            item("Copiar ruta", None, icons::DUPLICATE, GraphAction::CopyPath),
+            item(
+                "Copiar hash del commit",
+                None,
+                icons::DUPLICATE,
+                GraphAction::CopyHash,
+            ),
         ],
         Item::Loading(_) | Item::LoadMore => Vec::new(),
     }
@@ -51,15 +95,17 @@ pub(super) fn build(
 ) -> PopupMenu {
     let mut menu = menu;
     for entry in entries(row, web) {
-        let Some((label, action)) = entry else {
+        let Some((label, keys, icon, action)) = entry else {
             menu = menu.separator();
             continue;
         };
         let view = view.clone();
-        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-            view.update(cx, |view, cx| view.run(row, action, window, cx))
-                .ok();
-        }));
+        menu = menu.entry(MenuEntry::new(label).icon(icon).keys_opt(keys).on_click(
+            move |_, window, cx| {
+                view.update(cx, |view, cx| view.run(row, action, window, cx))
+                    .ok();
+            },
+        ));
     }
     menu
 }
@@ -114,7 +160,7 @@ mod tests {
             entries(row, Some("Abrir en GitHub"))
                 .into_iter()
                 .flatten()
-                .map(|(label, _)| label)
+                .map(|(label, ..)| label)
                 .collect::<Vec<_>>()
         };
         assert!(labels(Item::Commit(0)).contains(&"Copiar hash"));
@@ -123,9 +169,9 @@ mod tests {
             entries(Item::Commit(0), None)
                 .into_iter()
                 .flatten()
-                .all(|(_, action)| action != GraphAction::OpenWeb)
+                .all(|(_, _, _, action)| action != GraphAction::OpenWeb)
         );
-        assert!(labels(Item::File { commit: 0, file: 0 }).contains(&"Ver diff  (Enter)"));
+        assert!(labels(Item::File { commit: 0, file: 0 }).contains(&"Ver diff"));
         assert!(entries(Item::LoadMore, None).is_empty());
     }
 }

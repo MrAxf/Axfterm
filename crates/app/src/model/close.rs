@@ -21,6 +21,10 @@ pub(crate) enum CloseTarget {
     Pane(PaneId),
     /// Un proyecto con todas sus terminales.
     Project(ProjectId),
+    /// Las demás pestañas del panel de esta (ella se queda).
+    OtherTabs(TabId),
+    /// Todas las pestañas de un panel.
+    PaneTabs(PaneId),
 }
 
 /// Una terminal viva que se perdería al cerrar.
@@ -72,6 +76,40 @@ impl AppModel {
             CloseTarget::Tab(tab) => self.close_tab(tab, window, cx),
             CloseTarget::Pane(pane) => self.close_pane(pane, window, cx),
             CloseTarget::Project(project) => self.remove_project(project, window, cx),
+            CloseTarget::OtherTabs(keep) => {
+                for tab in self.tabs_to_close(target) {
+                    self.close_tab_in_place(tab, window, cx);
+                }
+                self.activate_tab(keep, window, cx);
+            }
+            CloseTarget::PaneTabs(_) => {
+                for tab in self.tabs_to_close(target) {
+                    self.close_tab_in_place(tab, window, cx);
+                }
+            }
+        }
+    }
+
+    /// Pestañas que cerraría `target`.
+    fn tabs_to_close(&self, target: CloseTarget) -> Vec<TabId> {
+        let pane_tabs = |pane: PaneId| {
+            self.workspace
+                .pane(pane)
+                .map(|pane| pane.tabs.clone())
+                .unwrap_or_default()
+        };
+        match target {
+            CloseTarget::Tab(tab) => vec![tab],
+            CloseTarget::Pane(pane) | CloseTarget::PaneTabs(pane) => pane_tabs(pane),
+            CloseTarget::Project(project) => self.workspace.tabs_of_project(project),
+            CloseTarget::OtherTabs(keep) => self
+                .workspace
+                .pane_of_tab(keep)
+                .map(pane_tabs)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|tab| *tab != keep)
+                .collect(),
         }
     }
 
@@ -95,16 +133,8 @@ impl AppModel {
     /// Pestañas de `target` cuya shell ejecuta algún programa (según el último
     /// escaneo de procesos) o tiene un agente en marcha.
     pub(super) fn active_terminals(&self, target: CloseTarget, cx: &App) -> Vec<ActiveTerminal> {
-        let tabs = match target {
-            CloseTarget::Tab(tab) => vec![tab],
-            CloseTarget::Pane(pane) => self
-                .workspace
-                .pane(pane)
-                .map(|pane| pane.tabs.clone())
-                .unwrap_or_default(),
-            CloseTarget::Project(project) => self.workspace.tabs_of_project(project),
-        };
-        tabs.into_iter()
+        self.tabs_to_close(target)
+            .into_iter()
             .filter_map(|tab_id| {
                 let tab = self.workspace.tab(tab_id)?;
                 let view = self.terminal_view(tab.terminal_id)?;
@@ -144,6 +174,11 @@ fn summary(target: CloseTarget, project: Option<&str>, items: Vec<ActiveTerminal
         CloseTarget::Tab(_) if agents > 0 => ("¿Cerrar el agente?".to_owned(), "Cerrar"),
         CloseTarget::Tab(_) => ("¿Cerrar la terminal?".to_owned(), "Cerrar"),
         CloseTarget::Pane(_) => ("¿Cerrar el panel?".to_owned(), "Cerrar panel"),
+        CloseTarget::OtherTabs(_) => ("¿Cerrar las demás terminales?".to_owned(), "Cerrar"),
+        CloseTarget::PaneTabs(_) => (
+            "¿Cerrar todas las terminales del panel?".to_owned(),
+            "Cerrar todas",
+        ),
         CloseTarget::Project(_) => (
             match project {
                 Some(name) => format!("¿Quitar el proyecto «{name}»?"),
@@ -222,5 +257,22 @@ mod tests {
             text.message
                 .starts_with("Hay 2 terminales con procesos en ejecución.")
         );
+    }
+
+    #[test]
+    fn cerrar_las_demas_y_todas_tienen_su_titulo() {
+        let others = summary(
+            CloseTarget::OtherTabs(TabId::new(1)),
+            None,
+            vec![shell("a")],
+        );
+        assert_eq!(others.title, "¿Cerrar las demás terminales?");
+        let all = summary(
+            CloseTarget::PaneTabs(PaneId::new(1)),
+            None,
+            vec![shell("a"), agent("b")],
+        );
+        assert_eq!(all.title, "¿Cerrar todas las terminales del panel?");
+        assert_eq!(all.confirm, "Cerrar todas");
     }
 }

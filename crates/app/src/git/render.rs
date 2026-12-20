@@ -3,13 +3,14 @@
 //! virtualizadas, estados vacíos y menú de teclado.
 
 use axf_git::{Badge, FileStatus, GitError, Group, LineStat};
+use axf_ui::components::PopupMenuExt as _;
 use axf_ui::components::{
     Button, ControlSize, EmptyState, Icon, IconButton, IconSize, ListRow, Pill, SectionHeader,
     StatusDot, TabStatus, TextField, Tone,
 };
 use axf_ui::gpui::base::ElementExt as _;
 use axf_ui::gpui::component::button::{Button as KitButton, ButtonVariants as _};
-use axf_ui::gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
+use axf_ui::gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _};
 use axf_ui::gpui::component::{Icon as KitIcon, Sizable as _};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
@@ -24,10 +25,7 @@ use axf_ui::{icons, theme};
 use super::rows::Row;
 use super::sections::{self, Section};
 use super::{GitView, RowAction, SectionDrag, menu};
-use crate::actions::{
-    GIT_CONTEXT, GitCommit, GitCreateBranch, GitFetch, GitPull, GitPush, GitSwitchBranch,
-    RefreshGit, git as nav,
-};
+use crate::actions::{self, GIT_CONTEXT, GitCommit, RefreshGit, git as nav};
 use crate::model::GitLoad;
 use crate::panes::drag::DragGhost;
 
@@ -59,29 +57,25 @@ fn remote_menu() -> impl IntoElement {
         .ghost()
         .small()
         .tooltip("Ramas y remoto")
-        .dropdown_menu(|menu, _, _| {
-            let item = |label: &'static str,
-                        icon: &'static str,
-                        action: Box<dyn axf_ui::gpui::Action>| {
-                PopupMenuItem::new(label)
-                    .icon(KitIcon::default().path(icon))
-                    .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+        .dropdown_menu(|menu, _, cx| {
+            let item = |id: &str, label: &'static str, icon: &'static str| {
+                actions::menu_entry(id, cx).label(label).icon(icon)
             };
-            menu.item(item(
+            menu.entry(item(
+                "git.switch_branch",
                 "Cambiar de rama…",
                 icons::GIT_BRANCH,
-                Box::new(GitSwitchBranch),
             ))
-            .item(item(
+            .entry(item(
+                "git.create_branch",
                 "Crear rama…",
                 icons::GIT_BRANCH_PLUS,
-                Box::new(GitCreateBranch),
             ))
             .separator()
-            .label("En una pestaña")
-            .item(item("Pull", icons::ARROW_BAR_DOWN, Box::new(GitPull)))
-            .item(item("Push", icons::ARROW_BAR_UP, Box::new(GitPush)))
-            .item(item("Fetch", icons::RESTART, Box::new(GitFetch)))
+            .section("En una pestaña")
+            .entry(item("git.pull", "Pull", icons::ARROW_BAR_DOWN))
+            .entry(item("git.push", "Push", icons::ARROW_BAR_UP))
+            .entry(item("git.fetch", "Fetch", icons::RESTART))
         })
 }
 

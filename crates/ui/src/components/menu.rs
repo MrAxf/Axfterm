@@ -1,166 +1,193 @@
-//! Menú presentacional (listas de acciones y selectores).
+//! Filosofía común de los menús desplegables y contextuales.
+//!
+//! Todos los menús de Axfterm son el `PopupMenu` de gpui-kit (teclado, foco,
+//! posición y submenús), pero sus filas se construyen siempre con
+//! [`MenuEntry`]: icono a la izquierda, etiqueta y atajo a la derecha, en
+//! texto sutil. Así ningún menú escribe el atajo dentro de la etiqueta
+//! («Abrir  (Enter)») ni mezcla filas con y sin icono.
 
 use std::rc::Rc;
 
-use crate::gpui::prelude::FluentBuilder as _;
+use crate::gpui::component::Icon as KitIcon;
+use crate::gpui::component::menu::{PopupMenu, PopupMenuItem};
 use crate::gpui::{
-    App, ClickEvent, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled, Window, div,
+    Action, App, ClickEvent, IntoElement as _, ParentElement as _, SharedString, Styled as _,
+    Window, div,
 };
 use crate::theme;
 
 use super::ClickHandler;
-use super::icon::{Icon, IconSize};
 
-/// Acción de un menú.
+/// Una fila de menú.
 #[expect(
     missing_debug_implementations,
     reason = "components con callbacks no derivan Debug"
 )]
-pub struct MenuItem {
+pub struct MenuEntry {
     label: SharedString,
     icon: Option<&'static str>,
-    shortcut: Option<SharedString>,
+    keys: Option<SharedString>,
+    action: Option<Box<dyn Action>>,
+    disabled: bool,
     checked: bool,
-    on_click: Option<ClickHandler>,
+    handler: Option<ClickHandler>,
 }
 
-impl MenuItem {
-    /// Crea una entrada.
+impl MenuEntry {
+    /// Fila con su etiqueta.
     pub fn new(label: impl Into<SharedString>) -> Self {
         Self {
             label: label.into(),
             icon: None,
-            shortcut: None,
+            keys: None,
+            action: None,
+            disabled: false,
             checked: false,
-            on_click: None,
+            handler: None,
         }
     }
 
-    /// Icono a la izquierda.
+    /// Cambia la etiqueta.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    /// Icono (ruta del catálogo [`crate::icons`]).
     pub fn icon(mut self, icon: &'static str) -> Self {
         self.icon = Some(icon);
         self
     }
 
-    /// Atajo visible a la derecha.
-    pub fn shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
-        self.shortcut = Some(shortcut.into());
+    /// Atajo visible a la derecha, ya formateado («Ctrl+Shift+W», «Enter»).
+    pub fn keys(mut self, keys: impl Into<SharedString>) -> Self {
+        self.keys = Some(keys.into());
         self
     }
 
-    /// Marca la entrada como activa.
+    /// Atajo opcional.
+    pub fn keys_opt(mut self, keys: Option<impl Into<SharedString>>) -> Self {
+        self.keys = keys.map(Into::into);
+        self
+    }
+
+    /// Acción que se despacha al elegir la fila si no hay `on_click`.
+    pub fn action(mut self, action: Box<dyn Action>) -> Self {
+        self.action = Some(action);
+        self
+    }
+
+    /// Deshabilita la fila.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Marca la fila como la opción vigente.
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self
     }
 
-    /// Acción.
+    /// Qué hace la fila.
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_click = Some(Rc::new(handler));
+        self.handler = Some(Rc::new(handler));
         self
     }
 }
 
-enum Entry {
-    Item(MenuItem),
-    Separator,
-}
-
-/// Lista vertical de acciones.
-#[derive(Default, IntoElement)]
-#[expect(
-    missing_debug_implementations,
-    reason = "components con callbacks no derivan Debug"
-)]
-pub struct Menu {
-    entries: Vec<Entry>,
-}
-
-impl Menu {
-    /// Menú vacío.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Añade una entrada.
-    pub fn item(mut self, item: MenuItem) -> Self {
-        self.entries.push(Entry::Item(item));
-        self
-    }
-
-    /// Añade un separador.
-    pub fn separator(mut self) -> Self {
-        self.entries.push(Entry::Separator);
-        self
-    }
-}
-
-impl RenderOnce for Menu {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = theme::state(cx);
-        let ui = state.theme.ui;
-        let metrics = state.metrics;
-        let mut column = div().flex().flex_col().w_full().gap(metrics.spacing_xxs());
-        for (index, entry) in self.entries.into_iter().enumerate() {
-            match entry {
-                Entry::Separator => {
-                    column = column.child(
-                        div()
-                            .h(metrics.hairline())
-                            .my(metrics.spacing_xxs())
-                            .bg(ui.border),
-                    );
+impl From<MenuEntry> for PopupMenuItem {
+    fn from(entry: MenuEntry) -> Self {
+        let MenuEntry {
+            label,
+            icon,
+            keys,
+            action,
+            disabled,
+            checked,
+            handler,
+        } = entry;
+        // Sin atajo propio pero con acción: el kit busca su binding y lo pinta
+        // a la derecha, como hace esta fila con `keys`.
+        let action = match (keys.is_none(), action) {
+            (true, Some(action)) => {
+                let mut item = PopupMenuItem::new(label)
+                    .action(action)
+                    .disabled(disabled)
+                    .checked(checked);
+                if let Some(icon) = icon {
+                    item = item.icon(KitIcon::default().path(icon));
                 }
-                Entry::Item(item) => {
-                    let checked = item.checked;
-                    let handler = item.on_click.clone();
-                    let mut row = div()
-                        .id(("menu-item", index))
-                        .flex()
-                        .items_center()
-                        .gap(metrics.spacing_sm())
-                        .h(metrics.control_height_sm())
-                        .px(metrics.spacing_sm())
-                        .rounded(metrics.radius_sm())
-                        .cursor_pointer()
-                        .text_size(metrics.text_md())
-                        .text_color(if checked { ui.accent } else { ui.text })
-                        .when(checked, |this| this.bg(ui.surface_hover))
-                        .hover(|this| this.bg(ui.surface_hover));
-                    if let Some(icon) = item.icon {
-                        row = row.child(Icon::new(icon).size(IconSize::Sm).color(if checked {
-                            ui.accent
-                        } else {
-                            ui.muted
-                        }));
-                    }
-                    row = row.child(div().flex_1().child(item.label.clone()));
-                    if let Some(shortcut) = item.shortcut {
-                        row = row.child(
-                            div()
-                                .text_size(metrics.text_xs())
-                                .text_color(ui.subtle)
-                                .child(shortcut),
-                        );
-                    }
-                    if checked {
-                        row = row.child(
-                            Icon::new(crate::icons::CHECK)
-                                .size(IconSize::Sm)
-                                .color(ui.accent),
-                        );
-                    }
-                    if let Some(handler) = handler {
-                        row = row.on_click(move |event, window, cx| handler(event, window, cx));
-                    }
-                    column = column.child(row);
+                if let Some(handler) = handler {
+                    item = item.on_click(move |event, window, cx| handler(event, window, cx));
                 }
+                return item;
             }
+            (_, action) => action,
+        };
+        // Etiqueta y atajo en una sola fila; el kit pone el icono delante.
+        let mut item = PopupMenuItem::element(move |_, cx| {
+            let state = theme::state(cx);
+            let ui = state.theme.ui;
+            let metrics = state.metrics;
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap(metrics.spacing_lg())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(label.clone()),
+                )
+                .children(keys.clone().map(|keys| {
+                    div()
+                        .flex_shrink_0()
+                        .text_size(metrics.text_xs())
+                        .text_color(ui.subtle)
+                        .whitespace_nowrap()
+                        .child(keys)
+                        .into_any_element()
+                }))
+        })
+        .disabled(disabled)
+        .checked(checked);
+        if let Some(icon) = icon {
+            item = item.icon(KitIcon::default().path(icon));
         }
-        column
+        if let Some(action) = action {
+            item = item.action(action);
+        }
+        if let Some(handler) = handler {
+            item = item.on_click(move |event, window, cx| handler(event, window, cx));
+        }
+        item
+    }
+}
+
+/// Construcción de menús con [`MenuEntry`].
+pub trait PopupMenuExt: Sized {
+    /// Añade una fila.
+    fn entry(self, entry: MenuEntry) -> Self;
+
+    /// Cabecera de sección (texto sutil, no elegible).
+    fn section(self, label: impl Into<SharedString>) -> Self;
+}
+
+impl PopupMenuExt for PopupMenu {
+    fn entry(self, entry: MenuEntry) -> Self {
+        self.item(entry)
+    }
+
+    fn section(self, label: impl Into<SharedString>) -> Self {
+        self.label(label)
     }
 }

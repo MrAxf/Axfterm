@@ -46,7 +46,7 @@ use axf_ui::theme;
 use crate::actions::{SIDEBAR_CONTEXT, sidebar as nav};
 use crate::model::AppModel;
 use crate::tab_info;
-use launcher::KeyboardLauncher;
+use launcher::OpenLauncher;
 use peek::{PeekState, SharedGeometry, Slot};
 use reorder::{CardDrag, Dragged, DropTarget, ProjectDrag};
 use rows::{RowKey, SidebarFilter, SidebarRow, block_index, build_rows};
@@ -76,8 +76,11 @@ pub(crate) struct SidebarView {
     scroll: ScrollHandle,
     /// Destino de soltado bajo el puntero mientras se arrastra una fila.
     drop_target: Option<DropTarget>,
-    /// Menú del lanzador abierto con `A`.
-    launcher: Option<KeyboardLauncher>,
+    /// Lanzador abierto desde el pie o con `A`.
+    launcher: Option<OpenLauncher>,
+    /// Cuándo se cerró el lanzador por un clic fuera: el mismo clic sobre
+    /// el chevron no debe volver a abrirlo.
+    launcher_closed_at: Option<std::time::Instant>,
     /// Límites del último pintado (sidebar, pie y tarjetas).
     geometry: SharedGeometry,
     /// Ficha lateral de una terminal.
@@ -130,6 +133,7 @@ impl SidebarView {
             scroll: ScrollHandle::new(),
             drop_target: None,
             launcher: None,
+            launcher_closed_at: None,
             geometry: SharedGeometry::default(),
             peek: PeekState::default(),
         }

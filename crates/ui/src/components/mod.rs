@@ -43,7 +43,7 @@ pub use input::{TextArea, TextField};
 pub use kbd::Kbd;
 pub use launch_button::{LaunchButton, quota_tone};
 pub use list_row::ListRow;
-pub use menu::{Menu, MenuItem};
+pub use menu::{MenuEntry, PopupMenuExt};
 pub use modal::Modal;
 pub use pill::{Pill, StatusPill};
 pub use progress::ProgressBar;
