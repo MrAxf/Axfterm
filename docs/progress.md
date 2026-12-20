@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-20: release 0.14.0: rediseño de la barra de estado y de los menús,
+  lanzador con filtro y opciones de cierre en el menú de pestaña.
+
 - 2026-12-20: menús con el diseño nuevo. El desplegable de nueva terminal o
   agente (pie de la sidebar, tecla `A` y `⌄` de cada tira) es un lanzador
   propio con filtro (`LauncherPopover`, prototipo en `docs/design/tabs/`):
