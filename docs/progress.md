@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-21: release 0.15.0: rediseño de las notificaciones, la paleta de
+  comandos, el asistente de perfiles SSH y los diálogos de carpeta WSL/SSH.
+
 - 2026-12-21: rediseño de las notificaciones (prototipo en
   `docs/design/notifications/`). Los avisos tienen tono (info, éxito,
   atención, error), origen («proyecto · pestaña»), icono propio o el del
