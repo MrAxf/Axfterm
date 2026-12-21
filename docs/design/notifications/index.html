@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axfterm · prototipo de las notificaciones</title>
+<style>
+/* Tokens: copiados de docs/design/footer/index.html (mismos nombres y
+   derivaciones que crates/ui/src/theme/tokens.rs). */
+:root {
+  --fs: 13px;
+  --s0: calc(var(--fs) * .125);
+  --s1: calc(var(--fs) * .25);
+  --s2: calc(var(--fs) * .5);
+  --s3: calc(var(--fs) * .75);
+  --s4: var(--fs);
+  --s5: calc(var(--fs) * 1.5);
+  --r-sm: calc(var(--fs) * .375);
+  --r-md: calc(var(--fs) * .55);
+  --r-lg: calc(var(--fs) * .8);
+  --ctl-xs: calc(var(--fs) * 1.55);
+  --ctl-sm: calc(var(--fs) * 1.95);
+  --ctl-md: calc(var(--fs) * 2.4);
+  --icon: calc(var(--fs) * 1.1);
+  --sidebar-w: calc(var(--fs) * 21);
+  --rail-w: calc(var(--fs) * 3);
+  /* metrics.rs: statusbar_height = unit × 1.625 */
+  --sb-h: calc(var(--fs) * 1.625);
+  --sb-pill: calc(var(--fs) * 1.3);
+
+  --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+}
+:root[data-dark="1"] {
+  --chrome: color-mix(in srgb, var(--bg) 70%, #000);
+  --side: color-mix(in srgb, var(--bg) 96.5%, var(--text));
+  --shadow: rgb(0 0 0 / .47);
+}
+:root[data-dark="0"] {
+  --chrome: color-mix(in srgb, var(--bg) 92.5%, var(--muted));
+  --side: color-mix(in srgb, var(--chrome) 40%, var(--bg));
+  --shadow: rgb(0 0 0 / .12);
+}
+:root {
+  --side-hover: color-mix(in srgb, var(--side) 93%, var(--text));
+  --card: color-mix(in srgb, var(--side) 95%, var(--text));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-muted: color-mix(in srgb, var(--accent) 45%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 22%, transparent);
+  --divider: color-mix(in srgb, var(--text) 7%, transparent);
+  --ghost-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --ghost-active: color-mix(in srgb, var(--text) 13%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 15%, transparent);
+  --warning-muted: color-mix(in srgb, var(--warning) 45%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 15%, transparent);
+  --info-soft: color-mix(in srgb, var(--info) 12%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 13%, transparent);
+  --tab-dim: color-mix(in srgb, var(--bg) 93%, var(--text));
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 400 var(--fs)/1.35 var(--ui-font);
+  color: var(--text); background: #10151b;
+  display: flex; gap: var(--s5); padding: var(--s5);
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { display: block; flex-shrink: 0; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* ---------- Ventana ---------- */
+.window {
+  position: relative; flex: 1; min-width: 0; max-width: 1320px; height: min(860px, calc(100vh - 2 * var(--s5)));
+  display: flex; flex-direction: column;
+  background: var(--chrome); border-radius: var(--r-lg);
+  box-shadow: 0 20px 60px var(--shadow), 0 0 0 1px var(--divider); overflow: hidden;
+}
+.titlebar { height: var(--ctl-md); display: flex; align-items: center; padding: 0 var(--s3); gap: var(--s2); color: var(--subtle); font-size: calc(var(--fs) * .9); flex-shrink: 0; }
+.titlebar b { color: var(--muted); font-weight: 600; }
+.titlebar .dots { margin-left: auto; display: flex; gap: var(--s4); }
+.titlebar .dots span { width: 10px; height: 1.5px; background: var(--subtle); }
+/* Sin padding inferior: la barra de estado es el canal de chrome de abajo */
+.body { flex: 1; min-height: 0; display: flex; gap: var(--s1); padding: 0 var(--s1); }
+
+.icon-btn { width: var(--ctl-sm); height: var(--ctl-sm); border-radius: var(--r-md); display: grid; place-items: center; color: var(--muted); }
+.icon-btn:hover { background: var(--ghost-hover); color: var(--text); }
+.icon-btn.xs { width: var(--ctl-xs); height: var(--ctl-xs); border-radius: var(--r-sm); }
+kbd {
+  font: 500 calc(var(--fs) * .78)/1 var(--ui-font); color: var(--muted);
+  padding: var(--s0) var(--s1); border-radius: var(--r-sm);
+  background: var(--divider); border: 1px solid var(--divider); white-space: nowrap;
+}
+
+/* ---------- Sidebar de referencia (reducida) ---------- */
+.sidebar { width: var(--sidebar-w); flex-shrink: 0; display: flex; flex-direction: column; background: var(--side); border-radius: var(--r-lg); overflow: hidden; transition: width .18s; }
+.topbar { display: flex; gap: var(--s1); padding: var(--s2) var(--s2) 0; align-items: center; }
+.search { flex: 1; height: var(--ctl-sm); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s1) 0 var(--s2); border-radius: var(--r-md); background: var(--ghost-hover); color: var(--subtle); white-space: nowrap; overflow: hidden; }
+.search span { flex: 1; }
+.shead { padding: var(--s3) var(--s2) var(--s2) calc(var(--s2) * 2); font-weight: 600; color: var(--muted); }
+.list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s1) var(--s2) var(--s3); display: flex; flex-direction: column; gap: var(--s1); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.project { border-radius: var(--r-lg); border: 1px solid transparent; }
+.project.current { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.prow { display: flex; align-items: center; gap: var(--s2); min-height: var(--ctl-md); padding: 0 var(--s1) 0 0; border-radius: var(--r-lg); }
+.prow:hover { background: var(--side-hover); }
+.project.current .prow:hover { background: var(--ghost-hover); }
+.disclosure { width: var(--ctl-xs); height: var(--ctl-xs); display: grid; place-items: center; color: var(--subtle); margin-left: var(--s0); }
+.project.open .disclosure svg { transform: rotate(90deg); }
+.pname { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--s2); }
+.pname b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project:not(.current) .pname b { color: color-mix(in srgb, var(--text) 85%, var(--side)); }
+.branch { display: inline-flex; align-items: center; gap: 3px; color: var(--subtle); font-size: calc(var(--fs) * .88); white-space: nowrap; }
+.picon { color: var(--muted); }
+.project.current .picon { color: var(--accent); }
+.count { min-width: var(--ctl-xs); height: calc(var(--fs) * 1.35); padding: 0 var(--s2); border-radius: 999px; display: grid; place-items: center; background: var(--ghost-hover); color: var(--muted); font-size: calc(var(--fs) * .82); margin-right: var(--s1); }
+.stabs { padding: var(--s0) var(--s1) var(--s2) calc(var(--fs) * 2.1); display: flex; flex-direction: column; gap: 3px; }
+.tcard { position: relative; display: grid; grid-template-columns: var(--icon) 1fr; column-gap: var(--s2); row-gap: 1px; align-items: center; padding: var(--s2); border-radius: var(--r-md); cursor: pointer; border: 1px solid transparent; }
+.tcard:hover { background: var(--ghost-hover); }
+.tcard.active { background: var(--accent-soft); border-color: var(--accent-muted); }
+.tcard.attention:not(.active) { background: var(--warning-soft); }
+.tcard .ttitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcard.active .ttitle { font-weight: 600; }
+.tmeta { grid-column: 1 / 3; display: grid; grid-template-columns: var(--icon) 1fr auto; column-gap: var(--s2); align-items: center; font-size: calc(var(--fs) * .88); color: var(--subtle); min-width: 0; }
+.lane { display: grid; place-items: center; }
+
+/* Raíl: sidebar plegada */
+.collapsed .sidebar { width: var(--rail-w); }
+.collapsed .search, .collapsed .shead, .collapsed .pname, .collapsed .count, .collapsed .disclosure, .collapsed .stabs, .collapsed .prow > .dot { display: none; }
+.collapsed .topbar { justify-content: center; padding: var(--s2) 0 0; }
+.collapsed .list { padding: var(--s2) var(--s1); align-items: center; }
+.collapsed .project { width: var(--ctl-md); }
+.collapsed .prow { justify-content: center; padding: 0; }
+
+/* Estado: puntos idénticos a la sidebar y las pestañas */
+.state { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ago { color: var(--subtle); font-size: calc(var(--fs) * .85); white-space: nowrap; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; position: relative; }
+.dot.working { background: var(--info); }
+.dot.working::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid var(--info); animation: pulse 1.6s ease-out infinite; }
+@keyframes pulse { from { transform: scale(.6); opacity: .9; } to { transform: scale(1.5); opacity: 0; } }
+.dot.attention { background: var(--warning); }
+.dot.waiting { border: 1.5px solid var(--muted); }
+.dot.idle { background: var(--border-strong); }
+.dot.done { background: var(--success); }
+.dot.error { background: var(--danger); }
+.state.working { color: var(--info); }
+.state.attention { color: var(--warning); }
+.state.waiting { color: var(--muted); }
+.state.done { color: var(--success); }
+.state.error { color: var(--danger); }
+@keyframes reveal { from { opacity: 0; transform: translateY(4px); } }
+@keyframes nudge { 0%, 100% { transform: none; } 30% { transform: translateY(-2px); } }
+
+/* ---------- Paneles (reducidos) ---------- */
+.panes { flex: 1; min-width: 0; display: flex; gap: var(--s1); }
+.pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); border-radius: var(--r-lg); border: 1px solid var(--divider); }
+.pane.ring { border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.strip { flex-shrink: 0; display: flex; align-items: center; gap: var(--s1); height: calc(var(--fs) * 2.6); padding: 0 var(--s1); border-bottom: 1px solid var(--divider); overflow: hidden; }
+.tab { flex-shrink: 0; display: flex; align-items: center; gap: var(--s2); height: var(--ctl-sm); max-width: calc(var(--fs) * 14); padding: 0 var(--s2); border-radius: var(--r-md); border: 1px solid transparent; color: var(--muted); cursor: pointer; }
+.tab:hover { background: var(--ghost-hover); color: var(--text); }
+.tab.sel { background: var(--accent-soft); border-color: var(--accent-muted); color: var(--text); }
+.tab.sel .tlabel { font-weight: 600; }
+.tab.dim { background: var(--tab-dim); border-color: var(--divider); color: var(--text); }
+.tab.attention:not(.active) { background: var(--warning-soft); color: var(--text); }
+.tlabel { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term { flex: 1; min-height: 0; padding: var(--s3) var(--s4); font: 400 calc(var(--fs) * 1.02)/1.5 var(--mono); white-space: pre-wrap; overflow: hidden; }
+.term .p { color: var(--accent); }
+.term .m { color: var(--subtle); }
+
+/* ---------- Barra de estado ---------- */
+.statusbar {
+  flex-shrink: 0; height: var(--sb-h); display: flex; align-items: center;
+  padding: 0 var(--s1); font-size: calc(var(--fs) * .85); color: var(--muted);
+}
+/* Zona de agentes: exactamente bajo la sidebar (mismo ancho, mismo canal) */
+.sb-agents {
+  flex-shrink: 0; width: var(--sidebar-w); height: 100%;
+  display: flex; align-items: center; gap: var(--s1); transition: width .18s;
+}
+.collapsed .sb-agents { width: var(--rail-w); justify-content: center; }
+/* Hueco = el gap entre sidebar y paneles: el contexto arranca con los paneles */
+.sb-context { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--s1); margin-left: var(--s1); }
+.sb-right { flex-shrink: 0; height: 100%; display: flex; align-items: center; gap: var(--s1); }
+
+/* Elemento de la barra: píldora ghost, como los botones de la sidebar */
+.sbi {
+  height: var(--sb-pill); display: inline-flex; align-items: center; gap: var(--s1);
+  padding: 0 var(--s2); border-radius: var(--r-md); white-space: nowrap; flex-shrink: 0;
+  border: 1px solid transparent; color: var(--muted);
+}
+button.sbi:hover, .sbi.hover { background: var(--ghost-hover); color: var(--text); }
+button.sbi:active { background: var(--ghost-active); }
+.sbi.shrink { flex-shrink: 1; min-width: 0; }
+.sbi .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sbi .sub { color: var(--subtle); }
+
+/* Variante A: una píldora por estado */
+.agroup { height: var(--sb-pill); display: flex; align-items: center; gap: var(--s0); padding: 0 var(--s0); border-radius: var(--r-md); }
+.agroup:hover, .agroup.open { background: var(--ghost-hover); }
+.agroup.open { box-shadow: inset 0 0 0 1px var(--divider); }
+.chip { height: calc(var(--sb-pill) - 4px); display: inline-flex; align-items: center; gap: calc(var(--s1) + 1px); padding: 0 var(--s2) 0 calc(var(--s2) - 1px); border-radius: 999px; color: var(--text); font-weight: 600; font-size: calc(var(--fs) * .82); }
+.chip .lbl { font-weight: 400; color: var(--muted); }
+.chip.attention { background: var(--warning-soft); color: var(--warning); }
+.chip.attention .lbl { color: color-mix(in srgb, var(--warning) 80%, var(--text)); }
+.chip.working { background: var(--info-soft); }
+.chip.done { background: var(--success-soft); }
+.chip.error { background: var(--danger-soft); color: var(--danger); }
+.chip.bump { animation: nudge .5s ease-out; }
+.compact .chip .lbl { display: none; }
+
+/* Variante B: un punto por agente */
+.dots { display: flex; align-items: center; gap: 2px; height: var(--sb-pill); padding: 0 var(--s1); border-radius: var(--r-md); }
+.dots:hover, .dots.open { background: var(--ghost-hover); }
+.dots.open { box-shadow: inset 0 0 0 1px var(--divider); }
+.dbtn { width: calc(var(--fs) * 1.05); height: calc(var(--sb-pill) - 4px); display: grid; place-items: center; border-radius: var(--r-sm); }
+.dbtn:hover { background: var(--ghost-active); }
+.dbtn.attention { background: var(--warning-soft); }
+.more { padding: 0 var(--s1); color: var(--subtle); font-size: calc(var(--fs) * .8); }
+.dsum { color: var(--subtle); font-size: calc(var(--fs) * .82); margin-left: var(--s1); white-space: nowrap; }
+
+.sb-empty { color: var(--subtle); padding: 0 var(--s2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.collapsed .sb-empty span { display: none; }
+.next { margin-left: auto; }
+.collapsed .next { display: none; }
+
+/* Aviso de config */
+.sbi.warn { background: var(--warning-soft); color: var(--warning); }
+.sbi.warn:hover { background: color-mix(in srgb, var(--warning) 24%, transparent); color: var(--warning); }
+
+/* Campana */
+.badge { min-width: calc(var(--fs) * 1.05); height: calc(var(--fs) * 1.05); padding: 0 var(--s1); border-radius: 999px; display: grid; place-items: center; background: var(--accent); color: var(--accent-text); font-size: calc(var(--fs) * .72); font-weight: 600; }
+.badge.err { background: var(--danger); color: #fff; }
+.badge.warn { background: var(--warning); color: var(--accent-text); }
+.sbi.on { background: var(--ghost-active); color: var(--text); }
+.icon-btn:disabled { opacity: .35; pointer-events: none; }
+
+/* ---------- Tonos: un solo juego de variables por aviso ---------- */
+[data-tone="info"]      { --tone: var(--info);    --tone-soft: var(--info-soft); }
+[data-tone="success"]   { --tone: var(--success); --tone-soft: var(--success-soft); }
+[data-tone="attention"] { --tone: var(--warning); --tone-soft: var(--warning-soft); }
+[data-tone="error"]     { --tone: var(--danger);  --tone-soft: var(--danger-soft); }
+
+/* Icono del aviso: píldora tintada; los de agente llevan glifo + punto */
+.n-ico { position: relative; width: var(--ctl-md); height: var(--ctl-md); flex-shrink: 0; border-radius: var(--r-md); display: grid; place-items: center; background: var(--tone-soft); color: var(--tone); }
+.n-ico.sm { width: var(--ctl-sm); height: var(--ctl-sm); }
+.n-ico .dot { position: absolute; right: -2px; bottom: -2px; box-shadow: 0 0 0 2px var(--raised); }
+.n-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.n-title { display: flex; align-items: center; gap: var(--s1); font-weight: 600; min-width: 0; }
+.n-title .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cnt { flex-shrink: 0; padding: 0 var(--s1); border-radius: 999px; background: var(--ghost-hover); color: var(--muted); font-size: calc(var(--fs) * .78); font-weight: 600; }
+.cnt.bump { animation: nudge .5s ease-out; }
+.n-det { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.n-meta { color: var(--subtle); font-size: calc(var(--fs) * .85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Pila de avisos ---------- */
+.tstack { position: absolute; right: var(--s3); bottom: calc(var(--sb-h) + var(--s2)); width: calc(var(--fs) * 25); z-index: 20; transition: height .28s cubic-bezier(.2, .8, .2, 1); }
+.tc {
+  position: absolute; left: 0; right: 0; bottom: 0; transform-origin: 50% 100%;
+  background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-lg);
+  box-shadow: 0 12px 32px var(--shadow); overflow: hidden;
+  transition: transform .3s cubic-bezier(.2, .8, .2, 1), opacity .22s, height .28s cubic-bezier(.2, .8, .2, 1);
+}
+.tc.link { cursor: pointer; }
+.tc[data-tone="attention"] { border-color: var(--warning-muted); box-shadow: 0 12px 32px var(--shadow), 0 0 0 3px color-mix(in srgb, var(--warning) 14%, transparent); }
+.tc[data-tone="error"] { border-color: color-mix(in srgb, var(--danger) 42%, transparent); }
+.tin { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s3); transition: opacity .2s; }
+.tc.behind .tin, .tc.behind .life { opacity: 0; }
+.tact { display: flex; align-items: center; gap: var(--s1); flex-shrink: 0; align-self: center; }
+.tgo { height: var(--ctl-xs); padding: 0 var(--s2); border-radius: var(--r-md); background: var(--ghost-hover); color: var(--text); font-weight: 500; white-space: nowrap; }
+.tgo:hover { background: var(--ghost-active); }
+.tc[data-tone="attention"] .tgo { background: var(--warning-soft); color: var(--warning); }
+.tc[data-tone="attention"] .tgo:hover { background: color-mix(in srgb, var(--warning) 24%, transparent); }
+.tclose { opacity: 0; transition: opacity .12s; }
+.tc:hover .tclose, .tc:focus-within .tclose { opacity: 1; }
+.life { position: absolute; left: var(--s3); right: var(--s3); bottom: 0; height: 2px; border-radius: 2px; background: var(--tone); opacity: .6; transform-origin: left; transition: opacity .2s; }
+.tstack.paused .life { opacity: .25; }
+/* Cabecera de la pila desplegada */
+.thead { position: absolute; left: 0; right: 0; bottom: 100%; margin-bottom: 8px; display: flex; align-items: center; gap: var(--s1); opacity: 0; pointer-events: none; transition: opacity .15s; }
+.tstack.expanded .thead { opacity: 1; pointer-events: auto; }
+.thead .sp { flex: 1; }
+.pill-btn { height: var(--ctl-xs); padding: 0 var(--s3); border-radius: 999px; background: var(--raised); border: 1px solid var(--border); color: var(--muted); box-shadow: 0 4px 12px var(--shadow); font-size: calc(var(--fs) * .85); white-space: nowrap; }
+.pill-btn.static { color: var(--text); font-weight: 600; cursor: default; }
+button.pill-btn:hover { color: var(--text); background: var(--surface); }
+
+/* ---------- Panel de notificaciones ---------- */
+.npanel {
+  position: fixed; z-index: 30; width: calc(var(--fs) * 27); max-height: min(calc(var(--fs) * 40), 72vh);
+  display: flex; flex-direction: column; background: var(--raised); border: 1px solid var(--border);
+  border-radius: var(--r-lg); box-shadow: 0 -8px 40px var(--shadow); overflow: hidden;
+}
+.npanel.enter { animation: reveal .14s ease-out;
+}
+.nh { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s2) var(--s2) var(--s4); }
+.nh b { font-weight: 600; font-size: calc(var(--fs) * 1.05); }
+.nh .sp { flex: 1; }
+.upill { padding: 1px var(--s2); border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: calc(var(--fs) * .8); font-weight: 600; }
+.nfil { display: flex; gap: var(--s1); padding: 0 var(--s3) var(--s2); }
+.fpill { height: var(--ctl-xs); padding: 0 var(--s3); border-radius: 999px; display: inline-flex; align-items: center; gap: var(--s1); color: var(--muted); border: 1px solid transparent; }
+.fpill:hover { background: var(--ghost-hover); color: var(--text); }
+.fpill[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-muted); color: var(--text); font-weight: 600; }
+.fpill .n { color: var(--subtle); font-weight: 400; font-size: calc(var(--fs) * .82); }
+.nconfirm { margin: 0 var(--s2) var(--s2); padding: var(--s1) var(--s1) var(--s1) var(--s3); border-radius: var(--r-md); background: var(--danger-soft); display: flex; align-items: center; gap: var(--s1); animation: reveal .12s ease-out; }
+.nconfirm span { flex: 1; }
+.btn { height: var(--ctl-xs); padding: 0 var(--s3); border-radius: var(--r-md); white-space: nowrap; }
+.btn.ghost:hover { background: var(--ghost-hover); }
+.btn.danger { background: var(--danger); color: #fff; font-weight: 600; }
+.nlist { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--s2) var(--s2); border-top: 1px solid var(--divider); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.ngrp h3 { margin: var(--s3) var(--s2) var(--s1); font-size: calc(var(--fs) * .78); font-weight: 600; color: var(--subtle); text-transform: uppercase; letter-spacing: .04em; }
+.nrow { position: relative; display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s2) var(--s2) var(--s2) var(--s3); border-radius: var(--r-md); border: 1px solid transparent; }
+.nrow + .nrow { margin-top: 2px; }
+.nrow.link { cursor: pointer; }
+.nrow:hover, .nrow.sel { background: var(--ghost-hover); }
+.nrow.sel { border-color: var(--divider); }
+.nrow.pending { background: var(--warning-soft); }
+.nrow.pending:hover, .nrow.pending.sel { background: color-mix(in srgb, var(--warning) 20%, transparent); }
+.nrow .ud { position: absolute; left: 3px; top: calc(var(--s2) + var(--ctl-sm) / 2 - 3px); width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.nrow:not(.unread) .ud { display: none; }
+.nrow:not(.unread) .n-title { font-weight: 500; color: color-mix(in srgb, var(--text) 88%, var(--raised)); }
+.nrow .n-body { padding-top: 1px; }
+.nr { flex-shrink: 0; display: grid; justify-items: end; align-items: start; min-width: calc(var(--fs) * 4.6); padding-top: 2px; }
+.nr > * { grid-area: 1 / 1; }
+.racts { display: flex; gap: 2px; opacity: 0; margin-top: -2px; }
+.nrow:hover .racts, .nrow.sel .racts { opacity: 1; }
+.nrow:hover .nr > .ago, .nrow.sel .nr > .ago, .nrow:hover .nr > .wait, .nrow.sel .nr > .wait { opacity: 0; }
+.wait { color: var(--warning); font-size: calc(var(--fs) * .8); font-weight: 600; white-space: nowrap; }
+.nrow.flash { animation: flash 1.4s ease-out; }
+@keyframes flash { from { background: var(--accent-soft); border-color: var(--accent-muted); } }
+.nempty { padding: calc(var(--fs) * 2.5) var(--s4); display: flex; flex-direction: column; align-items: center; gap: var(--s2); text-align: center; color: var(--muted); }
+.nempty .big { width: calc(var(--fs) * 3); height: calc(var(--fs) * 3); border-radius: 50%; background: var(--ghost-hover); color: var(--subtle); display: grid; place-items: center; margin-bottom: var(--s1); }
+.nempty b { color: var(--text); font-weight: 600; }
+.npanel footer { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); padding: var(--s2) var(--s4); border-top: 1px solid var(--divider); color: var(--subtle); font-size: calc(var(--fs) * .82); }
+
+.tip { position: fixed; z-index: 40; padding: var(--s1) var(--s2); border-radius: var(--r-sm); background: var(--raised); border: 1px solid var(--border); box-shadow: 0 6px 18px var(--shadow); font-size: calc(var(--fs) * .85); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; }
+.tip.show { opacity: 1; }
+/* Narración del prototipo (no es parte del diseño) */
+.hint { position: absolute; left: 50%; top: calc(var(--ctl-md) + var(--s3)); transform: translateX(-50%); padding: var(--s1) var(--s4); border-radius: 999px; background: #000c; color: #fff; font-size: calc(var(--fs) * .85); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; }
+.hint.show { opacity: 1; }
+
+/* ---------- Notas ---------- */
+.notes { width: 300px; flex-shrink: 0; color: #c9d1d9; font-size: 13px; line-height: 1.5; overflow-y: auto; height: min(860px, calc(100vh - 48px)); }
+.notes h1 { font-size: 15px; margin: 0 0 4px; color: #fff; }
+.notes h2 { font-size: 13px; margin: 18px 0 6px; color: #fff; }
+.notes p, .notes li { color: #aab4c0; margin: 0 0 6px; }
+.notes ul { padding-left: 18px; margin: 0; }
+.notes .seg { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.notes .seg button { padding: 4px 10px; border-radius: 999px; border: 1px solid #3a4452; color: #c9d1d9; }
+.notes .seg button[aria-pressed="true"] { background: #e1efff; color: #111a24; border-color: #e1efff; }
+.notes .lbl { margin-top: 12px; color: #fff; font-weight: 600; }
+.notes kbd { color: #c9d1d9; background: #ffffff14; border-color: #ffffff1a; }
+.notes .old { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: #0b0f14; color: #7e8a97; font: 11px/1.4 var(--mono); }
+
+@media (max-width: 900px) { body { flex-direction: column; } .notes { width: auto; height: auto; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 7.3v3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="5.1" r=".85" fill="currentColor"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.4 8.2l1.8 1.8 3.4-3.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-err" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.9v3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="10.9" r=".85" fill="currentColor"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-bell-off" viewBox="0 0 16 16"><path d="M4 10.5V7a4 4 0 0 1 8 0v3.5l1 1.5H3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6.5 13.5a1.5 1.5 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.5 2.5l11 11" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-check-all" viewBox="0 0 16 16"><path d="M1.8 8.6l2.6 2.6 5-5.6M7.8 10.8l.5.4 5.2-5.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.3 4.5l.6 8.2c.1.7.6 1.3 1.3 1.3h3.6c.7 0 1.2-.6 1.3-1.3l.6-8.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 2.5v11" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2 13.5 13.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-next" viewBox="0 0 16 16"><path d="M4 4l4 4-4 4M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.6-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5h-9C2.6 13 2 12.3 2 11.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-wsl" viewBox="0 0 16 16"><ellipse cx="8" cy="10" rx="4" ry="4.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="4.6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 14.3h2M9 14.3h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="5" cy="4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="12" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11" cy="5.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 5.6v4.8M11 7.1c0 2.4-3 2.4-5.4 3.6" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4 10.5V7a4 4 0 0 1 8 0v3.5l1 1.5H3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6.5 13.5a1.5 1.5 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 6.5v3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.2" r=".8" fill="currentColor"/></symbol>
+    <!-- Tabler Icons (MIT): terminal-2 -->
+    <symbol id="i-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l3 3l-3 3"/><path d="M13 15l3 0"/><path d="M3 6a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z"/></symbol>
+    <symbol id="i-ubuntu" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.2" fill="none" stroke="#E95420" stroke-width="1.6"/><circle cx="12.6" cy="8" r="1.5" fill="#E95420"/><circle cx="5.7" cy="4" r="1.5" fill="#E95420"/><circle cx="5.7" cy="12" r="1.5" fill="#E95420"/></symbol>
+    <symbol id="i-pwsh" viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="10" rx="2" fill="#2671BE"/><path d="M4.5 6l2.5 2-2.5 2M8 10.5h3" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <!-- Glifos de agentes: aproximaciones para el prototipo, no los logos -->
+    <symbol id="a-claude" viewBox="0 0 16 16"><g stroke="#D97757" stroke-width="1.7" stroke-linecap="round"><path d="M8 1.8v12.4M1.8 8h12.4M3.6 3.6l8.8 8.8M12.4 3.6l-8.8 8.8"/></g></symbol>
+    <symbol id="a-copilot" viewBox="0 0 16 16"><path d="M3 7.5c0-2.6 2.2-4.5 5-4.5s5 1.9 5 4.5v2.8c0 1.5-2.2 2.7-5 2.7s-5-1.2-5-2.7z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="6.2" cy="8.6" r="1" fill="currentColor"/><circle cx="9.8" cy="8.6" r="1" fill="currentColor"/></symbol>
+    <symbol id="a-codex" viewBox="0 0 16 16"><path d="M8 2l5.2 3v6L8 14l-5.2-3V5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 5.2l2.6 1.5v3L8 11.2 5.4 9.7v-3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+    <symbol id="a-gemini" viewBox="0 0 16 16"><path d="M8 1.5C8 5.2 10.8 8 14.5 8 10.8 8 8 10.8 8 14.5 8 10.8 5.2 8 1.5 8 5.2 8 8 5.2 8 1.5z" fill="#7BA4F7"/></symbol>
+    <symbol id="a-opencode" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="5.5" y="5.5" width="5" height="5" fill="currentColor" opacity=".55"/></symbol>
+    <symbol id="a-agy" viewBox="0 0 16 16"><path d="M3 13.5 8 2.5l5 11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="window" id="window">
+  <div class="titlebar"><b>Axfterm</b><span>— axfterm</span><div class="dots"><span></span><span></span><span></span></div></div>
+  <div class="body">
+    <aside class="sidebar" aria-label="Sidebar de referencia">
+      <div class="topbar">
+        <button class="icon-btn" title="Plegar la barra lateral · Ctrl+B"><svg width="16" height="16"><use href="#i-panel"/></svg></button>
+        <div class="search"><svg width="14" height="14"><use href="#i-search"/></svg><span>Buscar…</span><kbd>Ctrl+Shift+P</kbd></div>
+      </div>
+      <div class="shead">Proyectos</div>
+      <div class="list" id="slist"></div>
+    </aside>
+    <main class="panes" id="panes"></main>
+  </div>
+  <footer class="statusbar" id="statusbar" aria-label="Barra de estado"></footer>
+  <div class="tstack" id="tstack" aria-live="polite">
+    <div class="thead" id="thead"></div>
+  </div>
+  <div class="hint" id="hint" role="status"></div>
+</div>
+
+<div id="float"></div>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<section class="notes">
+  <h1>Notificaciones · propuesta 1</h1>
+  <p>Prototipo interactivo con datos simulados: avisos flotantes y panel de historial sobre la campana. Los agentes cambian de estado solos y avisan cuando su pestaña no está enfocada.</p>
+  <div class="lbl">Tema</div>
+  <div class="seg" id="themes"></div>
+  <div class="lbl">Escenarios</div>
+  <div class="seg">
+    <button data-scn="burst">Ráfaga</button>
+    <button data-scn="attention">Agente pide atención</button>
+    <button data-scn="config">Error de config</button>
+    <button data-scn="done">Varios terminan</button>
+    <button data-scn="dup">Repetido ×3</button>
+    <button data-scn="long">Historial largo</button>
+    <button data-scn="empty">Vacío</button>
+  </div>
+  <div class="lbl">Emitir un aviso</div>
+  <div class="seg">
+    <button data-emit="info">Info</button>
+    <button data-emit="success">Éxito</button>
+    <button data-emit="attention">Atención</button>
+    <button data-emit="error">Error</button>
+  </div>
+  <div class="lbl">Avisos automáticos de agentes</div>
+  <div class="seg" id="auto"></div>
+
+  <h2>Aviso flotante</h2>
+  <ul>
+    <li><b>Tarjeta con tono:</b> icono en píldora tintada (info, éxito, atención, error). Los de agente llevan su glifo con el mismo punto de estado que la sidebar y las pestañas.</li>
+    <li><b>Tres niveles:</b> qué pasó · el detalle (lo que pide el agente, el error) · dónde (proyecto · pestaña).</li>
+    <li><b>Acción visible:</b> «Ir» si lleva a una pestaña, «Abrir» o «Ver» si lleva a otro sitio. La ✕ aparece al pasar el ratón. Clic en la tarjeta = la acción.</li>
+    <li><b>Barra de vida</b> abajo: 5 s info/éxito, 12 s error; se pausa con el ratón encima. <b>Atención no caduca</b>: se va al visitar la pestaña o con la ✕.</li>
+    <li><b>Pila en baraja:</b> hasta 4. Al pasar el ratón se despliega, con «Ver todo» y «Descartar». Los repetidos se agrupan (×3) en vez de apilarse.</li>
+  </ul>
+  <h2>Panel</h2>
+  <ul>
+    <li>Filtros <b>Todas · Agentes · Errores</b> con su recuento.</li>
+    <li>Grupos <b>Sin leer · Hoy · Antes</b>. El punto de acento marca lo no leído; se marca leído <b>al cerrar</b>, no al abrir, para que se vea qué es nuevo.</li>
+    <li>Atención aún pendiente: fila ámbar con «esperando» en lugar de la hora.</li>
+    <li>Por fila: <b>›</b> ir y <b>✕</b> descartar. Cabecera: marcar todo leído y limpiar (con confirmación).</li>
+    <li>Abrir el panel recoge los avisos flotantes; uno nuevo con el panel abierto entra en la lista con un destello.</li>
+    <li>Visitar una pestaña da por leídos sus avisos y retira los flotantes.</li>
+  </ul>
+  <div class="old">Hoy: toast [ⓘ texto / detalle] con borde tintado, sin ✕ ni acción visibles · panel = lista plana + Limpiar · abrir = todo leído.</div>
+
+  <h2>Teclado (prototipo)</h2>
+  <ul>
+    <li><kbd>Alt+M</kbd> abrir/cerrar el panel (en la app, <code>notifications.toggle</code>, sin atajo por defecto)</li>
+    <li><kbd>↑</kbd> <kbd>↓</kbd> elegir · <kbd>Enter</kbd> ir · <kbd>Supr</kbd> descartar · <kbd>←</kbd> <kbd>→</kbd> filtro · <kbd>Esc</kbd> cerrar</li>
+    <li><kbd>Alt+Enter</kbd> ir al aviso flotante más reciente (acción nueva propuesta)</li>
+  </ul>
+</section>
+
+<script>
+"use strict";
+
+/* ---------- Temas: valores de crates/ui/assets/themes/*.toml ---------- */
+const THEMES = {
+  "Cobalt2":  { dark: 1, bg: "#193549", surface: "#1f3b52", raised: "#24445e", border: "#2f5470", "border-strong": "#3f6c8c", text: "#e1efff", muted: "#a9c1d9", subtle: "#7e9bb5", accent: "#ffc600", "accent-text": "#193549", danger: "#ff628c", warning: "#ff9d00", success: "#3ad900", info: "#80ffbb", focus: "#ffc600" },
+  "One Dark": { dark: 1, bg: "#1e2127", surface: "#21242b", raised: "#282c34", border: "#3a3f4b", "border-strong": "#4b5260", text: "#abb2bf", muted: "#8d95a3", subtle: "#6b7280", accent: "#61afef", "accent-text": "#1e2127", danger: "#e06c75", warning: "#e5c07b", success: "#98c379", info: "#56b6c2", focus: "#61afef" },
+  "One Light":{ dark: 0, bg: "#fafafa", surface: "#f0f0f1", raised: "#ffffff", border: "#d0d0d3", "border-strong": "#b8b8bd", text: "#383a42", muted: "#696c77", subtle: "#8b8e99", accent: "#2f64d6", "accent-text": "#ffffff", danger: "#c7362b", warning: "#8a5d00", success: "#2f7a2e", info: "#006f8f", focus: "#2f64d6" },
+};
+
+/* ---------- Tablas de dominio ---------- */
+const AGENTS = { claude: "Claude Code", copilot: "Copilot", codex: "Codex", gemini: "Gemini", opencode: "opencode", agy: "agy" };
+const STATE = { attention: "Necesita atención", error: "Con error", working: "Trabajando", done: "Terminado", waiting: "En espera", idle: "Inactivo" };
+const PRIORITY = ["attention", "error", "working", "done"];
+const CHIP = { attention: ["atención", "atención"], error: ["error", "errores"], working: ["trabajando", "trabajando"], done: ["listo", "listos"] };
+const COUNTS = (s) => PRIORITY.includes(s);
+/* Tono del aviso: icono por defecto y vida (0 = no caduca) */
+const TONES = {
+  info:      { icon: "i-info",  ttl: 5000 },
+  success:   { icon: "i-ok",    ttl: 5000 },
+  attention: { icon: "i-alert", ttl: 0 },
+  error:     { icon: "i-err",   ttl: 12000 },
+};
+const AGENT_TONE = { attention: "attention", error: "error", done: "success" };
+const ASKS = [
+  ["permission", "Pide permiso para ejecutar cargo test"],
+  ["permission", "Pide permiso para editar crates/ui/src/theme/tokens.rs"],
+  ["question", "¿Mantengo la API antigua como alias?"],
+  ["permission", "Pide permiso para borrar dist/"],
+];
+const MAX_LIVE = 4, MAX_LOG = 50, MIN = 60000, HOUR = 60 * MIN;
+const FILTERS = [["all", "Todas"], ["agents", "Agentes"], ["errors", "Errores"]];
+
+/* ---------- Datos simulados ---------- */
+const now = Date.now();
+const BASE = [
+  { id: 11, pane: 1, kind: "agent", agent: "claude", title: "rediseño de notificaciones", state: "working", since: now - 134000, project: "axfterm" },
+  { id: 12, pane: 1, kind: "shell", title: "PowerShell 7", state: "idle", ago: "hace 6 min", project: "axfterm", profile: "PowerShell 7" },
+  { id: 13, pane: 1, kind: "agent", agent: "copilot", title: "revisión de toast.rs", state: "attention", ago: "hace 1 min", project: "axfterm", message: "Pide permiso para ejecutar cargo test" },
+  { id: 21, pane: 2, kind: "shell", title: "juanandres@AIT: ~/axfterm", state: "waiting", ago: "ahora", project: "axfterm", profile: "Ubuntu (WSL)" },
+  { id: 22, pane: 2, kind: "agent", agent: "codex", title: "tests de tab_scroll", state: "idle", ago: "hace 2 min", project: "axfterm" },
+  { id: 23, pane: 2, kind: "agent", agent: "opencode", title: "refactor de drag.rs", state: "working", since: now - 512000, project: "axfterm" },
+  { id: 31, pane: 0, kind: "agent", agent: "claude", title: "migración de sensores", state: "attention", ago: "hace 3 min", project: "SmartAgriHub", message: "¿Borro la tabla antigua?", ask: "question" },
+  { id: 32, pane: 0, kind: "agent", agent: "agy", title: "seed de la base", state: "working", since: now - 61000, project: "SmartAgriHub" },
+  { id: 41, pane: 0, kind: "agent", agent: "codex", title: "niveles del mapa 3", state: "idle", ago: "hace 12 min", project: "adventure3" },
+  { id: 42, pane: 0, kind: "agent", agent: "gemini", title: "física del salto", state: "working", since: now - 200000, project: "adventure3" },
+];
+const SAMPLES = {
+  info: [
+    { tone: "info", title: "Puerto 5173 cerrado", meta: "vite · axfterm" },
+    { tone: "info", icon: "i-wsl", title: "WSL · Ubuntu arrancada", meta: "SmartAgriHub" },
+    { tone: "info", title: "Configuración recargada", meta: "config.toml" },
+  ],
+  success: [
+    { tone: "success", icon: "i-branch", title: "Commit creado", detail: "fix(git): el footer del asistente no se pierde", meta: "axfterm · main" },
+    { tone: "success", icon: "i-branch", title: "Push completado", detail: "3 commits a origin/main", meta: "axfterm" },
+    { tone: "success", title: "Stack «smartagri» levantado", meta: "SmartAgriHub · compose" },
+  ],
+  error: [
+    { tone: "error", title: "«api» no pudo arrancar", detail: "exit code 1 · Error: listen EADDRINUSE :::3000", meta: "SmartAgriHub · compose", action: { label: "Ver", hint: "Abre los logs del contenedor «api»" } },
+    { tone: "error", icon: "i-branch", title: "No se pudo hacer push", detail: "rejected: non-fast-forward. Haz pull antes de volver a intentarlo.", meta: "SmartAgriHub · staging" },
+  ],
+};
+const CONFIG_ERROR = { tone: "error", icon: "i-alert", title: "config.toml no es válido", detail: "[ui].accent: «#ffc6» no es un color. Se usa la última configuración válida.", meta: "~/.config/axfterm/config.toml", action: { label: "Abrir", hint: "Abre config.toml en el editor del sistema" } };
+const PROFILE_OF = { 11: "PowerShell 7", 13: "PowerShell 7", 22: "PowerShell 7", 23: "PowerShell 7" };
+
+let tabs = [];
+const panes = [{ id: 1, active: 11 }, { id: 2, active: 21 }];
+const ui = { theme: "Cobalt2", focus: 1, auto: true };
+const panel = { open: false, filter: "all", cursor: 0, confirm: false };
+let log = [];      // historial, el más reciente primero
+let live = [];     // avisos flotantes { id, ttl, remaining, el }, el más reciente primero
+let nextId = 1;
+let stackHover = false;
+
+/* ---------- Utilidades ---------- */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const icon = (id, size = 16) => `<svg width="${size}" height="${size}"><use href="#${id}"/></svg>`;
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const byId = (id) => tabs.find((t) => t.id === id);
+const byN = (id) => log.find((e) => e.id === id);
+const glyphOf = (t, size = 16) => t.kind === "agent" ? icon("a-" + t.agent, size) : icon(t.profile === "Ubuntu (WSL)" ? "i-ubuntu" : "i-term", size);
+function elapsed(ms) { const s = Math.floor(ms / 1000), m = Math.floor(s / 60); return m ? `${m} min ${String(s % 60).padStart(2, "0")} s` : `${s} s`; }
+const timeOf = (t) => t.state === "working" && t.since ? elapsed(Date.now() - t.since) : t.ago;
+const sinceAttr = (t) => t.state === "working" && t.since ? t.since : "";
+const sameDay = (at) => new Date(at).toDateString() === new Date().toDateString();
+function ago(at) {
+  const d = Date.now() - at;
+  if (d < MIN) return "ahora";
+  if (d < HOUR) return `hace ${Math.floor(d / MIN)} min`;
+  if (d < 6 * HOUR && sameDay(at)) return `hace ${Math.floor(d / HOUR)} h`;
+  const dt = new Date(at);
+  const hm = dt.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+  if (sameDay(at)) return hm;
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  return dt.toDateString() === y.toDateString() ? `ayer ${hm}` : dt.toLocaleDateString("es", { day: "numeric", month: "short" });
+}
+const isFocused = (t) => t.pane === ui.focus && panes.find((p) => p.id === t.pane)?.active === t.id;
+const pending = (e) => e.tone === "attention" && byId(e.tab)?.state === "attention";
+
+function activeAgents() {
+  return tabs.filter((t) => t.kind === "agent" && COUNTS(t.state))
+    .sort((a, b) => PRIORITY.indexOf(a.state) - PRIORITY.indexOf(b.state));
+}
+function counts() {
+  const c = {};
+  for (const t of activeAgents()) c[t.state] = (c[t.state] || 0) + 1;
+  return PRIORITY.filter((s) => c[s]).map((s) => [s, c[s]]);
+}
+
+/* ---------- Sidebar y paneles de referencia ---------- */
+function renderSidebar() {
+  const focusTab = panes.find((p) => p.id === ui.focus)?.active;
+  const card = (t) => {
+    const label = t.message && t.state !== "idle" ? t.message : STATE[t.state];
+    return `<div class="tcard ${t.state}${t.id === focusTab ? " active" : ""}" data-act="go" data-t="${t.id}">
+      <span class="lane">${glyphOf(t)}</span><span class="ttitle">${esc(t.title)}</span>
+      <span class="tmeta"><span class="lane"><i class="dot ${t.state}"></i></span><span class="state ${t.state}">${esc(label)}</span><span class="ago" data-since="${sinceAttr(t)}">${esc(timeOf(t))}</span></span>
+    </div>`;
+  };
+  const projects = [...new Set(tabs.map((t) => t.project))];
+  $("#slist").innerHTML = projects.map((name) => {
+    const own = tabs.filter((t) => t.project === name);
+    const current = name === "axfterm";
+    const top = own.map((t) => t.state).sort((a, b) => (PRIORITY.indexOf(a) + 9) % 9 - (PRIORITY.indexOf(b) + 9) % 9)[0];
+    const host = name === "SmartAgriHub" ? "i-wsl" : "i-folder";
+    const trail = !current && COUNTS(top) ? `<i class="dot ${top}" style="margin-right:var(--s3)"></i>` : `<span class="count">${own.length}</span>`;
+    return `<div class="project${current ? " current open" : ""}"><div class="prow">
+        <span class="disclosure">${icon("i-chev", 12)}</span><span class="picon">${icon(host)}</span>
+        <span class="pname"><b>${name}</b><span class="branch">${icon("i-branch", 11)}${name === "SmartAgriHub" ? "staging" : "main"}</span></span>${trail}</div>
+        ${current ? `<div class="stabs">${own.map(card).join("")}</div>` : ""}</div>`;
+  }).join("");
+}
+
+function renderPanes() {
+  $("#panes").innerHTML = panes.map((p) => {
+    const own = tabs.filter((t) => t.pane === p.id);
+    const focused = ui.focus === p.id;
+    const strip = own.map((t) => {
+      const active = p.active === t.id;
+      const cls = ["tab", t.state, active ? "active" : "", active && focused ? "sel" : active ? "dim" : ""].filter(Boolean).join(" ");
+      const dot = t.state !== "idle" ? `<i class="dot ${t.state}"></i>` : "";
+      return `<div class="${cls}" data-act="go" data-t="${t.id}">${glyphOf(t)}<span class="tlabel">${esc(t.title)}</span>${dot}</div>`;
+    }).join("");
+    const t = byId(p.active);
+    const term = !t ? "" : t.kind === "agent"
+      ? `<span class="m">${esc(AGENTS[t.agent])} · C:\\Proyectos\\${esc(t.project)}</span>\n\n<span class="p">›</span> ${esc(t.title)}\n\n<span class="m">${esc(t.message || STATE[t.state])}…</span>`
+      : `<span class="p">${t.profile === "Ubuntu (WSL)" ? "~/axfterm" : "C:\\Proyectos\\axfterm"}</span> <span class="m">(main)</span>\n<span class="p">❯</span> `;
+    return `<section class="pane${focused ? " ring" : ""}" data-pane="${p.id}"><div class="strip">${strip}</div><div class="term">${term}</div></section>`;
+  }).join("");
+}
+
+/* ---------- Barra de estado ---------- */
+function agentsZone() {
+  if (!activeAgents().length) return `<span class="sb-empty"><i class="dot idle" style="display:inline-block;margin-right:6px;vertical-align:1px"></i><span>Sin agentes activos</span></span>`;
+  return `<span class="agroup">${counts().map(([s, n]) => `<span class="chip ${s}"><i class="dot ${s}"></i>${n}<span class="lbl">${CHIP[s][n > 1 ? 1 : 0]}</span></span>`).join("")}</span>`;
+}
+function contextZone() {
+  const p = panes.find((x) => x.id === ui.focus);
+  const t = p && byId(p.active);
+  if (!t) return "";
+  const profile = t.profile || PROFILE_OF[t.id] || "PowerShell 7";
+  const wsl = profile === "Ubuntu (WSL)";
+  return `<span class="sbi">${icon(wsl ? "i-ubuntu" : "i-pwsh", 13)}${esc(profile)}</span>
+    <span class="sbi shrink"><span style="color:var(--subtle)">${icon("i-folder", 13)}</span><span class="ell">${wsl ? "~/axfterm" : "~\\Proyectos\\axfterm\\crates\\app\\src"}</span></span>`;
+}
+function rightZone() {
+  const unread = log.filter((e) => !e.read);
+  const n = unread.length;
+  const cls = unread.some((e) => e.tone === "error") ? " err" : unread.some((e) => e.tone === "attention") ? " warn" : "";
+  return `<button class="sbi${panel.open ? " on" : ""}" id="bell" data-act="bell" data-tip="Notificaciones${n ? ` · ${n} sin leer` : ""} · notifications.toggle" aria-haspopup="dialog" aria-expanded="${panel.open}">
+    <span style="color:${n ? "var(--text)" : "var(--subtle)"}">${icon("i-bell", 14)}</span>${n ? `<span class="badge${cls}">${n > 99 ? "99+" : n}</span>` : ""}</button>`;
+}
+function renderStatusbar() {
+  $("#statusbar").innerHTML = `<div class="sb-agents">${agentsZone()}</div>
+    <div class="sb-context">${contextZone()}</div>
+    <div class="sb-right">${rightZone()}</div>`;
+}
+
+/* ---------- Piezas comunes de un aviso ---------- */
+function icoHtml(e, small) {
+  const cls = `n-ico${small ? " sm" : ""}`;
+  return e.agent
+    ? `<span class="${cls}" data-tone="${e.tone}">${icon("a-" + e.agent, small ? 15 : 17)}<i class="dot ${e.state}"></i></span>`
+    : `<span class="${cls}" data-tone="${e.tone}">${icon(e.icon || TONES[e.tone].icon, small ? 14 : 16)}</span>`;
+}
+const titleHtml = (e) => `<span class="n-title"><span class="ell">${esc(e.title)}</span>${e.count > 1 ? `<span class="cnt">×${e.count}</span>` : ""}</span>`;
+const textHtml = (e) => `<span class="n-body">${titleHtml(e)}${e.detail ? `<span class="n-det">${esc(e.detail)}</span>` : ""}${e.meta ? `<span class="n-meta">${esc(e.meta)}</span>` : ""}</span>`;
+const target = (e) => e.tab != null ? "Ir" : e.action ? e.action.label : null;
+
+/* ---------- Emisión ---------- */
+function agentNotice(t) {
+  const a = AGENTS[t.agent];
+  const title = t.state === "attention" ? (t.ask === "question" ? `${a} te pregunta` : `${a} pide permiso`)
+    : t.state === "error" ? `${a} terminó con error` : `${a} terminó`;
+  return { tone: AGENT_TONE[t.state], title, detail: t.message || null, meta: `${t.project} · ${t.title}`, agent: t.agent, state: t.state, tab: t.id };
+}
+const keyOf = (n) => [n.tone, n.title, n.detail, n.meta].join("|");
+
+function emit(n) {
+  const key = keyOf(n);
+  // Un aviso igual y reciente se agrupa (×N) en vez de apilarse
+  let e = log.find((x) => x.key === key && Date.now() - x.at < 10 * MIN);
+  if (e) {
+    e.count++; e.at = Date.now(); e.read = false; e.state = n.state;
+    log = [e, ...log.filter((x) => x !== e)];
+  } else {
+    e = { detail: null, meta: null, ...n, id: nextId++, key, at: Date.now(), read: false, count: 1 };
+    log.unshift(e);
+    log.length = Math.min(log.length, MAX_LOG);
+  }
+  if (panel.open) { e.fresh = true; render(); return; }
+  const ttl = TONES[e.tone].ttl;
+  const l = live.find((x) => x.id === e.id);
+  if (l) {
+    l.ttl = l.remaining = ttl;
+    l.el.querySelector(".tin").innerHTML = toastInner(e);
+    l.el.querySelector(".cnt")?.classList.add("bump");
+    live = [l, ...live.filter((x) => x !== l)];
+  } else {
+    const fresh = { id: e.id, ttl, remaining: ttl };
+    live.unshift(fresh);
+    // Al sobrar, sale el más antiguo que no espere al usuario
+    while (live.length > MAX_LIVE) {
+      const old = [...live].reverse().find((x) => byN(x.id)?.tone !== "attention") || live[live.length - 1];
+      dropToast(old, false);
+    }
+    if (live.includes(fresh)) mountToast(fresh, e);
+  }
+  layoutStack(); renderStatusbar();
+}
+
+/* ---------- Pila de avisos flotantes ---------- */
+function toastInner(e) {
+  const t = target(e);
+  return `${icoHtml(e)}${textHtml(e)}<div class="tact">
+    ${t ? `<button class="tgo" data-act="toast" data-n="${e.id}">${esc(t)}</button>` : ""}
+    <button class="icon-btn xs tclose" data-act="toast-x" data-n="${e.id}" aria-label="Descartar">${icon("i-x", 12)}</button></div>`;
+}
+function mountToast(l, e) {
+  const el = document.createElement("div");
+  el.className = `tc${target(e) ? " link" : ""}`;
+  el.dataset.tone = e.tone;
+  if (target(e)) { el.dataset.act = "toast"; el.dataset.n = e.id; }
+  el.setAttribute("role", e.tone === "error" || e.tone === "attention" ? "alert" : "status");
+  el.innerHTML = `<div class="tin">${toastInner(e)}</div>${l.ttl ? `<i class="life"></i>` : ""}`;
+  el.style.opacity = 0;
+  el.style.transform = "translateY(28px) scale(.97)";
+  $("#tstack").appendChild(el);
+  el.style.height = el.querySelector(".tin").offsetHeight + "px";
+  l.el = el; l.entering = true;
+  requestAnimationFrame(() => requestAnimationFrame(() => { l.entering = false; layoutStack(); }));
+}
+function dropToast(l, layout = true) {
+  live = live.filter((x) => x !== l);
+  const el = l.el;
+  if (el) {
+    el.style.pointerEvents = "none";
+    el.style.opacity = 0;
+    el.style.transform += " translateX(32px)";
+    setTimeout(() => el.remove(), 260);
+  }
+  if (layout) layoutStack();
+}
+function dismissToast(id) { const l = live.find((x) => x.id === id); if (l) dropToast(l); }
+
+const GAP = 8, PEEK = 9;
+function layoutStack() {
+  const st = $("#tstack");
+  if (!live.length) stackHover = false;
+  const items = live.filter((l) => l.el && !l.entering);
+  const hs = items.map((l) => l.el.querySelector(".tin").offsetHeight);
+  const exp = stackHover && items.length > 1;
+  st.classList.toggle("expanded", exp);
+  st.classList.toggle("paused", stackHover);
+  let y = 0;
+  items.forEach((l, i) => {
+    const el = l.el;
+    el.style.zIndex = 50 - i;
+    el.classList.toggle("behind", !exp && i > 0);
+    if (exp) {
+      el.style.height = hs[i] + "px";
+      el.style.transform = `translateY(${-y}px)`;
+      el.style.opacity = 1;
+      y += hs[i] + GAP;
+    } else {
+      el.style.height = hs[0] + "px";
+      el.style.transform = `translateY(${-i * PEEK}px) scale(${1 - i * .05})`;
+      el.style.opacity = i < 3 ? 1 : 0;
+    }
+  });
+  st.style.height = (exp ? y - GAP : (hs[0] || 0) + Math.min(Math.max(items.length - 1, 0), 2) * PEEK) + "px";
+  $("#thead").innerHTML = items.length > 1
+    ? `<span class="pill-btn static">${items.length} avisos</span><span class="sp"></span>
+       <button class="pill-btn" data-act="stack-all">Ver todo</button><button class="pill-btn" data-act="stack-clear">Descartar</button>` : "";
+}
+
+/* La vida avanza solo sin el ratón encima, con la ventana visible */
+let last = performance.now();
+function tick(t) {
+  const dt = t - last; last = t;
+  if (!stackHover && !document.hidden) {
+    for (const l of [...live]) if (l.ttl && !l.entering) { l.remaining -= dt; if (l.remaining <= 0) dropToast(l); }
+  }
+  for (const l of live) {
+    const bar = l.ttl && l.el?.querySelector(".life");
+    if (bar) bar.style.transform = `scaleX(${Math.max(0, l.remaining / l.ttl)})`;
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+/* ---------- Panel ---------- */
+function filtered() {
+  return log.filter((e) => panel.filter === "all" || (panel.filter === "agents" ? !!e.agent : e.tone === "error"));
+}
+function groups(list) {
+  const read = list.filter((e) => e.read);
+  return [["Sin leer", list.filter((e) => !e.read)], ["Hoy", read.filter((e) => sameDay(e.at))], ["Antes", read.filter((e) => !sameDay(e.at))]]
+    .filter(([, l]) => l.length);
+}
+const visibleRows = () => groups(filtered()).flatMap(([, l]) => l);
+
+function rowHtml(e, i) {
+  const wait = pending(e);
+  const cls = ["nrow", e.read ? "" : "unread", i === panel.cursor ? "sel" : "", wait ? "pending" : "", target(e) ? "link" : "", e.fresh ? "flash" : ""].filter(Boolean).join(" ");
+  e.fresh = false;
+  const right = wait ? `<span class="wait">esperando</span>` : `<span class="ago">${esc(ago(e.at))}</span>`;
+  const go = target(e) ? `<span class="icon-btn xs" aria-hidden="true">${icon("i-chev", 12)}</span>` : "";
+  return `<div class="${cls}" data-act="row" data-n="${e.id}" role="option" aria-selected="${i === panel.cursor}">
+    <span class="ud"></span>${icoHtml(e, true)}${textHtml(e)}
+    <span class="nr">${right}<span class="racts"><button class="icon-btn xs" data-act="row-x" data-n="${e.id}" data-tip="Descartar · Supr" aria-label="Descartar">${icon("i-x", 12)}</button>${go}</span></span>
+  </div>`;
+}
+function emptyHtml(title, text) {
+  return `<div class="nempty"><span class="big">${icon("i-bell-off", 22)}</span><b>${title}</b><span>${text}</span></div>`;
+}
+function panelHtml() {
+  const unread = log.filter((e) => !e.read).length;
+  const n = { all: log.length, agents: log.filter((e) => e.agent).length, errors: log.filter((e) => e.tone === "error").length };
+  const gs = groups(filtered());
+  let i = 0;
+  const body = !log.length
+    ? emptyHtml("Sin notificaciones", "Aquí quedan los avisos de la app y de los agentes.")
+    : !gs.length
+      ? emptyHtml(panel.filter === "errors" ? "Sin errores" : "Sin avisos de agentes", "Prueba con «Todas».")
+      : gs.map(([h, l]) => `<div class="ngrp"><h3>${h}</h3>${l.map((e) => rowHtml(e, i++)).join("")}</div>`).join("");
+  const confirm = panel.confirm
+    ? `<div class="nconfirm"><span>¿Vaciar el historial (${log.length})?</span><button class="btn ghost" data-act="clear-no">Cancelar</button><button class="btn danger" data-act="clear-yes">Limpiar</button></div>` : "";
+  return `<div class="npanel${panel.enter ? " enter" : ""}" id="npanel" role="dialog" aria-label="Notificaciones">
+    <header class="nh"><b>Notificaciones</b>${unread ? `<span class="upill">${unread} sin leer</span>` : ""}<span class="sp"></span>
+      <button class="icon-btn xs" data-act="read-all" data-tip="Marcar todo como leído"${unread ? "" : " disabled"}>${icon("i-check-all", 14)}</button>
+      <button class="icon-btn xs" data-act="clear" data-tip="Limpiar el historial"${log.length ? "" : " disabled"}>${icon("i-trash", 14)}</button>
+    </header>
+    ${log.length ? `<div class="nfil">${FILTERS.map(([k, l]) => `<button class="fpill" data-act="filter" data-f="${k}" aria-pressed="${panel.filter === k}">${l}<span class="n">${n[k]}</span></button>`).join("")}</div>` : ""}
+    ${confirm}
+    <div class="nlist" role="listbox">${body}</div>
+    <footer><span><kbd>↑</kbd> <kbd>↓</kbd> elegir</span><span><kbd>Enter</kbd> ir</span><span><kbd>Supr</kbd> descartar</span><span><kbd>Esc</kbd> cerrar</span></footer>
+  </div>`;
+}
+function renderPanel() {
+  const f = $("#float");
+  if (!panel.open) { f.innerHTML = ""; return; }
+  const prev = f.querySelector(".nlist")?.scrollTop || 0;
+  f.innerHTML = panelHtml();
+  panel.enter = false;
+  f.querySelector(".nlist").scrollTop = prev;
+  const bell = $("#bell").getBoundingClientRect();
+  const el = $("#npanel");
+  el.style.left = `${Math.max(8, bell.right - el.offsetWidth)}px`;
+  el.style.top = `${bell.top - el.offsetHeight - 6}px`;
+}
+function openPanel() {
+  panel.open = true; panel.enter = true; panel.cursor = 0; panel.confirm = false;
+  // Lo que flotaba ya se ve en la lista
+  for (const l of [...live]) dropToast(l, false);
+  layoutStack(); render();
+}
+function closePanel() {
+  if (!panel.open) return;
+  panel.open = false; panel.confirm = false;
+  for (const e of log) e.read = true;
+  render();
+}
+function removeEntry(id) {
+  log = log.filter((e) => e.id !== id);
+  dismissToast(id);
+  panel.cursor = Math.min(panel.cursor, Math.max(0, visibleRows().length - 1));
+  render();
+}
+
+/* ---------- Navegación ---------- */
+let hintTimer;
+function hint(text) {
+  const el = $("#hint");
+  el.textContent = text; el.classList.add("show");
+  clearTimeout(hintTimer); hintTimer = setTimeout(() => el.classList.remove("show"), 2000);
+}
+function go(id) {
+  const t = byId(id);
+  if (!t) return;
+  if (t.pane) { const p = panes.find((x) => x.id === t.pane); p.active = id; ui.focus = p.id; }
+  else hint(`Cambia al proyecto ${t.project} · ${t.title}`);
+  if (t.state === "attention") t.state = "waiting";
+  if (t.state === "done" || t.state === "error") { t.state = "idle"; t.ago = "ahora"; }
+  // Visitar la pestaña da por vistos sus avisos
+  for (const e of log) if (e.tab === id) e.read = true;
+  for (const l of [...live]) if (byN(l.id)?.tab === id) dropToast(l, false);
+  layoutStack(); render();
+}
+function activate(e) {
+  if (!e) return;
+  e.read = true;
+  dismissToast(e.id);
+  if (panel.open) closePanel();
+  if (e.tab != null) go(e.tab);
+  else { if (e.action) hint(e.action.hint); render(); }
+}
+
+function render() { renderSidebar(); renderPanes(); renderStatusbar(); renderPanel(); }
+
+/* ---------- Escenarios ---------- */
+function seedHistory(long) {
+  for (const l of live) l.el?.remove();
+  live = []; log = [];
+  const T = Date.now();
+  const items = [
+    { tone: "attention", agent: "copilot", state: "attention", title: "Copilot pide permiso", detail: "Pide permiso para ejecutar cargo test", meta: "axfterm · revisión de toast.rs", tab: 13, at: T - MIN, read: false },
+    { tone: "attention", agent: "claude", state: "attention", title: "Claude Code te pregunta", detail: "¿Borro la tabla antigua?", meta: "SmartAgriHub · migración de sensores", tab: 31, at: T - 3 * MIN, read: false },
+    { tone: "success", agent: "codex", state: "done", title: "Codex terminó", meta: "axfterm · tests de tab_scroll", tab: 22, at: T - 4 * MIN, read: false },
+    { tone: "info", title: "Configuración recargada", meta: "config.toml", at: T - 25 * MIN, read: true },
+    { tone: "success", icon: "i-branch", title: "Commit creado", detail: "feat(ui): rediseño de la barra de estado", meta: "axfterm · main", at: T - 70 * MIN, read: true },
+    { tone: "success", agent: "codex", state: "done", title: "Codex terminó", meta: "adventure3 · niveles del mapa 3", tab: 41, at: T - 150 * MIN, read: true, count: 2 },
+    { tone: "error", icon: "i-branch", title: "No se pudo hacer push", detail: "rejected: non-fast-forward. Haz pull antes de volver a intentarlo.", meta: "SmartAgriHub · staging", at: T - 26 * HOUR, read: true },
+    { tone: "info", title: "Perfil SSH «prod» guardado", meta: "ssh · prod.alborada", at: T - 27 * HOUR, read: true },
+  ];
+  if (long) {
+    const pool = [...SAMPLES.info, ...SAMPLES.success, ...SAMPLES.error,
+      { tone: "success", agent: "gemini", state: "done", title: "Gemini terminó", meta: "adventure3 · física del salto", tab: 42 },
+      { tone: "error", agent: "opencode", state: "error", title: "opencode terminó con error", detail: "El proceso salió con código 101", meta: "axfterm · refactor de drag.rs", tab: 23 }];
+    for (let k = 0; k < 30; k++) items.push({ ...pool[k % pool.length], at: T - 5 * HOUR - k * 50 * MIN, read: true });
+  }
+  log = items.map((x) => ({ detail: null, meta: null, count: 1, ...x, id: nextId++, key: keyOf(x) }));
+}
+function setAgent(id, state, ask) {
+  const t = byId(id);
+  t.state = state; t.ago = "ahora";
+  t.ask = ask?.[0]; t.message = ask?.[1] || (state === "error" ? "El proceso salió con código 101" : undefined);
+  return t;
+}
+function scenario(s) {
+  if (panel.open && s !== "long" && s !== "empty") closePanel();
+  switch (s) {
+    case "burst":
+      [SAMPLES.info[0], SAMPLES.success[0], SAMPLES.info[1], SAMPLES.error[0], SAMPLES.success[2]]
+        .forEach((n, i) => setTimeout(() => emit(n), i * 380));
+      break;
+    case "attention": {
+      const t = setAgent(32, "attention", ASKS[3]);
+      render(); emit(agentNotice(t)); break;
+    }
+    case "config": emit(CONFIG_ERROR); break;
+    case "done":
+      [23, 42, 32].forEach((id, i) => setTimeout(() => { const t = setAgent(id, i === 1 ? "error" : "done"); render(); emit(agentNotice(t)); }, i * 300));
+      break;
+    case "dup":
+      [0, 1, 2].forEach((i) => setTimeout(() => emit(SAMPLES.error[1]), i * 700));
+      break;
+    case "long": seedHistory(true); layoutStack(); panel.filter = "all"; panel.open ? render() : openPanel(); break;
+    case "empty": for (const l of [...live]) dropToast(l, false); log = []; layoutStack(); panel.open ? render() : openPanel(); break;
+  }
+}
+function emitSample(tone) {
+  if (tone === "attention") {
+    const cand = tabs.filter((t) => t.kind === "agent" && t.state === "working" && !isFocused(t));
+    const t = setAgent((cand.length ? pick(cand) : byId(23)).id, "attention", pick(ASKS));
+    render(); emit(agentNotice(t)); return;
+  }
+  emit(pick(SAMPLES[tone]));
+}
+
+/* ---------- Simulación: los agentes avanzan solos ---------- */
+function simulate() {
+  if (!ui.auto) return;
+  const working = tabs.filter((t) => t.kind === "agent" && t.state === "working");
+  const resting = tabs.filter((t) => t.kind === "agent" && ["idle", "waiting"].includes(t.state));
+  if (working.length > 1 && Math.random() < .6) {
+    const r = Math.random();
+    const t = setAgent(pick(working).id, r < .45 ? "attention" : r < .85 ? "done" : "error", r < .45 ? pick(ASKS) : null);
+    render();
+    // Como en la app: solo avisa si su pestaña no está a la vista
+    if (!isFocused(t)) emit(agentNotice(t));
+  } else if (resting.length) {
+    const t = pick(resting);
+    t.state = "working"; t.since = Date.now(); t.message = undefined;
+    render();
+  }
+}
+setInterval(simulate, 7000);
+setInterval(() => {
+  document.querySelectorAll(".ago[data-since]").forEach((el) => {
+    if (el.dataset.since) el.textContent = elapsed(Date.now() - Number(el.dataset.since));
+  });
+}, 1000);
+setInterval(() => { if (panel.open) renderPanel(); }, 30000);
+
+/* ---------- Ajustes del panel de notas ---------- */
+function seg(el, items, cur, attr) {
+  $(el).innerHTML = items.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${k === cur}">${l}</button>`).join("");
+}
+function applyTheme(name) {
+  ui.theme = name;
+  const t = THEMES[name];
+  const root = document.documentElement;
+  root.dataset.dark = t.dark ? "1" : "0";
+  for (const [k, v] of Object.entries(t)) if (k !== "dark") root.style.setProperty("--" + k, v);
+  seg("#themes", Object.keys(THEMES).map((n) => [n, n]), name, "theme");
+}
+function applyOptions() { seg("#auto", [["1", "Sí"], ["0", "No"]], ui.auto ? "1" : "0", "auto"); }
+
+/* ---------- Eventos ---------- */
+document.addEventListener("click", (ev) => {
+  const opt = ev.target.closest("[data-theme],[data-auto]");
+  if (opt) {
+    if (opt.dataset.theme) applyTheme(opt.dataset.theme);
+    if (opt.dataset.auto) ui.auto = opt.dataset.auto === "1";
+    applyOptions(); render(); layoutStack(); return;
+  }
+  const scn = ev.target.closest("[data-scn]");
+  if (scn) { scenario(scn.dataset.scn); return; }
+  const em = ev.target.closest("[data-emit]");
+  if (em) { if (panel.open) closePanel(); emitSample(em.dataset.emit); return; }
+
+  const el = ev.target.closest("[data-act]");
+  if (panel.open && !ev.target.closest("#npanel") && el?.dataset.act !== "bell") { closePanel(); if (!el) return; }
+  if (!el) {
+    const pane = ev.target.closest(".pane");
+    if (pane) { ui.focus = Number(pane.dataset.pane); render(); }
+    return;
+  }
+  const n = Number(el.dataset.n);
+  switch (el.dataset.act) {
+    case "go": go(Number(el.dataset.t)); break;
+    case "bell": panel.open ? closePanel() : openPanel(); break;
+    case "toast": activate(byN(n)); break;
+    case "toast-x": dismissToast(n); break;
+    case "stack-all": openPanel(); break;
+    case "stack-clear": for (const l of [...live]) dropToast(l, false); layoutStack(); break;
+    case "row": activate(byN(n)); break;
+    case "row-x": removeEntry(n); break;
+    case "read-all": for (const e of log) e.read = true; render(); break;
+    case "clear": panel.confirm = true; renderPanel(); break;
+    case "clear-no": panel.confirm = false; renderPanel(); break;
+    case "clear-yes": log = []; panel.confirm = false; panel.cursor = 0; render(); break;
+    case "filter": panel.filter = el.dataset.f; panel.cursor = 0; renderPanel(); break;
+  }
+});
+
+/* Pila: se despliega y se pausa con el ratón encima */
+let leaveTimer;
+$("#tstack").addEventListener("mouseenter", () => {
+  clearTimeout(leaveTimer);
+  if (!stackHover && live.length) { stackHover = true; layoutStack(); }
+});
+$("#tstack").addEventListener("mouseleave", () => {
+  leaveTimer = setTimeout(() => { stackHover = false; layoutStack(); }, 250);
+});
+
+document.addEventListener("mouseover", (ev) => {
+  const tipEl = ev.target.closest("[data-tip]");
+  const tip = $("#tip");
+  if (tipEl) {
+    tip.textContent = tipEl.dataset.tip;
+    const r = tipEl.getBoundingClientRect();
+    tip.classList.add("show");
+    tip.style.left = `${Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8))}px`;
+    tip.style.top = `${r.top - tip.offsetHeight - 6}px`;
+  } else tip.classList.remove("show");
+});
+
+function moveCursor(delta) {
+  const rows = visibleRows();
+  if (!rows.length) return;
+  panel.cursor = (panel.cursor + delta + rows.length) % rows.length;
+  renderPanel();
+  $("#float .nrow.sel")?.scrollIntoView({ block: "nearest" });
+}
+document.addEventListener("keydown", (ev) => {
+  const key = ev.key.toLowerCase();
+  if (ev.altKey && key === "m") { ev.preventDefault(); panel.open ? closePanel() : openPanel(); return; }
+  if (ev.altKey && ev.key === "Enter") {
+    ev.preventDefault();
+    const l = live.find((x) => target(byN(x.id)));
+    if (l) activate(byN(l.id)); else hint("No hay avisos flotantes con destino");
+    return;
+  }
+  if (!panel.open) return;
+  const rows = visibleRows();
+  switch (ev.key) {
+    case "Escape":
+      ev.preventDefault();
+      if (panel.confirm) { panel.confirm = false; renderPanel(); } else closePanel();
+      break;
+    case "ArrowDown": ev.preventDefault(); moveCursor(1); break;
+    case "ArrowUp": ev.preventDefault(); moveCursor(-1); break;
+    case "ArrowLeft":
+    case "ArrowRight": {
+      ev.preventDefault();
+      const i = FILTERS.findIndex(([k]) => k === panel.filter);
+      panel.filter = FILTERS[(i + (ev.key === "ArrowRight" ? 1 : FILTERS.length - 1)) % FILTERS.length][0];
+      panel.cursor = 0; renderPanel(); break;
+    }
+    case "Enter":
+      ev.preventDefault();
+      if (panel.confirm) { log = []; panel.confirm = false; render(); } else activate(rows[panel.cursor]);
+      break;
+    case "Delete":
+    case "Backspace":
+      ev.preventDefault();
+      if (rows[panel.cursor]) removeEntry(rows[panel.cursor].id);
+      break;
+  }
+});
+
+tabs = BASE.map((t) => ({ ...t }));
+applyTheme("Cobalt2");
+applyOptions();
+seedHistory(false);
+render();
+setTimeout(() => emit(SAMPLES.success[0]), 700);
+setTimeout(() => { const t = setAgent(23, "attention", ASKS[1]); render(); emit(agentNotice(t)); }, 1500);
+</script>
+</body>
+</html>

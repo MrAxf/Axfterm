@@ -16,7 +16,7 @@ use axf_core::{ProgramState, ProgramStatus};
 use axf_ui::gpui::Context;
 use axf_workspace::TabId;
 
-use super::AppModel;
+use super::{AppModel, Notice, NoticeAgent, NoticeTone};
 use crate::sidebar::rows::AgentBadge;
 
 /// Ventana en la que una salida cuenta como actividad reciente.
@@ -144,6 +144,30 @@ fn registry_from(config: &Config) -> AgentRegistry {
         })
         .collect();
     AgentRegistry::new(custom)
+}
+
+/// Aviso de una sesión que entra en `state`: qué pide o cómo terminó.
+fn agent_notice(session: &AgentSession, state: AgentState) -> Notice {
+    let label = &session.spec.label;
+    let (tone, text) = match state {
+        AgentState::NeedsAttention => (
+            NoticeTone::Attention,
+            match session.attention {
+                Some(AttentionKind::Permission) => format!("{label} pide permiso"),
+                Some(AttentionKind::Question) => format!("{label} te pregunta"),
+                Some(AttentionKind::Auth) => format!("{label} pide autenticación"),
+                None => format!("{label} necesita atención"),
+            },
+        ),
+        AgentState::Error => (NoticeTone::Error, format!("{label} terminó con error")),
+        _ => (NoticeTone::Success, format!("{label} terminó")),
+    };
+    Notice::new(tone, text)
+        .detail(session.message.clone())
+        .agent(NoticeAgent {
+            icon: session.spec.icon.clone(),
+            state,
+        })
 }
 
 /// Traduce un reporte OSC 7501 del motor al tipo del crate de agentes.
@@ -285,29 +309,37 @@ impl AppModel {
             host.sessions.remove(&tab);
         }
         if notify && !focused {
-            let alerts: Vec<(String, AgentState)> = outcome
+            let alerts: Vec<Notice> = outcome
                 .notifications()
                 .filter_map(|(id, transition)| {
                     let session = self.agents.sessions(tab).iter().find(|s| s.id == *id)?;
-                    Some((session.spec.label.clone(), transition.to))
+                    Some(agent_notice(session, transition.to))
                 })
                 .collect();
-            for (label, state) in alerts {
-                let title = self
-                    .workspace
-                    .tab(tab)
-                    .map(|tab| tab.title.clone())
-                    .unwrap_or_default();
-                let text = match state {
-                    AgentState::NeedsAttention => format!("{label} necesita atención"),
-                    AgentState::Error => format!("{label} terminó con error"),
-                    _ => format!("{label} terminó"),
-                };
-                self.notify_info(text, Some(title), Some(tab), cx);
+            let meta = self.tab_origin(tab);
+            for notice in alerts {
+                let notice = notice.meta(meta.clone()).tab(Some(tab));
+                self.push_notice(notice, cx);
             }
+        }
+        if focused {
+            self.read_tab_notices(tab, cx);
         }
         self.track_agent_git(tab, cx);
         outcome.changed
+    }
+
+    /// Origen de un aviso de la pestaña: «proyecto · pestaña».
+    pub(super) fn tab_origin(&self, tab: TabId) -> Option<String> {
+        let entry = self.workspace.tab(tab)?;
+        let project = self
+            .workspace
+            .project(entry.project_id)
+            .map(|project| project.name.clone());
+        Some(match project {
+            Some(project) => format!("{project} · {}", entry.title),
+            None => entry.title.clone(),
+        })
     }
 
     /// Limpia atención/terminado/error de la pestaña enfocada.

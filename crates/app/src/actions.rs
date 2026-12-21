@@ -18,6 +18,8 @@ actions!(
         MoveDockPanelUp,
         MoveDockPanelDown,
         ToggleNotifications,
+        OpenLatestNotice,
+        DismissNotices,
         FocusExplorer,
         RefreshExplorer,
         RevealInExplorer,
@@ -85,15 +87,22 @@ pub(crate) mod palette {
     use axf_ui::gpui;
     use axf_ui::gpui::actions;
 
-    actions!(palette, [Next, Previous, Accept, Cancel]);
+    actions!(
+        palette,
+        [Next, Previous, NextScope, PreviousScope, Accept, Cancel]
+    );
 }
 
-/// Acciones internas del explorador de carpetas (WSL y SSH).
+/// Acciones internas del explorador de carpetas (WSL y SSH) y del cambio de
+/// distro del diálogo WSL.
 pub(crate) mod wsl {
     use axf_ui::gpui;
     use axf_ui::gpui::actions;
 
-    actions!(wsl, [Next, Previous, Descend, Ascend]);
+    actions!(
+        wsl,
+        [Next, Previous, Descend, Ascend, NextDistro, PreviousDistro]
+    );
 }
 
 /// Acciones internas: abrir los ajustes en una sección concreta. Las usan
@@ -111,6 +120,25 @@ pub(crate) mod settings {
     use axf_ui::gpui::actions;
 
     actions!(settings, [Cancel, Save, NextSection, PreviousSection]);
+}
+
+/// Acciones internas del popover de notificaciones.
+pub(crate) mod notifications {
+    use axf_ui::gpui;
+    use axf_ui::gpui::actions;
+
+    actions!(
+        notifications,
+        [
+            Next,
+            Previous,
+            Activate,
+            Dismiss,
+            NextFilter,
+            PreviousFilter,
+            Cancel
+        ]
+    );
 }
 
 /// Acciones internas de la sidebar con foco (navegación por teclado).
@@ -211,7 +239,18 @@ pub(crate) mod ssh_wizard {
     use axf_ui::gpui;
     use axf_ui::gpui::actions;
 
-    actions!(ssh_wizard, [Next, Previous, Advance, Back, Confirm]);
+    actions!(
+        ssh_wizard,
+        [
+            Next,
+            Previous,
+            FocusNext,
+            FocusPrevious,
+            Advance,
+            Back,
+            Confirm
+        ]
+    );
 }
 
 /// Acciones internas de la sección de puertos con foco.
@@ -472,6 +511,18 @@ pub(crate) static REGISTRY: &[ActionSpec] = &[
         "Notificaciones",
         [],
         ToggleNotifications
+    ),
+    spec!(
+        "notifications.open_latest",
+        "Ir al aviso más reciente",
+        [],
+        OpenLatestNotice
+    ),
+    spec!(
+        "notifications.dismiss",
+        "Descartar los avisos flotantes",
+        [],
+        DismissNotices
     ),
     spec!(
         "explorer.focus",

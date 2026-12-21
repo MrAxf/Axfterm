@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axfterm · prototipo del asistente de perfil SSH</title>
+<style>
+/* Tokens: los mismos que docs/design/folder-dialogs/index.html (nombres y
+   derivaciones de crates/ui/src/theme/tokens.rs y metrics.rs). */
+:root {
+  --fs: 13px;
+  --s0: calc(var(--fs) * .125);
+  --s1: calc(var(--fs) * .25);
+  --s2: calc(var(--fs) * .5);
+  --s3: calc(var(--fs) * .75);
+  --s4: var(--fs);
+  --s5: calc(var(--fs) * 1.5);
+  --r-sm: calc(var(--fs) * .375);
+  --r-md: calc(var(--fs) * .55);
+  --r-lg: calc(var(--fs) * .8);
+  --ctl-xs: calc(var(--fs) * 1.55);
+  --ctl-sm: calc(var(--fs) * 1.95);
+  --ctl-md: calc(var(--fs) * 2.4);
+  --sidebar-w: calc(var(--fs) * 21);
+  /* metrics.rs: dialog_width_sm */
+  --dlg-w: calc(var(--fs) * 38);
+
+  --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+}
+:root[data-dark="1"] {
+  --chrome: color-mix(in srgb, var(--bg) 70%, #000);
+  --side: color-mix(in srgb, var(--bg) 96.5%, var(--text));
+  --shadow: rgb(0 0 0 / .47);
+  --veil: rgb(0 0 0 / .45);
+  --well: color-mix(in srgb, var(--bg) 82%, #000);
+}
+:root[data-dark="0"] {
+  --chrome: color-mix(in srgb, var(--bg) 92.5%, var(--muted));
+  --side: color-mix(in srgb, var(--chrome) 40%, var(--bg));
+  --shadow: rgb(0 0 0 / .14);
+  --veil: rgb(20 24 30 / .28);
+  --well: color-mix(in srgb, var(--surface) 70%, var(--bg));
+}
+:root {
+  --card: color-mix(in srgb, var(--side) 95%, var(--text));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-muted: color-mix(in srgb, var(--accent) 45%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 22%, transparent);
+  --divider: color-mix(in srgb, var(--text) 7%, transparent);
+  --ghost-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --ghost-active: color-mix(in srgb, var(--text) 13%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 13%, transparent);
+  --danger-muted: color-mix(in srgb, var(--danger) 40%, transparent);
+  --danger-glow: color-mix(in srgb, var(--danger) 20%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 13%, transparent);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 400 var(--fs)/1.35 var(--ui-font);
+  color: var(--text); background: #10151b;
+  display: flex; gap: var(--s5); padding: var(--s5);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { display: block; flex-shrink: 0; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+code { font-family: var(--mono); }
+kbd {
+  font: 500 calc(var(--fs) * .78)/1 var(--ui-font); color: var(--muted);
+  padding: var(--s0) var(--s1); border-radius: var(--r-sm);
+  background: var(--divider); border: 1px solid var(--divider); white-space: nowrap;
+}
+
+/* ---------- Ventana de referencia ---------- */
+.window {
+  position: relative; flex: 1; min-width: 0; max-width: 1320px; height: min(860px, calc(100vh - 2 * var(--s5)));
+  display: flex; flex-direction: column;
+  background: var(--chrome); border-radius: var(--r-lg);
+  box-shadow: 0 20px 60px var(--shadow), 0 0 0 1px var(--divider); overflow: hidden;
+}
+.titlebar { height: var(--ctl-md); display: flex; align-items: center; padding: 0 var(--s3); gap: var(--s2); color: var(--subtle); font-size: calc(var(--fs) * .9); flex-shrink: 0; }
+.titlebar b { color: var(--muted); font-weight: 600; }
+.body { flex: 1; min-height: 0; display: flex; gap: var(--s1); padding: 0 var(--s1) var(--s1); }
+.sidebar { width: var(--sidebar-w); flex-shrink: 0; background: var(--side); border-radius: var(--r-lg); padding: var(--s3) var(--s2); display: flex; flex-direction: column; gap: var(--s1); }
+.shead { padding: 0 var(--s2) var(--s2); font-weight: 600; color: var(--muted); }
+.prow { display: flex; align-items: center; gap: var(--s2); height: var(--ctl-md); padding: 0 var(--s3); border-radius: var(--r-lg); color: var(--muted); border: 1px solid transparent; }
+.prow b { font-weight: 600; color: var(--text); }
+.prow.current { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.prow.current svg { color: var(--accent); }
+.pane { flex: 1; min-width: 0; background: var(--bg); border-radius: var(--r-lg); border: 1px solid var(--divider); padding: var(--s3) var(--s4); font: 400 calc(var(--fs) * 1.02)/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); }
+.pane .p { color: var(--accent); }
+
+/* ---------- Velo y diálogo ---------- */
+.veil { position: absolute; inset: 0; background: var(--veil); display: flex; justify-content: center; align-items: flex-start; padding-top: calc(var(--ctl-md) * 2.2); }
+.dlg {
+  width: var(--dlg-w); max-width: 92%;
+  display: flex; flex-direction: column;
+  background: var(--raised); border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+  border-radius: var(--r-lg); box-shadow: 0 24px 64px var(--shadow), 0 2px 8px var(--shadow);
+  animation: reveal .16s ease-out;
+}
+@keyframes reveal { from { opacity: 0; transform: translateY(6px) scale(.99); } }
+
+/* Cabecera: la misma que los diálogos de carpeta */
+.mh { display: flex; align-items: center; gap: var(--s3); padding: var(--s4) var(--s4) var(--s3); }
+.mbadge { width: var(--ctl-md); height: var(--ctl-md); flex-shrink: 0; display: grid; place-items: center; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-muted); }
+.mt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mt b { font-size: calc(var(--fs) * 1.08); font-weight: 600; }
+.mt span { color: var(--muted); font-size: calc(var(--fs) * .88); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn { width: var(--ctl-sm); height: var(--ctl-sm); border-radius: var(--r-md); display: grid; place-items: center; color: var(--muted); flex-shrink: 0; }
+.icon-btn:hover { background: var(--ghost-hover); color: var(--text); }
+
+/* Pasos en píldoras: mismo dibujo que «1 Perfil › 2 Carpeta» */
+.steps { display: flex; align-items: center; gap: var(--s1); color: var(--subtle); padding: 0 var(--s4) var(--s3); flex-wrap: wrap; }
+.step { height: var(--ctl-sm); display: inline-flex; align-items: center; gap: var(--s2); padding: 0 var(--s3) 0 var(--s1); border-radius: 999px; font-size: calc(var(--fs) * .88); color: var(--subtle); border: 1px solid var(--divider); }
+.step i { width: calc(var(--ctl-sm) - var(--s2) - 2px); height: calc(var(--ctl-sm) - var(--s2) - 2px); border-radius: 50%; display: grid; place-items: center; font: 600 calc(var(--fs) * .75)/1 var(--ui-font); font-style: normal; background: var(--divider); color: var(--muted); }
+.step.on { color: var(--text); border-color: var(--accent-muted); background: var(--accent-soft); font-weight: 600; }
+.step.on i { background: var(--accent); color: var(--accent-text); }
+.step.done { color: var(--muted); }
+.step.done i { background: var(--success-soft); color: var(--success); }
+.step.bad i { background: var(--danger-soft); color: var(--danger); }
+button.step:hover { background: var(--ghost-hover); color: var(--text); }
+
+.content { padding: 0 var(--s4); display: flex; flex-direction: column; gap: var(--s3); }
+
+/* ---------- Origen: tarjetas como los perfiles del diálogo SSH ---------- */
+.cards { display: flex; flex-direction: column; gap: var(--s1); max-height: calc(var(--fs) * 19); overflow-y: auto; padding: 3px; margin: -3px; }
+.card { display: grid; grid-template-columns: var(--ctl-md) minmax(0, 1fr) auto; column-gap: var(--s3); align-items: center; padding: var(--s2) var(--s3) var(--s2) var(--s2); border-radius: var(--r-lg); border: 1px solid var(--divider); background: var(--well); text-align: left; width: 100%; flex-shrink: 0; }
+.card:hover { border-color: var(--border); }
+.card.sel { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.card .ico { width: var(--ctl-md); height: var(--ctl-md); border-radius: var(--r-md); display: grid; place-items: center; background: var(--ghost-hover); color: var(--muted); }
+.card.sel .ico { background: var(--accent-soft); color: var(--accent); }
+.card .txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.card .txt b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .txt code { font-size: calc(var(--fs) * .85); color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .txt span { color: var(--subtle); font-size: calc(var(--fs) * .85); }
+.card .enter { display: none; }
+.card.sel .enter { display: inline-block; }
+.group { color: var(--subtle); font-size: calc(var(--fs) * .8); font-weight: 600; letter-spacing: .02em; padding: var(--s2) var(--s1) 0; display: flex; align-items: center; gap: var(--s2); }
+.group .spin { color: var(--muted); }
+
+/* ---------- Formularios ---------- */
+.row { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--fs) * 8); gap: var(--s3); }
+.fld { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
+.fld > label { font-size: calc(var(--fs) * .88); color: var(--muted); font-weight: 500; display: flex; gap: var(--s1); }
+.fld > label em { font-style: normal; color: var(--subtle); font-weight: 400; }
+.input { height: var(--ctl-md); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s1) 0 var(--s3); border-radius: var(--r-md); background: var(--well); border: 1px solid var(--border); color: var(--muted); }
+.input:focus-within { border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.input input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; color: var(--text); font: calc(var(--fs) * .98) var(--mono); padding-right: var(--s2); }
+.input input::placeholder { color: var(--subtle); }
+.fld.bad .input { border-color: var(--danger-muted); box-shadow: 0 0 0 3px var(--danger-glow); }
+.fld.bad .input > svg { color: var(--danger); }
+.help { font-size: calc(var(--fs) * .82); color: var(--subtle); line-height: 1.4; }
+.fld.bad .help { color: var(--danger); }
+.btn.sm { height: var(--ctl-xs); padding: 0 var(--s2); font-size: calc(var(--fs) * .88); }
+
+/* ---------- Resumen ---------- */
+.sum { border-radius: var(--r-lg); background: var(--well); border: 1px solid var(--divider); padding: var(--s1); display: flex; flex-direction: column; }
+.sline { display: grid; grid-template-columns: var(--s5) calc(var(--fs) * 6) minmax(0, 1fr) auto; align-items: center; gap: var(--s2); min-height: var(--ctl-sm); padding: 0 var(--s2); border-radius: var(--r-md); text-align: left; width: 100%; }
+.sline svg { color: var(--subtle); }
+.sline .k { color: var(--muted); font-size: calc(var(--fs) * .9); }
+.sline .v { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: calc(var(--fs) * .95); }
+.sline .v.none { color: var(--subtle); font-family: var(--ui-font); }
+.sline .v.name { font-family: var(--ui-font); font-weight: 600; }
+.sline .edit { color: var(--subtle); font-size: calc(var(--fs) * .82); opacity: 0; display: inline-flex; align-items: center; gap: var(--s1); }
+.sline:hover { background: var(--ghost-hover); }
+.sline:hover .edit { opacity: 1; }
+.cmd { display: flex; flex-direction: column; gap: var(--s1); }
+.cmd > span { font-size: calc(var(--fs) * .82); color: var(--subtle); }
+.cmd code { display: block; padding: var(--s2) var(--s3); border-radius: var(--r-md); background: var(--ghost-hover); color: var(--muted); font-size: calc(var(--fs) * .9); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmd code b { color: var(--accent); font-weight: 500; }
+
+.note { display: flex; gap: var(--s2); align-items: flex-start; color: var(--muted); font-size: calc(var(--fs) * .86); line-height: 1.45; }
+.note svg { margin-top: 2px; color: var(--subtle); }
+.alert { display: flex; gap: var(--s2); align-items: flex-start; padding: var(--s2) var(--s3); border-radius: var(--r-md); font-size: calc(var(--fs) * .9); line-height: 1.45; background: var(--danger-soft); border: 1px solid var(--danger-muted); }
+.alert svg { margin-top: 1px; color: var(--danger); }
+
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- Botonera: sin franja ni borde ---------- */
+.mf { display: flex; align-items: center; gap: var(--s3); padding: var(--s4); padding-top: var(--s4); }
+.hints { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.hint { display: inline-flex; align-items: center; gap: var(--s1); color: var(--subtle); font-size: calc(var(--fs) * .82); white-space: nowrap; }
+.btn { height: var(--ctl-sm); display: inline-flex; align-items: center; gap: var(--s2); padding: 0 var(--s3); border-radius: var(--r-md); font-weight: 500; white-space: nowrap; flex-shrink: 0; }
+.btn.ghost { color: var(--muted); }
+.btn.ghost:hover { background: var(--ghost-hover); color: var(--text); }
+.btn.secondary { background: var(--ghost-hover); }
+.btn.secondary:hover { background: var(--ghost-active); }
+.btn.primary { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.primary kbd { color: inherit; background: color-mix(in srgb, var(--accent-text) 14%, transparent); border-color: transparent; }
+.btn[disabled] { opacity: .45; cursor: default; filter: none; }
+
+.toast { position: absolute; left: 50%; bottom: var(--s5); transform: translateX(-50%); padding: var(--s2) var(--s4); border-radius: 999px; background: var(--raised); border: 1px solid var(--border); box-shadow: 0 8px 24px var(--shadow); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; white-space: nowrap; }
+.toast.show { opacity: 1; }
+.tip { position: fixed; z-index: 40; padding: var(--s1) var(--s2); border-radius: var(--r-sm); background: var(--raised); border: 1px solid var(--border); box-shadow: 0 6px 18px var(--shadow); font-size: calc(var(--fs) * .85); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; }
+.tip.show { opacity: 1; }
+
+/* ---------- Notas ---------- */
+.notes { width: 300px; flex-shrink: 0; color: #c9d1d9; font-size: 13px; line-height: 1.5; overflow-y: auto; height: min(860px, calc(100vh - 48px)); }
+.notes h1 { font-size: 15px; margin: 0 0 4px; color: #fff; }
+.notes h2 { font-size: 13px; margin: 18px 0 6px; color: #fff; }
+.notes p, .notes li { color: #aab4c0; margin: 0 0 6px; }
+.notes ul { padding-left: 18px; margin: 0; }
+.notes .seg { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.notes .seg button { padding: 4px 10px; border-radius: 999px; border: 1px solid #3a4452; color: #c9d1d9; font-size: 12px; }
+.notes .seg button[aria-pressed="true"] { background: #e1efff; color: #111a24; border-color: #e1efff; }
+.notes .lbl { margin-top: 12px; color: #fff; font-weight: 600; }
+.notes kbd { color: #c9d1d9; background: #ffffff14; border-color: #ffffff1a; font-size: 11px; }
+.notes code { font-size: 12px; }
+.notes .old { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: #0b0f14; color: #7e8a97; font: 11px/1.4 var(--mono); white-space: pre; overflow-x: auto; }
+
+@media (max-width: 900px) { body { flex-direction: column; } .notes { width: auto; height: auto; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.6-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5h-9C2.6 13 2 12.3 2 11.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-wsl" viewBox="0 0 16 16"><ellipse cx="8" cy="10" rx="4" ry="4.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="4.6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 14.3h2M9 14.3h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-server" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="11" height="4.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="4.75" r=".8" fill="currentColor"/><circle cx="5" cy="11.25" r=".8" fill="currentColor"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-alert-c" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.9v3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="10.9" r=".85" fill="currentColor"/></symbol>
+    <symbol id="i-loader" viewBox="0 0 16 16"><path d="M8 2.2a5.8 5.8 0 1 1-5.8 5.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-key" viewBox="0 0 16 16"><circle cx="5.5" cy="10.5" r="2.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7.5 8.5 13 3M11 5l1.5 1.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-user" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.7" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 13.5c.6-2.4 2.6-3.8 5-3.8s4.4 1.4 5 3.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 16 16"><path d="M6 2.5 5 13.5M11 2.5l-1 11M3 6h10.5M2.5 10H13" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 16 16"><path d="M10.5 3 13 5.5 6 12.5H3.5V10z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 16 16"><path d="M2.5 3.5v4l6 6 5-5-6-6h-4c-.6 0-1 .4-1 1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="5.5" cy="5.5" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M9 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="window" id="window">
+  <div class="titlebar"><b>Axfterm</b><span>— axfterm</span></div>
+  <div class="body">
+    <aside class="sidebar" aria-label="Sidebar de referencia">
+      <div class="shead">Proyectos</div>
+      <div class="prow current"><svg width="16" height="16"><use href="#i-folder"/></svg><b>axfterm</b></div>
+      <div class="prow"><svg width="16" height="16"><use href="#i-wsl"/></svg><b>SmartAgriHub</b></div>
+      <div class="prow"><svg width="16" height="16"><use href="#i-server"/></svg><b>api-pedidos</b></div>
+    </aside>
+    <main class="pane" aria-hidden="true"><span class="p">PS C:\Proyectos\axfterm&gt;</span> </main>
+  </div>
+  <div class="veil" id="veil"></div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<section class="notes">
+  <h1>Asistente de perfil SSH · propuesta 1</h1>
+  <p>Prototipo interactivo de «Nuevo perfil SSH» con datos simulados: se puede rellenar, validar, volver a un paso y guardar.</p>
+  <div class="lbl">Tema</div>
+  <div class="seg" id="themes"></div>
+  <div class="lbl">Tamaño de fuente</div>
+  <div class="seg" id="sizes"></div>
+  <div class="lbl">Escenario</div>
+  <div class="seg" id="scenarios"></div>
+
+  <h2>Qué cambia</h2>
+  <ul>
+    <li><b>4 pasos en vez de 7</b>: Origen → Conexión (host, usuario y puerto juntos) → Identidad (clave y nombre) → Resumen. Editar un perfil son 3 (sin Origen) y empieza en el resumen.</li>
+    <li><b>Pasos en píldoras</b> como «1 Perfil › 2 Carpeta»: los hechos llevan ✓ y se pueden pulsar para volver; si al guardar falla un campo, su paso se marca en rojo.</li>
+    <li><b>Cabecera con insignia</b>, subtítulo por paso y cierre ✕, igual que los diálogos de carpeta.</li>
+    <li><b>Origen en tarjetas</b> (mismo seleccionado con halo que los perfiles): «Escribir a mano» y los <code>Host</code> de <code>~/.ssh/config</code> agrupados.</li>
+    <li><b>Campos con etiqueta y ayuda fija</b> debajo; el error sustituye a la ayuda del campo que falla, con borde y halo rojos.</li>
+    <li><b>Resumen en tarjeta</b>: cada fila lleva a su paso al pulsarla; el comando <code>ssh</code> que se ejecutará, en mono.</li>
+    <li><b>Botonera sin franja</b>: atajos a la izquierda, «Atrás» ghost y primario con su tecla; «Guardando…» con spinner; el fallo al guardar, en alerta.</li>
+  </ul>
+  <div class="old">Hoy:
+┌ ▣ Nuevo perfil SSH               ┐
+│ ━━━━━━━━━──────────────────────  │
+│ Paso 3/7 · Usuario (opcional)    │
+│ [👤 deploy                     ] │
+├──────────────────────────────────┤
+│ Cancelar        Atrás  Siguiente │
+└──────────────────────────────────┘</div>
+
+  <h2>Teclado (prototipo)</h2>
+  <ul>
+    <li><kbd>↑</kbd> <kbd>↓</kbd> elegir origen</li>
+    <li><kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> entre campos de un paso</li>
+    <li><kbd>Enter</kbd> valida el paso y sigue; en el resumen guarda</li>
+    <li><kbd>Ctrl+Enter</kbd> guarda desde cualquier paso si todo vale</li>
+    <li><kbd>Esc</kbd> paso anterior; en el primero cierra</li>
+    <li>Un host con <code>@</code> o un puerto <code>0</code> muestran el error</li>
+  </ul>
+</section>
+
+<script>
+"use strict";
+
+/* ---------- Temas: valores de crates/ui/assets/themes/*.toml ---------- */
+const THEMES = {
+  "Cobalt2":  { dark: 1, bg: "#193549", surface: "#1f3b52", raised: "#24445e", border: "#2f5470", "border-strong": "#3f6c8c", text: "#e1efff", muted: "#a9c1d9", subtle: "#7e9bb5", accent: "#ffc600", "accent-text": "#193549", danger: "#ff628c", warning: "#ff9d00", success: "#3ad900", info: "#80ffbb", focus: "#ffc600" },
+  "One Dark": { dark: 1, bg: "#1e2127", surface: "#21242b", raised: "#282c34", border: "#3a3f4b", "border-strong": "#4b5260", text: "#abb2bf", muted: "#8d95a3", subtle: "#6b7280", accent: "#61afef", "accent-text": "#1e2127", danger: "#e06c75", warning: "#e5c07b", success: "#98c379", info: "#56b6c2", focus: "#61afef" },
+  "One Light":{ dark: 0, bg: "#fafafa", surface: "#f0f0f1", raised: "#ffffff", border: "#d0d0d3", "border-strong": "#b8b8bd", text: "#383a42", muted: "#696c77", subtle: "#8b8e99", accent: "#2f64d6", "accent-text": "#ffffff", danger: "#c7362b", warning: "#8a5d00", success: "#2f7a2e", info: "#006f8f", focus: "#2f64d6" },
+};
+
+const CONFIG_HOSTS = ["prod-api", "staging", "build-box", "nas-casa", "raspberry-sensores"];
+
+/* Pasos: tabla con título, subtítulo y campos de cada uno */
+const STEPS = {
+  origin:   { title: "Origen",    sub: "Parte de un host de ~/.ssh/config o escríbelo a mano", fields: [] },
+  conn:     { title: "Conexión",  sub: "A qué máquina conectar y con qué usuario",             fields: ["host", "user", "port"] },
+  ident:    { title: "Identidad", sub: "Clave privada y cómo se llamará el perfil",            fields: ["identity", "name"] },
+  summary:  { title: "Resumen",   sub: "Revisa el perfil antes de guardarlo",                   fields: [] },
+};
+const FIELDS = {
+  host:     { label: "Host", icon: "i-server", ph: "prod.example.com, 10.0.0.5 o un alias", help: "Nombre, IP o alias de ~/.ssh/config, sin usuario" },
+  user:     { label: "Usuario", opt: true, icon: "i-user", ph: "deploy", help: "Vacío: el de ~/.ssh/config o tu usuario local" },
+  port:     { label: "Puerto", opt: true, icon: "i-hash", ph: "22", help: "Vacío: 22" },
+  identity: { label: "Clave privada", opt: true, icon: "i-key", ph: "~/.ssh/id_ed25519", help: "Solo se guarda la ruta; la passphrase se pide al conectar" },
+  name:     { label: "Nombre", icon: "i-tag", ph: "Producción", help: "Cómo aparece en menús y proyectos" },
+};
+
+const SCENARIOS = [
+  ["origin", "Origen"], ["nohosts", "Sin hosts"], ["reading", "Leyendo config"],
+  ["conn", "Conexión"], ["hosterr", "Host con @"], ["porterr", "Puerto inválido"],
+  ["ident", "Identidad"], ["summary", "Resumen"], ["saving", "Guardando"], ["saveerr", "Error al guardar"], ["edit", "Editar perfil"],
+];
+
+const ui = {
+  theme: "Cobalt2", fs: 13, scenario: "origin",
+  editing: false, step: "origin",
+  hosts: CONFIG_HOSTS,           // null = leyendo
+  cursor: 0,
+  f: { host: "", user: "", port: "", identity: "", name: "" },
+  proposed: "",
+  error: null,                   // { field, msg }
+  saving: false, saveError: "",
+};
+
+/* ---------- Utilidades ---------- */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const icon = (id, size = 16, cls = "") => `<svg width="${size}" height="${size}"${cls ? ` class="${cls}"` : ""}><use href="#${id}"/></svg>`;
+const hint = (k, l) => `<span class="hint"><kbd>${k}</kbd>${l}</span>`;
+const order = () => ui.editing ? ["conn", "ident", "summary"] : ["origin", "conn", "ident", "summary"];
+
+/* ---------- Validación: mismos mensajes que ssh_wizard/steps.rs ---------- */
+function word(v, what) {
+  if (!v) return `${what} está vacío`;
+  if (/\s/.test(v)) return `${what} no admite espacios`;
+  if (v.startsWith("-")) return `${what} no puede empezar por «-»`;
+  return "";
+}
+const sentence = (m) => m ? m[0].toUpperCase() + m.slice(1) + "." : "";
+function check(field) {
+  const v = ui.f[field].trim();
+  switch (field) {
+    case "host": return sentence(word(v, "el host") || (v.includes("@") ? "el usuario va en su propio campo, sin «@»" : ""));
+    case "user": return v ? sentence(word(v, "el usuario") || (/[@:]/.test(v) ? "el usuario no puede llevar «@» ni «:»" : "")) : "";
+    case "port": return v && !(/^\d+$/.test(v) && +v >= 1 && +v <= 65535) ? "El puerto es un número de 1 a 65535." : "";
+    case "identity": return "";
+    case "name": return !v ? "Ponle un nombre al perfil." : v.length > 64 ? "El nombre admite como mucho 64 caracteres." : "";
+  }
+  return "";
+}
+function checkStep(step) {
+  for (const field of STEPS[step].fields) {
+    const msg = check(field);
+    if (msg) return { step, field, msg };
+  }
+  return null;
+}
+const firstInvalid = () => order().map(checkStep).find(Boolean) || null;
+
+/* Comando derivado (Profile::derive_command) */
+function command() {
+  const f = ui.f, parts = ["ssh", "-t"];
+  if (f.port.trim()) parts.push("-p", f.port.trim());
+  if (f.identity.trim()) parts.push("-i", f.identity.trim());
+  const host = f.host.trim() || "<host>";
+  parts.push(f.user.trim() ? `${f.user.trim()}@${host}` : host);
+  return parts;
+}
+
+/* ---------- Pintado ---------- */
+function renderHeader() {
+  const steps = order(), at = steps.indexOf(ui.step);
+  return `<header class="mh">
+      <div class="mbadge">${icon("i-server", 18)}</div>
+      <div class="mt"><b>${ui.editing ? "Editar perfil SSH" : "Nuevo perfil SSH"}</b><span>${STEPS[ui.step].sub}</span></div>
+      <button class="icon-btn" data-act="close" data-tip="Cerrar · Esc en el primer paso">${icon("i-close", 14)}</button>
+    </header>
+    <nav class="steps" aria-label="Pasos">${steps.map((s, i) => {
+      const bad = ui.error && ui.error.step === s && i !== at;
+      const state = i === at ? "on" : i < at ? "done" : "";
+      const num = bad ? "!" : i < at ? "✓" : i + 1;
+      const sep = i ? icon("i-chev", 10) : "";
+      const cls = `step ${state}${bad ? " bad" : ""}`;
+      return sep + (i < at || bad
+        ? `<button class="${cls}" data-act="goto" data-step="${s}" data-tip="Volver a ${STEPS[s].title}"><i>${num}</i>${STEPS[s].title}</button>`
+        : `<span class="${cls}"${i === at ? ' aria-current="step"' : ""}><i>${num}</i>${STEPS[s].title}</span>`);
+    }).join("")}</nav>`;
+}
+
+function renderOrigin() {
+  const card = (i, ico, title, detail, mono) => `<button class="card${i === ui.cursor ? " sel" : ""}" data-act="origin" data-i="${i}">
+      <span class="ico">${icon(ico, 17)}</span>
+      <span class="txt"><b>${esc(title)}</b>${mono ? `<code>${esc(detail)}</code>` : `<span>${esc(detail)}</span>`}</span>
+      <kbd class="enter">enter</kbd></button>`;
+  let list = card(0, "i-pencil", "Escribir a mano", "Host, usuario, puerto y clave", false);
+  if (ui.hosts === null) {
+    list += `<div class="group">${icon("i-loader", 12, "spin")}Leyendo ~/.ssh/config…</div>`;
+  } else if (!ui.hosts.length) {
+    list += `<div class="note">${icon("i-file", 14)}<span>No hay hosts concretos en <code>~/.ssh/config</code>; los comodines como <code>Host *</code> no cuentan.</span></div>`;
+  } else {
+    list += `<div class="group">DESDE ~/.ssh/config</div>` +
+      ui.hosts.map((h, i) => card(i + 1, "i-server", h, `Host ${h}`, true)).join("");
+  }
+  return `<div class="cards" id="cards">${list}</div>`;
+}
+
+function field(name, extra = "") {
+  const d = FIELDS[name];
+  const bad = ui.error && ui.error.field === name;
+  return `<div class="fld${bad ? " bad" : ""}">
+      <label for="f-${name}">${d.label}${d.opt ? "<em>· opcional</em>" : ""}</label>
+      <div class="input">${icon(bad ? "i-alert-c" : d.icon, 15)}<input id="f-${name}" data-field="${name}" value="${esc(ui.f[name])}" placeholder="${esc(d.ph)}" spellcheck="false" autocomplete="off"${name === "port" ? ' inputmode="numeric"' : ""}>${extra}</div>
+      <div class="help">${bad ? esc(ui.error.msg) : esc(d.help)}</div>
+    </div>`;
+}
+
+function renderConn() {
+  return field("host") + `<div class="row">${field("user")}${field("port")}</div>`;
+}
+
+function renderIdent() {
+  return field("identity", `<button class="btn secondary sm" data-act="pick" data-tip="Elegir el archivo de la clave">Elegir…</button>`) + field("name") +
+    `<div class="note">${icon("i-key", 14)}<span>Contraseñas y passphrases se piden al conectar y nunca se guardan.</span></div>`;
+}
+
+function renderSummary() {
+  const f = ui.f;
+  const line = (step, ico, k, v, cls = "") => `<button class="sline" data-act="goto" data-step="${step}" data-focus="${k}">
+      ${icon(ico, 14)}<span class="k">${FIELDS[k].label}</span><span class="v ${v ? cls : "none"}">${v ? esc(v) : "—"}</span>
+      <span class="edit">${icon("i-pencil", 12)}Cambiar</span></button>`;
+  const port = f.port.trim();
+  const cmd = command();
+  return `<div class="sum">
+      ${line("ident", "i-tag", "name", f.name.trim(), "name")}
+      ${line("conn", "i-server", "host", f.host.trim())}
+      ${line("conn", "i-user", "user", f.user.trim())}
+      <button class="sline" data-act="goto" data-step="conn" data-focus="port">${icon("i-hash", 14)}<span class="k">Puerto</span><span class="v${port ? "" : " none"}">${port ? esc(port) : "22 (o el de ~/.ssh/config)"}</span><span class="edit">${icon("i-pencil", 12)}Cambiar</span></button>
+      ${line("ident", "i-key", "identity", f.identity.trim())}
+    </div>
+    <div class="cmd"><span>Al abrir una terminal se ejecuta</span><code><b>${esc(cmd[0])}</b> ${esc(cmd.slice(1).join(" "))}</code></div>
+    ${ui.saveError ? "" : `<div class="note">${icon("i-key", 14)}<span>Contraseñas y passphrases se piden al conectar y nunca se guardan.</span></div>`}`;
+}
+
+function renderFooter() {
+  const steps = order();
+  const first = ui.step === steps[0];
+  const summary = ui.step === "summary";
+  const hints = ui.step === "origin" ? hint("↑↓", "elegir") + hint("enter", "seguir")
+    : summary ? hint("ctrl+enter", "guardar") + hint("esc", "volver")
+    : hint("tab", "campo") + hint("ctrl+enter", "guardar");
+  const primary = summary
+    ? (ui.saving ? `${icon("i-loader", 13, "spin")}Guardando…` : `Guardar perfil<kbd>enter</kbd>`)
+    : `Siguiente<kbd>enter</kbd>`;
+  return `<footer class="mf"><div class="hints">${hints}</div>
+      <button class="btn ghost" data-act="${first ? "close" : "back"}">${first ? "Cancelar" : "Atrás"}</button>
+      <button class="btn primary" data-act="primary"${ui.saving ? " disabled" : ""}>${primary}</button>
+    </footer>`;
+}
+
+function render(focus) {
+  const body = { origin: renderOrigin, conn: renderConn, ident: renderIdent, summary: renderSummary }[ui.step]();
+  const alert = ui.saveError
+    ? `<div class="alert">${icon("i-alert-c", 15)}<span>${esc(ui.saveError)}</span></div>` : "";
+  const keep = document.activeElement?.dataset?.field;
+  const caret = document.activeElement?.selectionStart;
+  let dlg = $("#veil .dlg");
+  if (!dlg) {
+    dlg = document.createElement("div");
+    dlg.className = "dlg"; dlg.setAttribute("role", "dialog"); dlg.setAttribute("aria-modal", "true");
+    $("#veil").append(dlg);
+  }
+  dlg.setAttribute("aria-label", ui.editing ? "Editar perfil SSH" : "Nuevo perfil SSH");
+  dlg.innerHTML = renderHeader() + `<div class="content">${body}${alert}</div>` + renderFooter();
+  $("#cards .sel")?.scrollIntoView({ block: "nearest" });
+  const target = focus || keep;
+  const input = target && $(`#f-${target}`);
+  if (input) {
+    input.focus();
+    if (focus) input.select(); else input.setSelectionRange(caret, caret);
+  } else if (focus !== false) {
+    dlg.querySelector(`#f-${STEPS[ui.step].fields[0]}`)?.focus();
+  }
+}
+
+/* ---------- Navegación ---------- */
+function go(step, focus) {
+  ui.step = step; ui.error = null;
+  if (step === "ident") {
+    const host = ui.f.host.trim();
+    const name = ui.f.name.trim();
+    if (!name || name === ui.proposed) { ui.f.name = host; ui.proposed = host; }
+  }
+  render(focus || STEPS[step].fields[0] || false);
+}
+function advance() {
+  if (ui.step === "origin") {
+    if (ui.cursor > 0 && ui.hosts) ui.f.host = ui.hosts[ui.cursor - 1];
+  } else if (ui.step === "summary") {
+    save(); return;
+  } else {
+    const bad = checkStep(ui.step);
+    if (bad) { ui.error = bad; render(bad.field); return; }
+  }
+  const steps = order();
+  go(steps[steps.indexOf(ui.step) + 1]);
+}
+function back() {
+  const steps = order(), at = steps.indexOf(ui.step);
+  if (at === 0) { toast("Cerraría el asistente sin guardar"); return; }
+  ui.saveError = "";
+  go(steps[at - 1]);
+}
+function save() {
+  if (ui.saving) return;
+  const bad = firstInvalid();
+  if (bad) { ui.step = bad.step; ui.error = bad; render(bad.field); return; }
+  ui.saving = true; ui.saveError = ""; render(false);
+  setTimeout(() => {
+    ui.saving = false;
+    if (ui.scenario === "saveerr") {
+      ui.saveError = "No se pudo guardar config.toml: el archivo está bloqueado por otro proceso.";
+      render(false);
+      return;
+    }
+    render(false);
+    toast(`Perfil «${ui.f.name.trim()}» guardado · ${command().join(" ")}`);
+  }, 900);
+}
+
+/* ---------- Escenarios ---------- */
+const FILLED = { host: "build-box", user: "ci", port: "2222", identity: "~/.ssh/id_build", name: "Build box" };
+function applyScenario(s) {
+  ui.scenario = s;
+  ui.editing = s === "edit";
+  ui.hosts = s === "nohosts" ? [] : s === "reading" ? null : CONFIG_HOSTS;
+  ui.cursor = s === "origin" ? 3 : 0;
+  ui.error = null; ui.saving = false; ui.saveError = "";
+  ui.f = { host: "", user: "", port: "", identity: "", name: "" };
+  ui.proposed = "";
+  if (["ident", "summary", "saving", "saveerr", "edit"].includes(s)) { ui.f = { ...FILLED }; ui.proposed = ""; }
+  if (s === "edit") ui.f = { host: "10.0.4.12", user: "deploy", port: "", identity: "~/.ssh/id_ed25519", name: "prod-api" };
+  if (s === "hosterr") ui.f.host = "deploy@10.0.4.12";
+  if (s === "porterr") { ui.f.host = "10.0.4.12"; ui.f.user = "deploy"; ui.f.port = "0"; }
+  if (s === "ident") ui.f.name = "build-box", ui.proposed = "build-box";
+  const step = { origin: "origin", nohosts: "origin", reading: "origin", conn: "conn", hosterr: "conn", porterr: "conn", ident: "ident" }[s] || "summary";
+  ui.step = step;
+  if (s === "hosterr" || s === "porterr") ui.error = checkStep("conn");
+  if (s === "saving") ui.saving = true;
+  if (s === "saveerr") ui.saveError = "No se pudo guardar config.toml: el archivo está bloqueado por otro proceso.";
+  if (s === "reading") setTimeout(() => { if (ui.scenario === "reading") { ui.hosts = CONFIG_HOSTS; render(false); } }, 1500);
+  applyNotes();
+  render(ui.error ? ui.error.field : undefined);
+}
+
+/* ---------- Panel de notas ---------- */
+function seg(el, items, cur, attr) {
+  $(el).innerHTML = items.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${String(k) === String(cur)}">${l}</button>`).join("");
+}
+function applyTheme(name) {
+  ui.theme = name;
+  const t = THEMES[name], root = document.documentElement;
+  root.dataset.dark = t.dark ? "1" : "0";
+  for (const [k, v] of Object.entries(t)) if (k !== "dark") root.style.setProperty("--" + k, v);
+}
+function applyNotes() {
+  seg("#themes", Object.keys(THEMES).map((n) => [n, n]), ui.theme, "theme");
+  seg("#sizes", [[12, "12"], [13, "13"], [15, "15"]], ui.fs, "size");
+  seg("#scenarios", SCENARIOS, ui.scenario, "scenario");
+}
+
+let toastTimer;
+function toast(text) {
+  const el = $("#toast");
+  el.textContent = text; el.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+}
+
+document.addEventListener("click", (e) => {
+  const n = e.target.closest("[data-theme],[data-size],[data-scenario],[data-act]");
+  if (!n) return;
+  if (n.dataset.theme) { applyTheme(n.dataset.theme); applyNotes(); return; }
+  if (n.dataset.size) { ui.fs = +n.dataset.size; document.documentElement.style.setProperty("--fs", ui.fs + "px"); applyNotes(); render(false); return; }
+  if (n.dataset.scenario) { applyScenario(n.dataset.scenario); return; }
+  e.preventDefault();
+  switch (n.dataset.act) {
+    case "close": toast("Cerraría el asistente sin guardar"); break;
+    case "back": back(); break;
+    case "primary": advance(); break;
+    case "goto": ui.saveError = ""; go(n.dataset.step, n.dataset.focus); break;
+    case "origin": { const i = +n.dataset.i; if (ui.cursor === i) advance(); else { ui.cursor = i; render(false); } break; }
+    case "pick": ui.f.identity = "C:\\Users\\juan\\.ssh\\id_build"; render("identity"); break;
+  }
+});
+
+document.addEventListener("input", (e) => {
+  const name = e.target.dataset?.field;
+  if (!name) return;
+  ui.f[name] = e.target.value;
+  if (ui.error && ui.error.field === name) { ui.error = null; render(); }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest?.(".notes")) return;
+  const k = e.key;
+  if (k === "Enter" && e.ctrlKey) { e.preventDefault(); save(); }
+  else if (k === "Enter") { e.preventDefault(); advance(); }
+  else if (k === "Escape") { e.preventDefault(); back(); }
+  else if (ui.step === "origin" && (k === "ArrowDown" || k === "ArrowUp")) {
+    e.preventDefault();
+    const n = (ui.hosts?.length ?? 0) + 1;
+    ui.cursor = (ui.cursor + (k === "ArrowDown" ? 1 : n - 1)) % n;
+    render(false);
+  }
+});
+
+/* Tooltips */
+document.addEventListener("mouseover", (e) => {
+  const n = e.target.closest("[data-tip]"), tip = $("#tip");
+  if (!n) { tip.classList.remove("show"); return; }
+  tip.textContent = n.dataset.tip;
+  const r = n.getBoundingClientRect();
+  tip.style.left = Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2) + "px";
+  tip.style.top = r.bottom + 6 + "px";
+  tip.classList.add("show");
+});
+
+applyTheme(ui.theme);
+applyScenario("origin");
+</script>
+</body>
+</html>

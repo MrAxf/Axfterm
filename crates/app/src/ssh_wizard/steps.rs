@@ -10,22 +10,18 @@ use axf_config::{Config, Profile, ProfileId, SshTarget};
 pub(super) enum Step {
     /// Escribir a mano o importar un `Host` de `~/.ssh/config`.
     Origin,
-    Host,
-    User,
-    Port,
+    /// Host, usuario y puerto.
+    Connection,
+    /// Clave privada y nombre del perfil.
     Identity,
-    Name,
     Summary,
 }
 
 impl Step {
-    pub(super) const ALL: [Self; 7] = [
+    pub(super) const ALL: [Self; 4] = [
         Self::Origin,
-        Self::Host,
-        Self::User,
-        Self::Port,
+        Self::Connection,
         Self::Identity,
-        Self::Name,
         Self::Summary,
     ];
 
@@ -42,29 +38,115 @@ impl Step {
         Self::ALL.get(self.index().checked_sub(1)?).copied()
     }
 
+    /// Nombre corto, para la píldora del paso.
     pub(super) fn title(self) -> &'static str {
         match self {
             Self::Origin => "Origen",
-            Self::Host => "Host",
-            Self::User => "Usuario (opcional)",
-            Self::Port => "Puerto (opcional)",
-            Self::Identity => "Clave privada (opcional)",
-            Self::Name => "Nombre",
+            Self::Connection => "Conexión",
+            Self::Identity => "Identidad",
             Self::Summary => "Resumen",
         }
     }
 
-    pub(super) fn hint(self) -> &'static str {
+    /// Subtítulo de la cabecera.
+    pub(super) fn subtitle(self) -> &'static str {
         match self {
-            Self::Origin => "↑↓ elige · Enter sigue · un Host de ~/.ssh/config rellena el destino",
-            Self::Host => "Nombre, IP o alias de ~/.ssh/config, sin usuario",
-            Self::User => "Vacío: el de ~/.ssh/config o tu usuario local",
-            Self::Port => "Vacío: el de ~/.ssh/config o 22",
-            Self::Identity => "Solo se guarda la ruta; la passphrase se pide al conectar",
-            Self::Name => "Cómo aparece en menús y proyectos",
-            Self::Summary => "Ctrl+Enter o Enter guarda · Esc vuelve",
+            Self::Origin => "Parte de un host de ~/.ssh/config o escríbelo a mano",
+            Self::Connection => "A qué máquina conectar y con qué usuario",
+            Self::Identity => "Clave privada y cómo se llamará el perfil",
+            Self::Summary => "Revisa el perfil antes de guardarlo",
         }
     }
+
+    /// Campos del paso, en orden de foco.
+    pub(super) fn fields(self) -> &'static [Field] {
+        match self {
+            Self::Connection => &[Field::Host, Field::User, Field::Port],
+            Self::Identity => &[Field::Identity, Field::Name],
+            Self::Origin | Self::Summary => &[],
+        }
+    }
+}
+
+/// Campo de texto del asistente.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Field {
+    Host,
+    User,
+    Port,
+    Identity,
+    Name,
+}
+
+/// Textos de un campo.
+pub(super) struct FieldInfo {
+    pub(super) label: &'static str,
+    pub(super) optional: bool,
+    pub(super) placeholder: &'static str,
+    /// Ayuda fija bajo el campo; un error la sustituye.
+    pub(super) help: &'static str,
+}
+
+impl Field {
+    #[cfg(test)]
+    pub(super) const ALL: [Self; 5] = [
+        Self::Host,
+        Self::User,
+        Self::Port,
+        Self::Identity,
+        Self::Name,
+    ];
+
+    /// Paso en el que se escribe.
+    pub(super) fn step(self) -> Step {
+        match self {
+            Self::Host | Self::User | Self::Port => Step::Connection,
+            Self::Identity | Self::Name => Step::Identity,
+        }
+    }
+
+    pub(super) fn info(self) -> FieldInfo {
+        let (label, optional, placeholder, help) = match self {
+            Self::Host => (
+                "Host",
+                false,
+                "prod.example.com, 10.0.0.5 o un alias",
+                "Nombre, IP o alias de ~/.ssh/config, sin usuario",
+            ),
+            Self::User => (
+                "Usuario",
+                true,
+                "deploy",
+                "Vacío: el de ~/.ssh/config o tu usuario local",
+            ),
+            Self::Port => ("Puerto", true, "22", "Vacío: 22"),
+            Self::Identity => (
+                "Clave privada",
+                true,
+                "~/.ssh/id_ed25519",
+                "Solo se guarda la ruta; la passphrase se pide al conectar",
+            ),
+            Self::Name => (
+                "Nombre",
+                false,
+                "Producción",
+                "Cómo aparece en menús y proyectos",
+            ),
+        };
+        FieldInfo {
+            label,
+            optional,
+            placeholder,
+            help,
+        }
+    }
+}
+
+/// Campo que no vale y por qué.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Invalid {
+    pub(super) field: Field,
+    pub(super) message: String,
 }
 
 /// Lo escrito en los campos de texto.
@@ -117,18 +199,18 @@ fn sentence(message: String) -> String {
     }
 }
 
-/// Comprueba el campo de un paso. Los pasos sin campo siempre valen.
-pub(super) fn check(step: Step, fields: &Fields) -> Result<(), String> {
-    match step {
-        Step::Host => axf_config::check_host(fields.host.trim()).map_err(sentence),
-        Step::User => optional(&fields.user)
+/// Comprueba un campo.
+fn check_field(field: Field, fields: &Fields) -> Result<(), String> {
+    match field {
+        Field::Host => axf_config::check_host(fields.host.trim()).map_err(sentence),
+        Field::User => optional(&fields.user)
             .map_or(Ok(()), |user| axf_config::check_user(&user))
             .map_err(sentence),
-        Step::Port => parse_port(&fields.port).map(|_| ()),
-        Step::Identity => optional(&fields.identity)
+        Field::Port => parse_port(&fields.port).map(|_| ()),
+        Field::Identity => optional(&fields.identity)
             .map_or(Ok(()), |identity| axf_config::check_identity(&identity))
             .map_err(sentence),
-        Step::Name => {
+        Field::Name => {
             let name = fields.name.trim();
             if name.is_empty() {
                 Err("Ponle un nombre al perfil.".into())
@@ -141,15 +223,24 @@ pub(super) fn check(step: Step, fields: &Fields) -> Result<(), String> {
                 Ok(())
             }
         }
-        Step::Origin | Step::Summary => Ok(()),
     }
 }
 
-/// Primer paso con un error, para llevar al usuario a él.
-pub(super) fn first_invalid(fields: &Fields) -> Option<(Step, String)> {
+/// Comprueba los campos de un paso; el primero que falla, con su motivo.
+pub(super) fn check(step: Step, fields: &Fields) -> Result<(), Invalid> {
+    step.fields().iter().try_for_each(|field| {
+        check_field(*field, fields).map_err(|message| Invalid {
+            field: *field,
+            message,
+        })
+    })
+}
+
+/// Primer campo con un error, para llevar al usuario a él.
+pub(super) fn first_invalid(fields: &Fields) -> Option<Invalid> {
     Step::ALL
         .into_iter()
-        .find_map(|step| check(step, fields).err().map(|error| (step, error)))
+        .find_map(|step| check(step, fields).err())
 }
 
 /// Destino SSH de los campos (sin validar).
@@ -168,7 +259,7 @@ pub(super) fn build_profile(
     fields: &Fields,
     config: &Config,
     editing: Option<&Profile>,
-) -> Result<Profile, (Step, String)> {
+) -> Result<Profile, Invalid> {
     if let Some(invalid) = first_invalid(fields) {
         return Err(invalid);
     }
@@ -204,10 +295,10 @@ mod tests {
 
     #[test]
     fn steps_walk_in_order() {
-        assert_eq!(Step::Origin.next(), Some(Step::Host));
+        assert_eq!(Step::Origin.next(), Some(Step::Connection));
         assert_eq!(Step::Summary.next(), None);
         assert_eq!(Step::Origin.previous(), None);
-        assert_eq!(Step::Summary.previous(), Some(Step::Name));
+        assert_eq!(Step::Summary.previous(), Some(Step::Identity));
     }
 
     #[test]
@@ -224,17 +315,33 @@ mod tests {
     }
 
     #[test]
-    fn invalid_fields_point_to_their_step() {
+    fn every_field_belongs_to_the_step_that_lists_it() {
+        for field in Field::ALL {
+            assert!(field.step().fields().contains(&field), "{field:?}");
+        }
+        let listed: usize = Step::ALL.iter().map(|step| step.fields().len()).sum();
+        assert_eq!(listed, Field::ALL.len());
+    }
+
+    #[test]
+    fn invalid_fields_point_to_their_field() {
+        let invalid_field = |fields: &Fields| first_invalid(fields).map(|invalid| invalid.field);
         let mut bad = fields("me@box");
-        assert_eq!(first_invalid(&bad).map(|(step, _)| step), Some(Step::Host));
+        assert_eq!(invalid_field(&bad), Some(Field::Host));
         bad.host = "box".into();
         bad.port = "x".into();
-        assert_eq!(first_invalid(&bad).map(|(step, _)| step), Some(Step::Port));
+        assert_eq!(invalid_field(&bad), Some(Field::Port));
         bad.port.clear();
         bad.name = " ".into();
-        assert_eq!(first_invalid(&bad).map(|(step, _)| step), Some(Step::Name));
-        let error = check(Step::Host, &fields("")).expect_err("vacío");
-        assert!(error.starts_with('E') && error.ends_with('.'), "{error}");
+        assert_eq!(invalid_field(&bad), Some(Field::Name));
+        assert_eq!(Field::Name.step(), Step::Identity);
+        let error = check(Step::Connection, &fields("")).expect_err("vacío");
+        assert_eq!(error.field, Field::Host);
+        let message = error.message;
+        assert!(
+            message.starts_with('E') && message.ends_with('.'),
+            "{message}"
+        );
     }
 
     #[test]

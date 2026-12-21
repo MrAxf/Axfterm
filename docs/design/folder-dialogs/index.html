@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axfterm · prototipo de los diálogos de carpeta WSL y SSH</title>
+<style>
+/* Tokens: copiados de docs/design/footer/index.html (mismos nombres y
+   derivaciones que crates/ui/src/theme/tokens.rs y metrics.rs). */
+:root {
+  --fs: 13px;
+  --s0: calc(var(--fs) * .125);
+  --s1: calc(var(--fs) * .25);
+  --s2: calc(var(--fs) * .5);
+  --s3: calc(var(--fs) * .75);
+  --s4: var(--fs);
+  --s5: calc(var(--fs) * 1.5);
+  --r-sm: calc(var(--fs) * .375);
+  --r-md: calc(var(--fs) * .55);
+  --r-lg: calc(var(--fs) * .8);
+  --ctl-xs: calc(var(--fs) * 1.55);
+  --ctl-sm: calc(var(--fs) * 1.95);
+  --ctl-md: calc(var(--fs) * 2.4);
+  --icon: calc(var(--fs) * 1.1);
+  --sidebar-w: calc(var(--fs) * 21);
+  /* metrics.rs: palette_width = unit × 46 */
+  --dlg-w: calc(var(--fs) * 46);
+  --row-h: calc(var(--fs) * 1.95);
+
+  --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+}
+:root[data-dark="1"] {
+  --chrome: color-mix(in srgb, var(--bg) 70%, #000);
+  --side: color-mix(in srgb, var(--bg) 96.5%, var(--text));
+  --shadow: rgb(0 0 0 / .47);
+  --veil: rgb(0 0 0 / .45);
+  --well: color-mix(in srgb, var(--bg) 82%, #000);
+}
+:root[data-dark="0"] {
+  --chrome: color-mix(in srgb, var(--bg) 92.5%, var(--muted));
+  --side: color-mix(in srgb, var(--chrome) 40%, var(--bg));
+  --shadow: rgb(0 0 0 / .14);
+  --veil: rgb(20 24 30 / .28);
+  --well: color-mix(in srgb, var(--surface) 70%, var(--bg));
+}
+:root {
+  --card: color-mix(in srgb, var(--side) 95%, var(--text));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-muted: color-mix(in srgb, var(--accent) 45%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 22%, transparent);
+  --divider: color-mix(in srgb, var(--text) 7%, transparent);
+  --ghost-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --ghost-active: color-mix(in srgb, var(--text) 13%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 15%, transparent);
+  --warning-muted: color-mix(in srgb, var(--warning) 45%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 13%, transparent);
+  --danger-muted: color-mix(in srgb, var(--danger) 40%, transparent);
+  --info-soft: color-mix(in srgb, var(--info) 12%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 13%, transparent);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 400 var(--fs)/1.35 var(--ui-font);
+  color: var(--text); background: #10151b;
+  display: flex; gap: var(--s5); padding: var(--s5);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { display: block; flex-shrink: 0; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+kbd {
+  font: 500 calc(var(--fs) * .78)/1 var(--ui-font); color: var(--muted);
+  padding: var(--s0) var(--s1); border-radius: var(--r-sm);
+  background: var(--divider); border: 1px solid var(--divider); white-space: nowrap;
+}
+
+/* ---------- Ventana de referencia ---------- */
+.window {
+  position: relative; flex: 1; min-width: 0; max-width: 1320px; height: min(860px, calc(100vh - 2 * var(--s5)));
+  display: flex; flex-direction: column;
+  background: var(--chrome); border-radius: var(--r-lg);
+  box-shadow: 0 20px 60px var(--shadow), 0 0 0 1px var(--divider); overflow: hidden;
+}
+.titlebar { height: var(--ctl-md); display: flex; align-items: center; padding: 0 var(--s3); gap: var(--s2); color: var(--subtle); font-size: calc(var(--fs) * .9); flex-shrink: 0; }
+.titlebar b { color: var(--muted); font-weight: 600; }
+.body { flex: 1; min-height: 0; display: flex; gap: var(--s1); padding: 0 var(--s1) var(--s1); }
+.sidebar { width: var(--sidebar-w); flex-shrink: 0; background: var(--side); border-radius: var(--r-lg); padding: var(--s3) var(--s2); display: flex; flex-direction: column; gap: var(--s1); }
+.shead { padding: 0 var(--s2) var(--s2); font-weight: 600; color: var(--muted); }
+.prow { display: flex; align-items: center; gap: var(--s2); height: var(--ctl-md); padding: 0 var(--s3); border-radius: var(--r-lg); color: var(--muted); border: 1px solid transparent; }
+.prow b { font-weight: 600; color: var(--text); }
+.prow.current { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.prow.current svg { color: var(--accent); }
+.pane { flex: 1; min-width: 0; background: var(--bg); border-radius: var(--r-lg); border: 1px solid var(--divider); padding: var(--s3) var(--s4); font: 400 calc(var(--fs) * 1.02)/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); }
+.pane .p { color: var(--accent); }
+
+/* ---------- Velo y diálogo ---------- */
+.veil { position: absolute; inset: 0; background: var(--veil); display: flex; justify-content: center; align-items: flex-start; padding-top: calc(var(--ctl-md) * 2.2); }
+.dlg {
+  width: var(--dlg-w); max-width: 92%;
+  display: flex; flex-direction: column;
+  background: var(--raised); border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+  border-radius: var(--r-lg); box-shadow: 0 24px 64px var(--shadow), 0 2px 8px var(--shadow);
+  animation: reveal .16s ease-out;
+}
+@keyframes reveal { from { opacity: 0; transform: translateY(6px) scale(.99); } }
+
+/* Cabecera: insignia + título + subtítulo; pasos y cierre a la derecha */
+.mh { display: flex; align-items: center; gap: var(--s3); padding: var(--s4) var(--s4) var(--s3); }
+.mbadge { width: var(--ctl-md); height: var(--ctl-md); flex-shrink: 0; display: grid; place-items: center; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-muted); }
+.mt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mt b { font-size: calc(var(--fs) * 1.08); font-weight: 600; }
+.mt span { color: var(--muted); font-size: calc(var(--fs) * .88); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn { width: var(--ctl-sm); height: var(--ctl-sm); border-radius: var(--r-md); display: grid; place-items: center; color: var(--muted); flex-shrink: 0; }
+.icon-btn:hover { background: var(--ghost-hover); color: var(--text); }
+
+.steps { display: flex; align-items: center; gap: var(--s1); color: var(--subtle); flex-shrink: 0; }
+.step { height: var(--ctl-xs); display: inline-flex; align-items: center; gap: var(--s1); padding: 0 var(--s2) 0 var(--s1); border-radius: 999px; font-size: calc(var(--fs) * .85); color: var(--subtle); border: 1px solid var(--divider); }
+.step i { width: calc(var(--fs) * 1.1); height: calc(var(--fs) * 1.1); border-radius: 50%; display: grid; place-items: center; font: 600 calc(var(--fs) * .72)/1 var(--ui-font); font-style: normal; background: var(--divider); color: var(--muted); }
+.step.on { color: var(--text); border-color: var(--accent-muted); background: var(--accent-soft); font-weight: 600; }
+.step.on i { background: var(--accent); color: var(--accent-text); }
+.step.done { color: var(--muted); }
+.step.done i { background: var(--success-soft); color: var(--success); }
+button.step:hover { background: var(--ghost-hover); color: var(--text); }
+
+/* Fila de contexto: distros (WSL) o conexión (SSH paso 2) */
+.ctx { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; padding: 0 var(--s4) var(--s3); }
+.ctx .lbl { color: var(--subtle); font-size: calc(var(--fs) * .85); margin-right: var(--s1); }
+.pill { height: var(--ctl-sm); display: inline-flex; align-items: center; gap: var(--s2); padding: 0 var(--s3) 0 var(--s2); border-radius: 999px; border: 1px solid var(--divider); color: var(--muted); white-space: nowrap; }
+button.pill:hover { background: var(--ghost-hover); color: var(--text); }
+.pill.on { background: var(--accent-soft); border-color: var(--accent-muted); color: var(--text); font-weight: 600; }
+.pill.fixed { cursor: default; color: var(--text); }
+.pill kbd { margin-left: var(--s1); }
+
+.host { flex: 1; min-width: 0; height: var(--ctl-md); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s1) 0 var(--s3); border-radius: var(--r-md); background: var(--well); border: 1px solid var(--divider); }
+.host svg { color: var(--muted); }
+.host b { font-weight: 600; white-space: nowrap; }
+.host code { min-width: 0; font: calc(var(--fs) * .88) var(--mono); color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conn { margin-left: auto; height: var(--ctl-xs); display: inline-flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); border-radius: 999px; font-size: calc(var(--fs) * .85); white-space: nowrap; }
+.conn.connecting { background: var(--info-soft); color: var(--info); }
+.conn.ok { background: var(--success-soft); color: var(--success); }
+.conn.fail { background: var(--danger-soft); color: var(--danger); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; position: relative; flex-shrink: 0; }
+.conn.connecting .dot::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid currentColor; animation: pulse 1.6s ease-out infinite; }
+@keyframes pulse { from { transform: scale(.6); opacity: .9; } to { transform: scale(1.5); opacity: 0; } }
+.btn.sm { height: var(--ctl-xs); padding: 0 var(--s2); font-size: calc(var(--fs) * .88); }
+
+/* ---------- Explorador compartido: un pozo redondeado ---------- */
+.fb { margin: 0 var(--s3); padding: var(--s2); border-radius: var(--r-lg); background: var(--well); border: 1px solid var(--divider); }
+.field { height: var(--ctl-md); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2) 0 var(--s3); border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border); color: var(--muted); }
+.field:focus-within { border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.field input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; color: var(--text); font: calc(var(--fs) * .98) var(--mono); }
+.field input::placeholder { color: var(--subtle); }
+.crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s0); padding: var(--s2) var(--s1) var(--s1); min-height: calc(var(--ctl-xs) + var(--s3)); }
+.crumb { height: var(--ctl-xs); display: inline-flex; align-items: center; gap: var(--s1); padding: 0 var(--s2); border-radius: 999px; color: var(--muted); font-size: calc(var(--fs) * .88); }
+button.crumb:hover { background: var(--ghost-hover); color: var(--text); }
+.crumb.cur { background: var(--ghost-hover); color: var(--text); font-weight: 600; cursor: default; }
+.crumbs .sep { color: var(--subtle); opacity: .7; }
+.dirs { height: calc(var(--row-h) * 9 + 2px * 8); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.dir { flex-shrink: 0; height: var(--row-h); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s1) 0 var(--s2); border-radius: var(--r-md); border: 1px solid transparent; color: var(--text); text-align: left; width: 100%; }
+.dir svg { color: var(--muted); }
+.dir:hover { background: var(--ghost-hover); }
+.dir.sel { background: var(--accent-soft); border-color: var(--accent-muted); }
+.dir.sel svg { color: var(--accent); }
+.dir.hidden .name { color: var(--subtle); }
+.dir .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dir mark { background: none; color: var(--accent); font-weight: 600; }
+.dir .go { display: none; align-items: center; gap: var(--s1); color: var(--subtle); font-size: calc(var(--fs) * .8); }
+.dir.sel .go { display: inline-flex; }
+.ph { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s2); text-align: center; padding: 0 var(--s5); color: var(--muted); }
+.ph .ring { width: calc(var(--ctl-md) * 1.2); height: calc(var(--ctl-md) * 1.2); border-radius: 50%; display: grid; place-items: center; background: var(--ghost-hover); }
+.ph.err { color: var(--danger); }
+.ph.err .ring { background: var(--danger-soft); }
+.ph small { color: var(--subtle); font-size: calc(var(--fs) * .85); }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Destino: lo que se añadirá (antes solo en el tooltip) */
+.target { margin: var(--s3) var(--s4) 0; display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: calc(var(--fs) * .9); min-width: 0; }
+.target code { min-width: 0; font: calc(var(--fs) * .9) var(--mono); color: var(--text); background: var(--ghost-hover); padding: 2px var(--s2); border-radius: var(--r-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.target .as { color: var(--subtle); white-space: nowrap; }
+.target .as b { color: var(--muted); font-weight: 600; }
+
+/* ---------- SSH paso 1: perfiles en tarjeta ---------- */
+.profiles { margin: 0 var(--s3); display: flex; flex-direction: column; gap: var(--s1); max-height: calc(var(--fs) * 18); overflow-y: auto; padding: 3px; }
+.prof { display: grid; grid-template-columns: var(--ctl-md) minmax(0, 1fr) auto; column-gap: var(--s3); align-items: center; padding: var(--s2) var(--s3) var(--s2) var(--s2); border-radius: var(--r-lg); border: 1px solid var(--divider); background: var(--well); text-align: left; width: 100%; }
+.prof:hover { border-color: var(--border); }
+.prof.sel { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.prof .ico { width: var(--ctl-md); height: var(--ctl-md); border-radius: var(--r-md); display: grid; place-items: center; background: var(--ghost-hover); color: var(--muted); }
+.prof.sel .ico { background: var(--accent-soft); color: var(--accent); }
+.prof .txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.prof .txt b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prof .txt code { font: calc(var(--fs) * .85) var(--mono); color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prof .txt span { color: var(--subtle); font-size: calc(var(--fs) * .85); }
+.prof .meta { display: flex; align-items: center; gap: var(--s2); color: var(--subtle); font-size: calc(var(--fs) * .8); }
+.prof .uses { padding: 1px var(--s2); border-radius: 999px; background: var(--ghost-hover); }
+.prof .enter { display: none; }
+.prof.sel .enter { display: inline-block; }
+.prof.new { border-style: dashed; background: transparent; }
+.prof.new.sel { background: var(--accent-soft); }
+
+.note { margin: var(--s3) var(--s4) 0; display: flex; gap: var(--s2); align-items: flex-start; color: var(--muted); font-size: calc(var(--fs) * .88); line-height: 1.45; }
+.note svg { margin-top: 2px; color: var(--subtle); }
+.alert { margin: var(--s3) var(--s3) 0; display: flex; gap: var(--s2); align-items: flex-start; padding: var(--s2) var(--s3); border-radius: var(--r-md); font-size: calc(var(--fs) * .9); line-height: 1.45; }
+.alert svg { margin-top: 1px; }
+.alert.warn { background: var(--warning-soft); border: 1px solid var(--warning-muted); color: var(--text); }
+.alert.warn svg { color: var(--warning); }
+.alert.danger { background: var(--danger-soft); border: 1px solid var(--danger-muted); color: var(--text); }
+.alert.danger svg { color: var(--danger); }
+.alert code { font: calc(var(--fs) * .88) var(--mono); }
+.alert .link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.empty { margin: 0 var(--s3); padding: var(--s5) var(--s4); border-radius: var(--r-lg); border: 1px dashed var(--border); text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: var(--s2); }
+.empty .ring { width: calc(var(--ctl-md) * 1.2); height: calc(var(--ctl-md) * 1.2); border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.empty b { color: var(--text); font-weight: 600; }
+
+/* ---------- Botonera: sin franja ni borde ---------- */
+.mf { display: flex; align-items: center; gap: var(--s3); padding: var(--s4); padding-top: var(--s3); }
+.hints { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.hint { display: inline-flex; align-items: center; gap: var(--s1); color: var(--subtle); font-size: calc(var(--fs) * .82); white-space: nowrap; }
+.btn { height: var(--ctl-sm); display: inline-flex; align-items: center; gap: var(--s2); padding: 0 var(--s3); border-radius: var(--r-md); font-weight: 500; white-space: nowrap; flex-shrink: 0; }
+.btn.ghost { color: var(--muted); }
+.btn.ghost:hover { background: var(--ghost-hover); color: var(--text); }
+.btn.secondary { background: var(--ghost-hover); }
+.btn.secondary:hover { background: var(--ghost-active); }
+.btn.primary { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.primary kbd { color: inherit; background: color-mix(in srgb, var(--accent-text) 14%, transparent); border-color: transparent; }
+.btn[disabled] { opacity: .45; cursor: default; filter: none; }
+
+.toast { position: absolute; left: 50%; bottom: var(--s5); transform: translateX(-50%); padding: var(--s2) var(--s4); border-radius: 999px; background: var(--raised); border: 1px solid var(--border); box-shadow: 0 8px 24px var(--shadow); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; white-space: nowrap; }
+.toast.show { opacity: 1; }
+.tip { position: fixed; z-index: 40; padding: var(--s1) var(--s2); border-radius: var(--r-sm); background: var(--raised); border: 1px solid var(--border); box-shadow: 0 6px 18px var(--shadow); font-size: calc(var(--fs) * .85); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; }
+.tip.show { opacity: 1; }
+
+/* ---------- Notas ---------- */
+.notes { width: 300px; flex-shrink: 0; color: #c9d1d9; font-size: 13px; line-height: 1.5; overflow-y: auto; height: min(860px, calc(100vh - 48px)); }
+.notes h1 { font-size: 15px; margin: 0 0 4px; color: #fff; }
+.notes h2 { font-size: 13px; margin: 18px 0 6px; color: #fff; }
+.notes p, .notes li { color: #aab4c0; margin: 0 0 6px; }
+.notes ul { padding-left: 18px; margin: 0; }
+.notes .seg { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.notes .seg button { padding: 4px 10px; border-radius: 999px; border: 1px solid #3a4452; color: #c9d1d9; font-size: 12px; }
+.notes .seg button[aria-pressed="true"] { background: #e1efff; color: #111a24; border-color: #e1efff; }
+.notes .lbl { margin-top: 12px; color: #fff; font-weight: 600; }
+.notes kbd { color: #c9d1d9; background: #ffffff14; border-color: #ffffff1a; font-size: 11px; }
+.notes .old { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: #0b0f14; color: #7e8a97; font: 11px/1.4 var(--mono); white-space: pre; overflow-x: auto; }
+
+@media (max-width: 900px) { body { flex-direction: column; } .notes { width: auto; height: auto; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.6-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5h-9C2.6 13 2 12.3 2 11.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 16 16"><path d="M2 11.5V4.5c0-.8.6-1.5 1.5-1.5h3l1.5 1.5h4c.8 0 1.5.7 1.5 1.5v1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M2 11.8 3.8 7.6c.2-.4.6-.6 1-.6h8.4c.7 0 1.2.7.9 1.4l-1.6 3.8c-.2.5-.7.8-1.2.8H3c-.7 0-1.2-.6-1-1.2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-home" viewBox="0 0 16 16"><path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h3V9.5h2V13h3V6.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-root" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 10.5l2-5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-wsl" viewBox="0 0 16 16"><ellipse cx="8" cy="10" rx="4" ry="4.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="4.6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 14.3h2M9 14.3h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-server" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="11" height="4.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="4.75" r=".8" fill="currentColor"/><circle cx="5" cy="11.25" r=".8" fill="currentColor"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 7.3v3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="5.1" r=".85" fill="currentColor"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 6.5v3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.2" r=".8" fill="currentColor"/></symbol>
+    <symbol id="i-alert-c" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.9v3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="10.9" r=".85" fill="currentColor"/></symbol>
+    <symbol id="i-loader" viewBox="0 0 16 16"><path d="M8 2.2a5.8 5.8 0 1 1-5.8 5.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-restart" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.8v2.6h2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-key" viewBox="0 0 16 16"><circle cx="5.5" cy="10.5" r="2.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7.5 8.5 13 3M11 5l1.5 1.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2 13.5 13.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-ubuntu" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.2" fill="none" stroke="#E95420" stroke-width="1.6"/><circle cx="12.6" cy="8" r="1.5" fill="#E95420"/><circle cx="5.7" cy="4" r="1.5" fill="#E95420"/><circle cx="5.7" cy="12" r="1.5" fill="#E95420"/></symbol>
+    <!-- Glifos aproximados para el prototipo, no los logos -->
+    <symbol id="i-debian" viewBox="0 0 16 16"><path d="M9.8 12.6A4.8 4.8 0 1 1 12.8 8c0 1.9-1.4 3.2-3 3.2S7.2 10 7.2 8.4 8.3 6.2 9.6 6.6" fill="none" stroke="#D70A53" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-arch" viewBox="0 0 16 16"><path d="M8 2 13.5 14c-1.6-1-3.4-1.7-5.5-1.7S4.1 13 2.5 14z" fill="#1793D1"/><path d="M8 7.5c-.9 0-1.6.9-1.8 2.3h3.6C9.6 8.4 8.9 7.5 8 7.5z" fill="var(--raised)"/></symbol>
+  </defs>
+</svg>
+
+<div class="window" id="window">
+  <div class="titlebar"><b>Axfterm</b><span>— axfterm</span></div>
+  <div class="body">
+    <aside class="sidebar" aria-label="Sidebar de referencia">
+      <div class="shead">Proyectos</div>
+      <div class="prow current"><svg width="16" height="16"><use href="#i-folder"/></svg><b>axfterm</b></div>
+      <div class="prow"><svg width="16" height="16"><use href="#i-wsl"/></svg><b>SmartAgriHub</b></div>
+      <div class="prow"><svg width="16" height="16"><use href="#i-server"/></svg><b>api-pedidos</b></div>
+    </aside>
+    <main class="pane" aria-hidden="true"><span class="p">PS C:\Proyectos\axfterm&gt;</span> cargo build --release
+   Compiling axf_ui v0.14.0
+   Compiling axfterm v0.14.0
+    Finished `release` profile [optimized] target(s) in 41.22s
+<span class="p">PS C:\Proyectos\axfterm&gt;</span> </main>
+  </div>
+  <div class="veil" id="veil"></div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<section class="notes">
+  <h1>Diálogos de carpeta · propuesta 1</h1>
+  <p>Prototipo interactivo de «Añadir proyecto WSL» y «Añadir proyecto SSH» con datos simulados. Se puede escribir en la ruta, navegar con el teclado y añadir.</p>
+  <div class="lbl">Tema</div>
+  <div class="seg" id="themes"></div>
+  <div class="lbl">Tamaño de fuente</div>
+  <div class="seg" id="sizes"></div>
+  <div class="lbl">Diálogo</div>
+  <div class="seg" id="dialogs"></div>
+  <div class="lbl">Escenario</div>
+  <div class="seg" id="scenarios"></div>
+
+  <h2>Qué cambia</h2>
+  <ul>
+    <li><b>Cabecera con insignia</b> (pingüino o servidor) y una línea que explica qué se elige. Cierre con ✕ como el resto de modales.</li>
+    <li><b>Distros en píldoras</b> en vez del control segmentado; con una sola distro, píldora fija. Sin distros, aviso ámbar con enlace a Ajustes → Perfiles.</li>
+    <li><b>SSH en dos pasos visibles</b>: píldoras «1 Perfil · 2 Carpeta»; volver al paso 1 es clic en «Perfil».</li>
+    <li><b>Perfiles como tarjetas</b>: nombre y <code>user@host:puerto</code> en mono, cuántos proyectos lo usan; el elegido con borde y halo, como el proyecto actual de la sidebar. «Nuevo perfil SSH…» con borde discontinuo.</li>
+    <li><b>Conexión visible</b> en el paso 2: tarjeta del host con su estado (conectando con pulso, conectado, sin conexión) y «Cambiar».</li>
+    <li><b>Explorador en un pozo redondeado</b>: ruta en mono con halo al enfocar, migas en píldoras (raíz y <code>~</code> con icono), filas con el mismo seleccionado que las pestañas y <kbd>tab</kbd> en la fila elegida.</li>
+    <li><b>Destino siempre visible</b>: «Se añadirá <code>~/proyectos/x</code> como <b>x</b>» sobre la botonera (antes solo en el tooltip del botón).</li>
+    <li><b>Estados centrados</b> con icono en círculo: conectando, leyendo, vacío, sin coincidencias, error con «Reintentar».</li>
+    <li><b>Botonera sin franja ni borde de 1 px</b>, atajos a la izquierda; «Comprobando…» con spinner.</li>
+  </ul>
+  <div class="old">Hoy:
+┌ Añadir proyecto WSL   [Ubuntu│Debian] ┐
+│ 📁 ~/proyectos/                        │
+│ ~ / proyectos                          │
+│ 📁 api-pedidos                         │
+├────────────────────────────────────────┤
+│ ↑↓ elegir  tab entrar  Cancelar Añadir │
+└────────────────────────────────────────┘</div>
+
+  <h2>Teclado (prototipo)</h2>
+  <ul>
+    <li><kbd>↑</kbd> <kbd>↓</kbd> elegir · <kbd>Tab</kbd> entrar · <kbd>Alt+↑</kbd> subir</li>
+    <li>Escribir filtra; <kbd>/</kbd> entra en la coincidencia</li>
+    <li><kbd>Ctrl+Enter</kbd> añadir la carpeta del destino</li>
+    <li><kbd>Alt+←</kbd> <kbd>Alt+→</kbd> cambiar de distro (WSL)</li>
+    <li>SSH: <kbd>Enter</kbd> conecta con el perfil · <kbd>Esc</kbd> vuelve al paso 1</li>
+    <li>«raspberry-sensores» simula un fallo de conexión</li>
+  </ul>
+</section>
+
+<script>
+"use strict";
+
+/* ---------- Temas: valores de crates/ui/assets/themes/*.toml ---------- */
+const THEMES = {
+  "Cobalt2":  { dark: 1, bg: "#193549", surface: "#1f3b52", raised: "#24445e", border: "#2f5470", "border-strong": "#3f6c8c", text: "#e1efff", muted: "#a9c1d9", subtle: "#7e9bb5", accent: "#ffc600", "accent-text": "#193549", danger: "#ff628c", warning: "#ff9d00", success: "#3ad900", info: "#80ffbb", focus: "#ffc600" },
+  "One Dark": { dark: 1, bg: "#1e2127", surface: "#21242b", raised: "#282c34", border: "#3a3f4b", "border-strong": "#4b5260", text: "#abb2bf", muted: "#8d95a3", subtle: "#6b7280", accent: "#61afef", "accent-text": "#1e2127", danger: "#e06c75", warning: "#e5c07b", success: "#98c379", info: "#56b6c2", focus: "#61afef" },
+  "One Light":{ dark: 0, bg: "#fafafa", surface: "#f0f0f1", raised: "#ffffff", border: "#d0d0d3", "border-strong": "#b8b8bd", text: "#383a42", muted: "#696c77", subtle: "#8b8e99", accent: "#2f64d6", "accent-text": "#ffffff", danger: "#c7362b", warning: "#8a5d00", success: "#2f7a2e", info: "#006f8f", focus: "#2f64d6" },
+};
+
+/* ---------- Sistemas de ficheros simulados ---------- */
+const LINUX_ROOT = ["bin", "etc", "home", "mnt", "opt", "root", "srv", "tmp", "usr", "var"];
+const UBUNTU = {
+  home: "/home/juan",
+  fs: {
+    "/": LINUX_ROOT,
+    "/home": ["juan"],
+    "/home/juan": [".cache", ".config", ".ssh", "axfterm", "dotfiles", "notas", "proyectos"],
+    "/home/juan/proyectos": ["api-pedidos", "axfterm-docs", "landing", "sensores-firmware", "SmartAgriHub", "tienda-web", "worker-colas"],
+    "/home/juan/proyectos/SmartAgriHub": [".git", "backend", "docs", "frontend", "infra"],
+    "/home/juan/axfterm": [".git", "crates", "docs", "scripts", "skills", "target"],
+    "/home/juan/axfterm/crates": ["agents", "app", "askpass", "cli", "config", "containers", "control", "core", "files", "git", "ipc", "ports", "term_view", "ui", "workspace"],
+    "/mnt": ["c", "d", "wsl"],
+    "/root": "ERR",
+  },
+};
+const DEBIAN = {
+  home: "/home/juan",
+  fs: {
+    "/": LINUX_ROOT,
+    "/home": ["juan"],
+    "/home/juan": [".config", "legacy", "scripts"],
+    "/home/juan/legacy": ["erp-php", "intranet"],
+    "/root": "ERR",
+  },
+};
+const DISTROS = [
+  { name: "Ubuntu-24.04", icon: "i-ubuntu", ...UBUNTU },
+  { name: "Debian", icon: "i-debian", ...DEBIAN },
+  { name: "Arch", icon: "i-arch", ...DEBIAN },
+];
+const REMOTE = {
+  home: "/home/deploy",
+  fs: {
+    "/": LINUX_ROOT,
+    "/home": ["deploy"],
+    "/home/deploy": [".ssh", "apps", "backups", "logs"],
+    "/home/deploy/apps": ["api-pedidos", "panel-admin", "worker-colas"],
+    "/home/deploy/apps/api-pedidos": [".git", "migrations", "src", "tests"],
+    "/srv": ["git", "www"],
+    "/srv/www": ["landing", "tienda-web"],
+    "/root": "ERR",
+  },
+};
+const PROFILES = [
+  { name: "prod-api", detail: "deploy@10.0.4.12:22", uses: 2, ...REMOTE },
+  { name: "staging", detail: "deploy@staging.interno.lan:22", uses: 1, ...REMOTE },
+  { name: "raspberry-sensores", detail: "pi@192.168.1.40:2222", uses: 0, fail: "ssh: connect to host 192.168.1.40 port 2222: Connection timed out", ...REMOTE },
+];
+
+const SCENARIOS = {
+  wsl: [["multi", "Varias distros"], ["single", "Una distro"], ["none", "Sin distros"], ["loading", "Leyendo"], ["empty", "Sin subcarpetas"], ["nomatch", "Sin coincidencias"], ["error", "Error de lectura"], ["checking", "Comprobando"]],
+  ssh: [["profiles", "Paso 1 · perfiles"], ["noprofiles", "Sin perfiles"], ["connecting", "Conectando"], ["connected", "Conectado"], ["connfail", "Fallo de conexión"], ["checking", "Comprobando"]],
+};
+
+const ui = {
+  theme: "Cobalt2", fs: 13, dialog: "wsl", scenario: "multi",
+  distros: DISTROS, distro: 0,
+  profiles: PROFILES, step: 1, profile: 0,
+  conn: "ok",            // connecting | ok | fail (SSH paso 2)
+  dir: "", filter: "", sel: 0,
+  loading: false, submitting: false,
+};
+
+/* ---------- Utilidades ---------- */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const icon = (id, size = 16, cls = "") => `<svg width="${size}" height="${size}"${cls ? ` class="${cls}"` : ""}><use href="#${id}"/></svg>`;
+const hint = (k, l) => `<span class="hint"><kbd>${k}</kbd>${l}</span>`;
+
+/* Máquina sobre la que se navega */
+function machine() {
+  if (ui.dialog === "wsl") return ui.distros[ui.distro];
+  return ui.profiles[ui.profile];
+}
+const parentOf = (p) => p === "/" ? "/" : p.slice(0, p.lastIndexOf("/")) || "/";
+const baseOf = (p) => p === "/" ? "/" : p.slice(p.lastIndexOf("/") + 1);
+const join = (d, n) => d === "/" ? "/" + n : d + "/" + n;
+function exists(m, p) {
+  if (p === "/") return true;
+  const up = m.fs[parentOf(p)];
+  return Array.isArray(up) && up.includes(baseOf(p));
+}
+/* Lista: array, "ERR" (sin permiso) o "NOENT" */
+function listing(m, p) {
+  if (!exists(m, p)) return "NOENT";
+  return m.fs[p] ?? [];
+}
+function disp(p, home) {
+  if (p === home) return "~";
+  if (p.startsWith(home + "/")) return "~" + p.slice(home.length);
+  return p;
+}
+function matches() {
+  const m = machine(), l = listing(m, ui.dir);
+  if (!Array.isArray(l)) return [];
+  const f = ui.filter.toLowerCase();
+  return l.map((name) => ({ name, at: f ? name.toLowerCase().indexOf(f) : 0 }))
+    .filter((x) => x.at >= 0)
+    .sort((a, b) => (a.name.startsWith(".") - b.name.startsWith(".")) || (f ? a.at - b.at : 0));
+}
+function inputValue() {
+  const home = machine().home;
+  const d = disp(ui.dir, home);
+  return (d.endsWith("/") ? d : d + "/") + ui.filter;
+}
+/* Ruta que se añadiría: la coincidencia exacta del filtro o la carpeta actual */
+function target() {
+  const l = listing(machine(), ui.dir);
+  if (ui.filter && Array.isArray(l) && l.includes(ui.filter)) return join(ui.dir, ui.filter);
+  return ui.dir;
+}
+function ready() {
+  if (ui.dialog === "wsl") return ui.distros.length > 0 && !ui.loading;
+  return ui.step === 2 && ui.conn === "ok" && !ui.loading;
+}
+
+/* ---------- Pintado ---------- */
+function renderHeader() {
+  const wsl = ui.dialog === "wsl";
+  const sub = wsl
+    ? "Elige la distro y la carpeta raíz del proyecto"
+    : ui.step === 1 ? "Elige con qué perfil conectar" : "Elige la carpeta remota del proyecto";
+  const steps = wsl ? "" : `<div class="steps">
+      ${ui.step === 1
+        ? `<span class="step on"><i>1</i>Perfil</span>`
+        : `<button class="step done" data-act="back" title="Volver a los perfiles · Esc"><i>✓</i>Perfil</button>`}
+      ${icon("i-chev", 10)}
+      <span class="step${ui.step === 2 ? " on" : ""}"><i>2</i>Carpeta</span>
+    </div>`;
+  return `<header class="mh">
+      <div class="mbadge">${icon(wsl ? "i-wsl" : "i-server", 18)}</div>
+      <div class="mt"><b>${wsl ? "Añadir proyecto WSL" : "Añadir proyecto SSH"}</b><span>${sub}</span></div>
+      ${steps}
+      <button class="icon-btn" data-act="close" data-tip="Cerrar · Esc">${icon("i-close", 14)}</button>
+    </header>`;
+}
+
+function renderDistros() {
+  if (!ui.distros.length) return "";
+  if (ui.distros.length === 1) {
+    const d = ui.distros[0];
+    return `<div class="ctx"><span class="lbl">Distro</span><span class="pill fixed">${icon(d.icon, 14)}${d.name}</span></div>`;
+  }
+  return `<div class="ctx" role="radiogroup" aria-label="Distro"><span class="lbl">Distro</span>${ui.distros.map((d, i) =>
+    `<button class="pill${i === ui.distro ? " on" : ""}" role="radio" aria-checked="${i === ui.distro}" data-act="distro" data-i="${i}">${icon(d.icon, 14)}${d.name}</button>`).join("")}
+    <span class="hint" style="margin-left:auto"><kbd>alt+←→</kbd></span></div>`;
+}
+
+function renderHost() {
+  const p = machine();
+  const state = { connecting: ["connecting", "Conectando…"], ok: ["ok", "Conectado"], fail: ["fail", "Sin conexión"] }[ui.conn];
+  return `<div class="ctx"><div class="host">${icon("i-server", 15)}<b>${esc(p.name)}</b><code>${esc(p.detail)}</code>
+      <span class="conn ${state[0]}"><i class="dot"></i>${state[1]}</span>
+      <button class="btn ghost sm" data-act="back" data-tip="Volver a los perfiles · Esc">Cambiar</button></div></div>`;
+}
+
+function renderCrumbs() {
+  const m = machine();
+  const parts = [];
+  parts.push({ label: "/", path: "/" });
+  let rest = ui.dir;
+  if (ui.dir === m.home || ui.dir.startsWith(m.home + "/")) {
+    parts.push({ label: icon("i-home", 12) + "~", path: m.home });
+    rest = ui.dir.slice(m.home.length);
+  }
+  let acc = parts[parts.length - 1].path;
+  for (const seg of rest.split("/").filter(Boolean)) {
+    acc = join(acc, seg);
+    parts.push({ label: esc(seg), path: acc });
+  }
+  return parts.map((c, i) => {
+    const cur = i === parts.length - 1;
+    const sep = i > 0 ? `<span class="sep">${icon("i-chev", 10)}</span>` : "";
+    return sep + (cur
+      ? `<span class="crumb cur">${c.label}</span>`
+      : `<button class="crumb" data-act="nav" data-path="${esc(c.path)}">${c.label}</button>`);
+  }).join("");
+}
+
+function placeholder(ico, text, small = "", err = false, extra = "") {
+  const spin = ico === "i-loader" ? "spin" : "";
+  return `<div class="ph${err ? " err" : ""}"><div class="ring">${icon(ico, 20, spin)}</div><div>${text}</div>${small ? `<small>${small}</small>` : ""}${extra}</div>`;
+}
+
+function renderList() {
+  const m = machine();
+  if (ui.dialog === "ssh" && ui.conn === "connecting")
+    return placeholder("i-loader", `Conectando con <b>${esc(m.name)}</b>…`, "Si hace falta, te pedirá la contraseña o la passphrase.");
+  if (ui.dialog === "ssh" && ui.conn === "fail")
+    return placeholder("i-alert-c", "No se pudo conectar", esc(m.fail), true,
+      `<button class="btn secondary sm" data-act="retry">${icon("i-restart", 13)}Reintentar</button>`);
+  if (ui.loading) return placeholder("i-loader", "Leyendo carpetas…");
+  const l = listing(m, ui.dir);
+  if (l === "ERR") return placeholder("i-alert-c", "No se puede leer la carpeta", `Permiso denegado: ${esc(ui.dir)}`, true);
+  if (l === "NOENT") return placeholder("i-alert-c", "La carpeta no existe", esc(ui.dir), true);
+  const list = matches();
+  if (!list.length) {
+    return ui.filter
+      ? placeholder("i-search", `Ninguna subcarpeta coincide con «${esc(ui.filter)}»`, "Ctrl+Enter añade la carpeta actual")
+      : placeholder("i-folder", "Sin subcarpetas", "Enter añade esta carpeta");
+  }
+  ui.sel = Math.min(ui.sel, list.length - 1);
+  const f = ui.filter.length;
+  return list.map((x, i) => {
+    const sel = i === ui.sel;
+    const name = f ? esc(x.name.slice(0, x.at)) + "<mark>" + esc(x.name.slice(x.at, x.at + f)) + "</mark>" + esc(x.name.slice(x.at + f)) : esc(x.name);
+    return `<button class="dir${sel ? " sel" : ""}${x.name.startsWith(".") ? " hidden" : ""}" data-act="enter" data-i="${i}" tabindex="-1">
+        ${icon(sel ? "i-folder-open" : "i-folder", 15)}<span class="name">${name}</span>
+        <span class="go"><kbd>tab</kbd>${icon("i-chev", 11)}</span></button>`;
+  }).join("");
+}
+
+function renderBrowser() {
+  const m = machine();
+  const showCrumbs = ready();
+  const fieldLabel = ui.dialog === "wsl" ? "Carpeta en " + m.name : "Carpeta remota";
+  const t = target();
+  const name = baseOf(t) === "/" ? m.name : baseOf(t);
+  return `<div class="fb">
+      <label class="field">${icon("i-folder", 15)}<input id="path" aria-label="${esc(fieldLabel)}" spellcheck="false" autocomplete="off"
+        value="${esc(ready() ? inputValue() : "")}" placeholder="${ready() ? "" : "Esperando la carpeta de inicio…"}" ${ready() ? "" : "disabled"}>
+        <kbd>alt+↑</kbd></label>
+      <div class="crumbs">${showCrumbs ? renderCrumbs() : ""}</div>
+      <div class="dirs" id="dirs">${renderList()}</div>
+    </div>
+    <div class="target" style="${ready() ? "" : "visibility:hidden"}">Se añadirá <code>${esc(disp(t, m.home))}</code><span class="as">como <b>${esc(name)}</b></span></div>`;
+}
+
+function renderProfiles() {
+  const cards = ui.profiles.map((p, i) => `<button class="prof${i === ui.profile ? " sel" : ""}" data-act="profile" data-i="${i}">
+      <span class="ico">${icon("i-server", 17)}</span>
+      <span class="txt"><b>${esc(p.name)}</b><code>${esc(p.detail)}</code></span>
+      <span class="meta">${p.uses ? `<span class="uses">${p.uses} proyecto${p.uses > 1 ? "s" : ""}</span>` : ""}<kbd class="enter">enter</kbd></span>
+    </button>`).join("");
+  const n = ui.profiles.length;
+  const create = `<button class="prof new${ui.profile === n ? " sel" : ""}" data-act="profile" data-i="${n}">
+      <span class="ico">${icon("i-plus", 16)}</span>
+      <span class="txt"><b>Nuevo perfil SSH…</b><span>Asistente paso a paso · lee ~/.ssh/config</span></span>
+      <span class="meta"><kbd class="enter">enter</kbd></span></button>`;
+  if (!n) {
+    return `<div class="empty"><div class="ring">${icon("i-key", 20)}</div><b>Aún no tienes perfiles SSH</b>
+        <span>Crea uno con el asistente: puede partir de un host de <code>~/.ssh/config</code>.</span></div>
+      <div class="profiles" style="margin-top:var(--s2)">${create}</div>`;
+  }
+  return `<div class="profiles">${cards}${create}</div>
+    <div class="note">${icon("i-info", 14)}<span>Al seguir se conecta para elegir la carpeta; si hace falta, te pedirá la contraseña o la passphrase. Un mismo perfil sirve para varios proyectos.</span></div>`;
+}
+
+function renderFooter() {
+  const wsl = ui.dialog === "wsl";
+  const step1 = !wsl && ui.step === 1;
+  const creating = step1 && ui.profile === ui.profiles.length;
+  let hints, primary, sc, back, disabled = false;
+  if (step1) {
+    hints = hint("↑↓", "elegir");
+    primary = creating ? "Crear perfil…" : "Conectar";
+    sc = "enter"; back = "Cancelar";
+  } else {
+    hints = hint("↑↓", "elegir") + hint("tab", "entrar") + hint("alt+↑", "subir");
+    primary = ui.submitting ? `${icon("i-loader", 13, "spin")}Comprobando…` : "Añadir";
+    sc = ui.submitting ? "" : "ctrl+enter";
+    back = wsl ? "Cancelar" : "Atrás";
+    disabled = !ready() || ui.submitting;
+  }
+  return `<footer class="mf"><div class="hints">${hints}</div>
+      <button class="btn ghost" data-act="${wsl || step1 ? "close" : "back"}">${back}</button>
+      <button class="btn primary" data-act="primary" ${disabled ? "disabled" : ""}>${primary}${sc ? `<kbd>${sc}</kbd>` : ""}</button>
+    </footer>`;
+}
+
+function render() {
+  const wsl = ui.dialog === "wsl";
+  let body = "";
+  if (wsl) {
+    body = renderDistros() + (ui.distros.length
+      ? renderBrowser()
+      : `<div class="alert warn">${icon("i-alert", 15)}<span>No hay perfiles WSL en <code>config.toml</code>. Añade uno con <code>wsl.exe -d &lt;distro&gt;</code> en <a class="link" href="#" data-act="settings">Ajustes → Perfiles</a>.</span></div>`);
+  } else if (ui.step === 1) {
+    body = renderProfiles();
+  } else {
+    body = renderHost() + renderBrowser();
+  }
+  const active = document.activeElement?.id === "path";
+  /* La tarjeta se crea una vez: solo su contenido cambia (sin reanimar) */
+  let dlg = $("#veil .dlg");
+  if (!dlg) {
+    dlg = document.createElement("div");
+    dlg.className = "dlg"; dlg.setAttribute("role", "dialog"); dlg.setAttribute("aria-modal", "true");
+    $("#veil").append(dlg);
+  }
+  dlg.setAttribute("aria-label", wsl ? "Añadir proyecto WSL" : "Añadir proyecto SSH");
+  dlg.innerHTML = renderHeader() + body + renderFooter();
+  $("#dirs")?.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
+  const input = $("#path");
+  if (input && !input.disabled && (active || ui.focusPath)) {
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+  ui.focusPath = false;
+}
+
+/* ---------- Ajustes del panel de notas ---------- */
+function seg(el, items, cur, attr) {
+  $(el).innerHTML = items.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${String(k) === String(cur)}">${l}</button>`).join("");
+}
+function applyTheme(name) {
+  ui.theme = name;
+  const t = THEMES[name];
+  const root = document.documentElement;
+  root.dataset.dark = t.dark ? "1" : "0";
+  for (const [k, v] of Object.entries(t)) if (k !== "dark") root.style.setProperty("--" + k, v);
+}
+function applyNotes() {
+  seg("#themes", Object.keys(THEMES).map((n) => [n, n]), ui.theme, "theme");
+  seg("#sizes", [[12, "12"], [13, "13"], [15, "15"]], ui.fs, "size");
+  seg("#dialogs", [["wsl", "WSL"], ["ssh", "SSH"]], ui.dialog, "dialog");
+  seg("#scenarios", SCENARIOS[ui.dialog], ui.scenario, "scenario");
+}
+function applyScenario(s) {
+  clearTimeout(ui.timer);
+  ui.scenario = s;
+  ui.filter = ""; ui.sel = 0; ui.loading = false; ui.submitting = false;
+  if (ui.dialog === "wsl") {
+    ui.distros = s === "single" ? DISTROS.slice(0, 1) : s === "none" ? [] : DISTROS;
+    ui.distro = 0;
+    const m = ui.distros[0];
+    ui.dir = m ? m.home : "";
+    if (s === "loading") ui.loading = true;
+    if (s === "empty") ui.dir = "/home/juan/notas";
+    if (s === "nomatch") { ui.dir = "/home/juan/proyectos"; ui.filter = "kubern"; }
+    if (s === "error") ui.dir = "/root";
+    if (s === "checking") { ui.dir = "/home/juan/proyectos"; ui.filter = "SmartAgriHub"; ui.submitting = true; }
+    if (s === "multi") { ui.dir = "/home/juan/proyectos"; ui.sel = 4; }
+  } else {
+    ui.profiles = s === "noprofiles" ? [] : PROFILES;
+    ui.profile = 0;
+    ui.step = s === "profiles" || s === "noprofiles" ? 1 : 2;
+    ui.conn = s === "connecting" ? "connecting" : s === "connfail" ? "fail" : "ok";
+    if (s === "connfail") ui.profile = 2;
+    ui.dir = s === "checking" ? "/home/deploy/apps" : "/home/deploy";
+    if (s === "checking") { ui.filter = "api-pedidos"; ui.submitting = true; }
+  }
+  applyNotes();
+  render();
+}
+
+/* ---------- Acciones ---------- */
+let toastTimer;
+function toast(text) {
+  const el = $("#toast");
+  el.textContent = text; el.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+function navigate(path, select) {
+  ui.dir = path; ui.filter = ""; ui.sel = 0;
+  if (select) {
+    const i = matches().findIndex((x) => x.name === select);
+    if (i >= 0) ui.sel = i;
+  }
+  ui.focusPath = true;
+  render();
+}
+function descend(i = ui.sel) {
+  if (!ready()) return;
+  const x = matches()[i];
+  if (x) navigate(join(ui.dir, x.name));
+}
+function ascend() {
+  if (!ready() || ui.dir === "/") return;
+  if (ui.filter) { ui.filter = ""; render(); return; }
+  navigate(parentOf(ui.dir), baseOf(ui.dir));
+}
+function move(delta) {
+  if (ui.dialog === "ssh" && ui.step === 1) {
+    const n = ui.profiles.length + 1;
+    ui.profile = (ui.profile + delta + n) % n;
+  } else {
+    const n = matches().length;
+    if (!n) return;
+    ui.sel = Math.max(0, Math.min(n - 1, ui.sel + delta));
+  }
+  render();
+}
+function connect() {
+  if (ui.profile === ui.profiles.length) { toast("Abre el asistente de perfil SSH"); return; }
+  const p = machine();
+  ui.step = 2; ui.conn = "connecting"; ui.dir = p.home; ui.filter = ""; ui.sel = 0;
+  render();
+  clearTimeout(ui.timer);
+  ui.timer = setTimeout(() => {
+    ui.conn = p.fail ? "fail" : "ok";
+    ui.focusPath = true;
+    render();
+  }, 1400);
+}
+function back() {
+  clearTimeout(ui.timer);
+  if (ui.dialog === "ssh" && ui.step === 2) {
+    ui.step = 1; ui.submitting = false; render();
+    toast("Vuelve a los perfiles y corta la conexión");
+  } else {
+    toast("Cerraría el diálogo sin cambios");
+  }
+}
+function submit() {
+  if (!ready() || ui.submitting) return;
+  const l = listing(machine(), ui.dir);
+  if (!Array.isArray(l)) return;
+  const m = machine(), t = target();
+  ui.submitting = true; render();
+  clearTimeout(ui.timer);
+  ui.timer = setTimeout(() => {
+    ui.submitting = false; render();
+    const where = ui.dialog === "wsl" ? m.name : m.name;
+    toast(`Proyecto «${baseOf(t)}» añadido · ${where} · ${disp(t, m.home)}`);
+  }, 900);
+}
+function primary() {
+  if (ui.dialog === "ssh" && ui.step === 1) connect(); else submit();
+}
+function setDistro(i) {
+  if (i === ui.distro || !ui.distros[i]) return;
+  ui.distro = i;
+  const m = ui.distros[i];
+  ui.dir = m.home; ui.filter = ""; ui.sel = 0;
+  ui.loading = true; render();
+  clearTimeout(ui.timer);
+  ui.timer = setTimeout(() => { ui.loading = false; ui.focusPath = true; render(); }, 450);
+}
+
+document.addEventListener("click", (e) => {
+  const n = e.target.closest("[data-theme],[data-size],[data-dialog],[data-scenario],[data-act]");
+  if (!n) return;
+  if (n.dataset.theme) { applyTheme(n.dataset.theme); applyNotes(); return; }
+  if (n.dataset.size) { ui.fs = +n.dataset.size; document.documentElement.style.setProperty("--fs", ui.fs + "px"); applyNotes(); render(); return; }
+  if (n.dataset.dialog) { ui.dialog = n.dataset.dialog; applyScenario(SCENARIOS[ui.dialog][0][0]); return; }
+  if (n.dataset.scenario) { applyScenario(n.dataset.scenario); return; }
+  e.preventDefault();
+  const i = +n.dataset.i;
+  switch (n.dataset.act) {
+    case "close": toast("Cerraría el diálogo sin cambios"); break;
+    case "back": back(); break;
+    case "primary": primary(); break;
+    case "distro": setDistro(i); break;
+    case "nav": navigate(n.dataset.path); break;
+    case "enter": descend(i); break;
+    case "profile": if (ui.profile === i) connect(); else { ui.profile = i; render(); } break;
+    case "retry": connect(); break;
+    case "settings": toast("Abriría Ajustes → Perfiles"); break;
+  }
+});
+
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "path") return;
+  const m = machine();
+  let v = e.target.value;
+  if (v === "~" || v.startsWith("~/")) v = m.home + v.slice(1);
+  const idx = v.lastIndexOf("/");
+  if (idx < 0) { ui.filter = v; ui.sel = 0; render(); return; }
+  ui.dir = v.slice(0, idx) || "/";
+  ui.filter = v.slice(idx + 1);
+  ui.sel = 0;
+  render();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest?.(".notes")) return;
+  const k = e.key;
+  if (k === "ArrowDown" && !e.altKey) { e.preventDefault(); move(1); }
+  else if (k === "ArrowUp" && e.altKey) { e.preventDefault(); ascend(); }
+  else if (k === "ArrowUp") { e.preventDefault(); move(-1); }
+  else if (k === "Tab" && !e.shiftKey && !(ui.dialog === "ssh" && ui.step === 1)) { e.preventDefault(); descend(); }
+  else if (k === "Enter" && e.ctrlKey) { e.preventDefault(); primary(); }
+  else if (k === "Enter") {
+    e.preventDefault();
+    if (ui.dialog === "ssh" && ui.step === 1) connect();
+    else if (matches().length && !ui.filter) descend();
+    else submit();
+  }
+  else if (k === "Escape") { e.preventDefault(); back(); }
+  else if (ui.dialog === "wsl" && e.altKey && (k === "ArrowLeft" || k === "ArrowRight")) {
+    e.preventDefault();
+    const n = ui.distros.length;
+    if (n > 1) setDistro((ui.distro + (k === "ArrowRight" ? 1 : n - 1)) % n);
+  }
+});
+
+/* Tooltips */
+document.addEventListener("mouseover", (e) => {
+  const n = e.target.closest("[data-tip]");
+  const tip = $("#tip");
+  if (!n) { tip.classList.remove("show"); return; }
+  tip.textContent = n.dataset.tip;
+  const r = n.getBoundingClientRect();
+  tip.style.left = Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2) + "px";
+  tip.style.top = r.bottom + 6 + "px";
+  tip.classList.add("show");
+});
+
+applyTheme(ui.theme);
+applyScenario("multi");
+ui.focusPath = true; render();
+</script>
+</body>
+</html>

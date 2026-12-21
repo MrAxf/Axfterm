@@ -330,7 +330,7 @@ impl AppModel {
                 })
                 .await;
             this.update(cx, |model, cx| match result {
-                Ok(_) => model.notify_info(format!("«{label}» {verb}"), None, None, cx),
+                Ok(_) => model.notify_success(format!("«{label}» {verb}"), None, cx),
                 Err(error) => model.notify_warning(lifecycle_error(&label, &error), cx),
             })
             .ok();
@@ -361,7 +361,7 @@ impl AppModel {
                 })
                 .await;
             this.update(cx, |model, cx| match result {
-                Ok(_) => model.notify_info(format!("Stack «{stack}» {verb}"), None, None, cx),
+                Ok(_) => model.notify_success(format!("Stack «{stack}» {verb}"), None, cx),
                 Err(error) => model.notify_warning(lifecycle_error(&stack, &error), cx),
             })
             .ok();

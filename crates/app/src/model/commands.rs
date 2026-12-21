@@ -143,6 +143,7 @@ impl AppModel {
             return;
         }
         self.acknowledge_tab(tab);
+        self.read_tab_notices(tab, cx);
         self.ensure_terminal(tab, true, window, cx);
         if let Some(terminal) = self.workspace.tab(tab).map(|tab| tab.terminal_id) {
             cx.emit(ModelEvent::FocusTerminal(terminal));

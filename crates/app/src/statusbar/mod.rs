@@ -20,6 +20,7 @@ use axf_ui::{brand, icons, theme};
 
 use crate::actions::{OpenConfig, ToggleNotifications};
 use crate::model::AppModel;
+use crate::model::NoticeTone;
 use agents::AgentsPeek;
 
 /// Datos de la terminal enfocada.
@@ -245,7 +246,7 @@ fn config_item(cx: &App) -> AnyElement {
 }
 
 /// Campana de notificaciones con el número de avisos sin leer.
-fn notifications_item(unread: usize, errors: bool, cx: &App) -> AnyElement {
+fn notifications_item(unread: usize, tone: Option<NoticeTone>, cx: &App) -> AnyElement {
     let metrics = theme::metrics(cx);
     let ui = theme::tokens(cx);
     let tooltip = match unread {
@@ -254,10 +255,11 @@ fn notifications_item(unread: usize, errors: bool, cx: &App) -> AnyElement {
         count => format!("Notificaciones · {count} sin leer"),
     };
     let tooltip = crate::titlebar::tooltip(&tooltip, "notifications.toggle", cx);
-    let (fill, text) = if errors {
-        (ui.danger, ui.danger_text)
-    } else {
-        (ui.accent, ui.accent_text)
+    // El tono más grave de lo no leído: error, luego atención.
+    let (fill, text) = match tone {
+        Some(NoticeTone::Error) => (ui.danger, ui.danger_text),
+        Some(NoticeTone::Attention) => (ui.warning, ui.warning_text),
+        _ => (ui.accent, ui.accent_text),
     };
     item(
         "status-notifications",
@@ -300,9 +302,9 @@ impl Render for StatusBarView {
         let agents = self.render_agents(cx);
         let context = self.render_context(cx);
         let config_error = self.model.read(cx).config_error.is_some();
-        let (unread, unread_errors) = {
+        let (unread, unread_tone) = {
             let log = &self.model.read(cx).notice_log;
-            (log.unread(), log.has_unread_errors())
+            (log.unread(), log.unread_tone())
         };
         let gap = metrics.canvas_gap();
 
@@ -354,7 +356,7 @@ impl Render for StatusBarView {
                     .pr(gap)
                     .gap(metrics.spacing_xxs())
                     .when(config_error, |this| this.child(config_item(cx)))
-                    .child(notifications_item(unread, unread_errors, cx)),
+                    .child(notifications_item(unread, unread_tone, cx)),
             )
     }
 }

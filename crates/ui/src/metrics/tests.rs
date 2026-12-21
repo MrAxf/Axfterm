@@ -73,7 +73,10 @@ fn tab_widths_compress_from_a_fixed_max_to_a_min() {
     assert!(large.tab_icon() > metrics.tab_icon());
     assert_eq!(metrics.tab_drop_edge_ratio(), 0.25);
     assert!(metrics.tab_insert_width() >= metrics.hairline());
-    assert_eq!(metrics.toast_width(), px(28.0 * 12.0));
+    assert_eq!(metrics.toast_width(), px(26.0 * 12.0));
+    assert!(metrics.toast_peek() > px(0.0));
+    assert!(metrics.notice_icon(false) > metrics.notice_icon(true));
+    assert!(metrics.toast_life() >= metrics.hairline());
     assert!(large.toast_width() > metrics.toast_width());
 }
 
@@ -189,6 +192,52 @@ fn rails_and_cards_scale_with_the_font() {
     assert!(large.rail_width() > small.rail_width());
     assert!(small.rail_width() > small.rail_button());
     assert!(large.sidebar_card_height() > small.sidebar_card_height());
-    assert!(small.notifications_max_height(px(2000.0)) <= px(12.0 * 30.0));
+    assert!(small.notifications_max_height(px(2000.0)) <= px(12.0 * 32.0));
     assert!(small.notifications_max_height(px(10.0)) >= small.control_height_md() * 3.0);
+}
+
+#[test]
+fn the_step_badge_leaves_the_same_gap_above_and_below() {
+    for scale in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
+        for font in [11.0_f32, 12.0, 13.0, 15.0, 17.0, 20.0] {
+            let metrics = UiMetrics::scaled(font, 1.0, scale);
+            let (pill, badge) = metrics.step_pill();
+            let pill = f32::from(pill) * scale;
+            let badge = f32::from(badge) * scale;
+            let border = scale.round().max(1.0);
+            for value in [pill, badge] {
+                assert!(
+                    (value - value.round()).abs() < 1e-3,
+                    "{font}@{scale}: {value}"
+                );
+            }
+            let gap = pill - badge - 2.0 * border;
+            assert!(
+                gap > 0.0 && (gap / 2.0).fract().abs() < 1e-3,
+                "{font}@{scale}: {gap}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_status_dot_sits_centred_on_the_physical_grid() {
+    for font in [11.0, 12.0, 13.0, 14.0, 15.0, 17.0, 20.0] {
+        for display in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let metrics = UiMetrics::scaled(font, 1.0, display);
+            let (lane, dot) = metrics.status_dot_lane();
+            let lane = f32::from(lane) * display;
+            let dot = f32::from(dot) * display;
+            assert!(
+                (lane - lane.round()).abs() < 1e-3,
+                "carril {lane} ({font}, {display})"
+            );
+            assert!(
+                (dot - dot.round()).abs() < 1e-3,
+                "punto {dot} ({font}, {display})"
+            );
+            assert_eq!((lane.round() - dot.round()) % 2.0, 0.0);
+            assert!(dot < lane);
+        }
+    }
 }

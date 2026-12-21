@@ -26,6 +26,8 @@ pub(crate) use remote::SshSource;
 /// Textos del explorador remoto.
 const TEXTS: BrowserTexts = BrowserTexts {
     starting: "Conectando…",
+    starting_detail: Some("Si hace falta, te pedirá la contraseña o la passphrase."),
+    unavailable: "No se pudo conectar",
     field_label: "Carpeta remota",
 };
 
@@ -148,7 +150,8 @@ impl SshDialog {
             return;
         };
         self.error = None;
-        let browser = cx.new(|cx| FolderBrowser::new(source, TEXTS, None, window, cx));
+        let root_name = choice.id.to_string();
+        let browser = cx.new(|cx| FolderBrowser::new(source, TEXTS, root_name, None, window, cx));
         let profile = choice.id.clone();
         let subscription = cx.subscribe(&browser, move |_, _, event, cx| {
             let FolderBrowserEvent::Submit(root) = event;

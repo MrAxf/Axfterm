@@ -113,6 +113,7 @@ const SCENES: &[(&str, Scene)] = &[
     ),
     ("link-hints", Scene::Hook(WorkspaceView::studio_link_hints)),
     ("find", Scene::Hook(WorkspaceView::studio_find)),
+    ("wsl-dialog", Scene::Hook(WorkspaceView::studio_wsl_dialog)),
     ("ssh-dialog", Scene::Hook(WorkspaceView::studio_ssh_dialog)),
     (
         "ssh-dialog-folders",
@@ -121,6 +122,18 @@ const SCENES: &[(&str, Scene)] = &[
     (
         "ssh-wizard-origin",
         Scene::Hook(WorkspaceView::studio_ssh_wizard_origin),
+    ),
+    (
+        "ssh-wizard-connection",
+        Scene::Hook(WorkspaceView::studio_ssh_wizard_connection),
+    ),
+    (
+        "ssh-wizard-font-12",
+        Scene::Hook(WorkspaceView::studio_ssh_wizard_font_12),
+    ),
+    (
+        "ssh-wizard-font-17",
+        Scene::Hook(WorkspaceView::studio_ssh_wizard_font_17),
     ),
     (
         "ssh-wizard-key",
@@ -145,6 +158,11 @@ const SCENES: &[(&str, Scene)] = &[
     (
         "notifications",
         Scene::Hook(WorkspaceView::studio_notifications),
+    ),
+    ("toasts", Scene::Hook(WorkspaceView::studio_toasts)),
+    (
+        "toasts-expanded",
+        Scene::Hook(WorkspaceView::studio_toasts_expanded),
     ),
     // Cambian la fuente del terminal: siempre al final.
     ("ligatures", Scene::Hook(WorkspaceView::studio_ligatures)),

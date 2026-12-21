@@ -142,8 +142,26 @@ impl WorkspaceView {
     /// Popover de notificaciones abierto con avisos de ejemplo.
     pub(crate) fn studio_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.model
-            .update(cx, |model, cx| model.studio_seed_notices(cx));
+            .update(cx, |model, cx| model.studio_seed_notices(true, cx));
         self.toggle_notifications(window, cx);
+    }
+
+    /// Pila de avisos flotantes plegada.
+    pub(crate) fn studio_toasts(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.model
+            .update(cx, |model, cx| model.studio_seed_notices(false, cx));
+    }
+
+    /// Pila de avisos desplegada, como con el ratón encima.
+    pub(crate) fn studio_toasts_expanded(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.model
+            .update(cx, |model, cx| model.studio_seed_notices(false, cx));
+        self.toasts
+            .update(cx, |toasts, cx| toasts.studio_expand(cx));
     }
 
     /// Abre el panel de ajustes (si no lo está) en una sección.
@@ -183,6 +201,17 @@ impl WorkspaceView {
         self.model.update(cx, |model, cx| {
             model.studio_appearance(theme, font_size, cx)
         });
+    }
+
+    /// Diálogo «Añadir proyecto WSL» con dos distros sobre carpetas falsas
+    /// (sin lanzar `wsl.exe`).
+    pub(crate) fn studio_wsl_dialog(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let distros = vec!["Ubuntu-24.04".to_owned(), "Debian".to_owned()];
+        let source: std::sync::Arc<dyn crate::folder_browser::FolderSource> =
+            std::sync::Arc::new(crate::studio::fixture::StudioFolders);
+        let dialog =
+            cx.new(|cx| crate::wsl_dialog::WslDialog::with_source(distros, source, window, cx));
+        self.show_wsl_dialog(dialog, window, cx);
     }
 
     /// Diálogo «Añadir proyecto SSH» con los perfiles de muestra.
@@ -227,7 +256,36 @@ impl WorkspaceView {
         self.studio_ssh_wizard(crate::ssh_wizard::StudioStep::Origin, window, cx);
     }
 
-    /// Asistente de perfil SSH en el paso de la clave privada.
+    /// Asistente de perfil SSH en el paso de conexión, con un host que no vale.
+    pub(crate) fn studio_ssh_wizard_connection(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.studio_ssh_wizard(crate::ssh_wizard::StudioStep::ConnectionError, window, cx);
+    }
+
+    /// Asistente en el paso de conexión con fuente 12 (píldoras de paso).
+    pub(crate) fn studio_ssh_wizard_font_12(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.studio_appearance("One Dark", 12.0, cx);
+        self.studio_ssh_wizard_connection(window, cx);
+    }
+
+    /// Asistente en el paso de conexión con fuente 17 (píldoras de paso).
+    pub(crate) fn studio_ssh_wizard_font_17(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.studio_appearance("One Dark", 17.0, cx);
+        self.studio_ssh_wizard_connection(window, cx);
+    }
+
+    /// Asistente de perfil SSH en el paso de identidad (clave y nombre).
     pub(crate) fn studio_ssh_wizard_key(
         &mut self,
         window: &mut Window,

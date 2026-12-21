@@ -48,7 +48,9 @@ pub(crate) use containers::LifecycleCommand;
 use control::ControlHost;
 use git::GitHost;
 pub(crate) use git::{BranchChoice, GitLoad};
-pub(crate) use notices::{LoggedNotice, Notice, NoticeLog};
+pub(crate) use notices::{
+    LiveNotice, LoggedNotice, Notice, NoticeAction, NoticeAgent, NoticeLog, NoticeTone,
+};
 use persist::Persist;
 pub(crate) use ports::PortOwner;
 use ports::ProcessDirectory;
@@ -124,13 +126,16 @@ pub(crate) struct AppModel {
     pub(crate) agents: AgentHost,
     /// Cuota de suscripción leída de disco, por agente.
     quotas: HashMap<axf_agents::AgentKind, axf_agents::Quota>,
-    /// Avisos visibles.
-    pub(crate) notices: Vec<Notice>,
+    /// Avisos flotantes, el más reciente primero.
+    pub(crate) notices: Vec<LiveNotice>,
+    /// La cuenta atrás de los avisos flotantes está en pausa.
+    notices_paused: bool,
+    /// Hay una tarea que hace caducar los avisos flotantes.
+    notice_ticker: bool,
     /// Historial de avisos para el popover de notificaciones.
     pub(crate) notice_log: NoticeLog,
     /// Último error de recarga de `config.toml` (se conserva la config válida).
     pub(crate) config_error: Option<String>,
-    next_notice: u64,
     persist: Persist,
     /// Carpetas pendientes de abrir cuando exista la ventana.
     pending_folders: Vec<std::path::PathBuf>,
@@ -205,9 +210,10 @@ impl AppModel {
             agents,
             quotas: HashMap::new(),
             notices: Vec::new(),
+            notices_paused: false,
+            notice_ticker: false,
             notice_log: NoticeLog::default(),
             config_error: None,
-            next_notice: 0,
             persist: Persist::new(startup.save_session),
             pending_folders: startup.open_folders,
             busy_tabs: HashSet::new(),

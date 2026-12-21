@@ -95,8 +95,9 @@ impl AppModel {
                 Ok(None) => {}
                 Err(error) => {
                     self.config_error = Some(error.to_string());
-                    self.notify_warning(
-                        format!("No se pudieron aplicar los cambios de config.toml: {error}"),
+                    self.notify_config_error(
+                        "config.toml no es válido",
+                        Some(format!("{error}. Se usa la última configuración válida.")),
                         cx,
                     );
                 }

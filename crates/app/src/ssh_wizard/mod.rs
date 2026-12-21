@@ -1,10 +1,10 @@
-//! Asistente «Nuevo perfil SSH», en un modal paso a paso: origen (a mano o
-//! un `Host` de `~/.ssh/config`) → host → usuario → puerto → clave privada →
-//! nombre → resumen.
+//! Asistente «Nuevo perfil SSH», en un modal de cuatro pasos: origen (a mano
+//! o un `Host` de `~/.ssh/config`) → conexión (host, usuario y puerto) →
+//! identidad (clave privada y nombre) → resumen.
 //!
-//! Teclado: ↑/↓ eligen en la lista de origen, Enter avanza, Esc retrocede
-//! (en el primer paso cierra) y Ctrl+Enter guarda desde cualquier paso si
-//! todo es válido. El asistente no escribe nada: emite
+//! Teclado: ↑/↓ eligen en la lista de origen, Tab/Shift+Tab pasan de campo,
+//! Enter valida el paso y avanza, Esc retrocede (en el primer paso cierra) y
+//! Ctrl+Enter guarda desde cualquier paso si todo es válido. El asistente no escribe nada: emite
 //! [`SshWizardEvent::Save`] con el perfil y quien lo abrió decide dónde va
 //! (`config.toml` directamente o el borrador de Ajustes). Solo se guarda la
 //! ruta de la clave; la passphrase se pide al conectar.
@@ -19,7 +19,7 @@ use axf_ui::gpui::{
     ScrollHandle, Window,
 };
 
-use steps::{Fields, Step};
+use steps::{Field, Fields, Invalid, Step};
 
 /// Eventos hacia quien abrió el asistente.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,6 +55,9 @@ pub(crate) struct SshWizard {
     /// Nombre propuesto la última vez (el host): sigue al host mientras el
     /// usuario no lo cambie.
     proposed_name: String,
+    /// Campo que no vale en el paso actual (se pinta en rojo con su motivo).
+    invalid: Option<Invalid>,
+    /// Error al guardar (lo fija quien guarda).
     error: Option<String>,
     /// Guardado en curso (lo fija quien guarda).
     saving: bool,
@@ -112,14 +115,14 @@ impl SshWizard {
         // Enter y Ctrl+Enter no se escuchan como `PressEnter`: un campo de
         // una línea propaga la tecla y llega como `Advance`/`Confirm`.
         // Atender las dos cosas avanzaba dos pasos.
-        let mut field = |placeholder: &'static str, cx: &mut Context<'_, Self>| {
-            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
+        let mut input = |field: Field, cx: &mut Context<'_, Self>| {
+            cx.new(|cx| InputState::new(window, cx).placeholder(field.info().placeholder))
         };
-        let host = field("prod.example.com, 10.0.0.5 o un alias", cx);
-        let user = field("deploy", cx);
-        let port = field("22", cx);
-        let identity = field("~/.ssh/id_ed25519", cx);
-        let name = field("Producción", cx);
+        let host = input(Field::Host, cx);
+        let user = input(Field::User, cx);
+        let port = input(Field::Port, cx);
+        let identity = input(Field::Identity, cx);
+        let name = input(Field::Name, cx);
         Self {
             step: Step::Origin,
             config,
@@ -132,6 +135,7 @@ impl SshWizard {
             identity,
             name,
             proposed_name: String::new(),
+            invalid: None,
             error: None,
             saving: false,
             focus: cx.focus_handle(),
@@ -194,32 +198,70 @@ impl SshWizard {
         }
     }
 
-    fn input_of(&self, step: Step) -> Option<&Entity<InputState>> {
-        match step {
-            Step::Host => Some(&self.host),
-            Step::User => Some(&self.user),
-            Step::Port => Some(&self.port),
-            Step::Identity => Some(&self.identity),
-            Step::Name => Some(&self.name),
-            Step::Origin | Step::Summary => None,
+    fn input_of(&self, field: Field) -> &Entity<InputState> {
+        match field {
+            Field::Host => &self.host,
+            Field::User => &self.user,
+            Field::Port => &self.port,
+            Field::Identity => &self.identity,
+            Field::Name => &self.name,
         }
     }
 
-    /// Enfoca el control del paso actual.
+    /// Primer paso que se muestra: una edición no tiene origen.
+    fn first_step(&self) -> Step {
+        if self.editing.is_some() {
+            Step::Connection
+        } else {
+            Step::Origin
+        }
+    }
+
+    /// Enfoca el campo que falla o, si no, el primero del paso.
     pub(crate) fn focus_step(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        match self.input_of(self.step).cloned() {
-            Some(input) => input.update(cx, |input, cx| {
-                input.focus(window, cx);
-                input.select_all(window, cx);
-            }),
+        let field = self
+            .invalid
+            .as_ref()
+            .map(|invalid| invalid.field)
+            .filter(|field| field.step() == self.step)
+            .or_else(|| self.step.fields().first().copied());
+        match field {
+            Some(field) => self.focus_field(field, window, cx),
             None => window.focus(&self.focus, cx),
         }
     }
 
+    fn focus_field(&self, field: Field, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.input_of(field).clone().update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+    }
+
+    /// Tab/Shift+Tab: siguiente o anterior campo del paso, en círculo.
+    fn cycle_field(&mut self, delta: isize, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let fields = self.step.fields();
+        if fields.is_empty() {
+            return;
+        }
+        let current = fields.iter().position(|field| {
+            self.input_of(*field)
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        });
+        let next = match current {
+            Some(index) => (index as isize + delta).rem_euclid(fields.len() as isize) as usize,
+            None => 0,
+        };
+        self.focus_field(fields[next], window, cx);
+    }
+
     fn go(&mut self, step: Step, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.step = step;
+        self.invalid = None;
         self.error = None;
-        if step == Step::Name {
+        if step == Step::Identity {
             // El nombre propuesto es el host: casi siempre basta.
             let current = self.name.read(cx).value().trim().to_owned();
             if current.is_empty() || current == self.proposed_name {
@@ -236,6 +278,35 @@ impl SshWizard {
         cx.notify();
     }
 
+    /// Vuelve a un paso ya hecho (píldora o fila del resumen) y enfoca
+    /// `field` si se indica.
+    fn revisit(
+        &mut self,
+        step: Step,
+        field: Option<Field>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.saving {
+            return;
+        }
+        self.go(step, window, cx);
+        if let Some(field) = field {
+            self.focus_field(field, window, cx);
+        }
+    }
+
+    /// Marca `invalid` y lleva el foco a su campo.
+    fn show_invalid(&mut self, invalid: Invalid, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let step = invalid.field.step();
+        if step != self.step {
+            self.go(step, window, cx);
+        }
+        self.invalid = Some(invalid);
+        self.focus_step(window, cx);
+        cx.notify();
+    }
+
     /// Enter: valida el paso y pasa al siguiente; en el resumen, guarda.
     fn advance(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         match self.step {
@@ -245,9 +316,8 @@ impl SshWizard {
                 return;
             }
             step => {
-                if let Err(error) = steps::check(step, &self.fields(cx)) {
-                    self.error = Some(error);
-                    cx.notify();
+                if let Err(invalid) = steps::check(step, &self.fields(cx)) {
+                    self.show_invalid(invalid, window, cx);
                     return;
                 }
             }
@@ -277,11 +347,10 @@ impl SshWizard {
     /// Esc: paso anterior; en el primero (o en el resumen de una edición
     /// sin pasos previos que mirar), cierra.
     fn back(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let first = if self.editing.is_some() {
-            Step::Host
-        } else {
-            Step::Origin
-        };
+        if self.saving {
+            return;
+        }
+        let first = self.first_step();
         match self.step.previous().filter(|_| self.step != first) {
             Some(previous) => self.go(previous, window, cx),
             None => cx.emit(SshWizardEvent::Cancel),
@@ -295,11 +364,7 @@ impl SshWizard {
         }
         match steps::build_profile(&self.fields(cx), &self.config, self.editing.as_ref()) {
             Ok(profile) => cx.emit(SshWizardEvent::Save(profile)),
-            Err((step, error)) => {
-                self.go(step, window, cx);
-                self.error = Some(error);
-                cx.notify();
-            }
+            Err(invalid) => self.show_invalid(invalid, window, cx),
         }
     }
 
@@ -337,7 +402,7 @@ impl SshWizard {
                 let path = path.display().to_string();
                 this.identity
                     .update(cx, |input, cx| input.set_value(path, window, cx));
-                this.focus_step(window, cx);
+                this.focus_field(Field::Identity, window, cx);
             })
             .ok();
         })
@@ -350,6 +415,8 @@ impl SshWizard {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum StudioStep {
     Origin,
+    /// Conexión con un host que no vale (para ver el error).
+    ConnectionError,
     Identity,
     Summary,
 }
@@ -377,6 +444,18 @@ impl SshWizard {
             StudioStep::Origin => {
                 self.origin_cursor = 2;
                 self.go(Step::Origin, window, cx);
+            }
+            StudioStep::ConnectionError => {
+                self.set_fields(
+                    &Fields {
+                        host: "ci@build-box".into(),
+                        ..fields
+                    },
+                    window,
+                    cx,
+                );
+                self.go(Step::Connection, window, cx);
+                self.advance(window, cx);
             }
             StudioStep::Identity => {
                 self.set_fields(&fields, window, cx);

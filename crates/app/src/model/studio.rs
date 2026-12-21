@@ -2,7 +2,10 @@
 
 use axf_ui::gpui::{Context, Window};
 
-use super::{AppModel, ModelEvent};
+use axf_agents::AgentState;
+use axf_ui::icons;
+
+use super::{AppModel, ModelEvent, Notice, NoticeAgent, NoticeTone};
 use crate::appearance;
 use crate::studio::Seed;
 
@@ -88,21 +91,58 @@ impl AppModel {
         cx.notify();
     }
 
-    /// Siembra el historial de notificaciones con avisos de ejemplo.
-    pub(crate) fn studio_seed_notices(&mut self, cx: &mut Context<'_, Self>) {
-        let tab = self.workspace.tabs().next().map(|(tab, _)| tab);
-        self.notify_warning("config.toml: color de tema inválido en [ui].accent", cx);
-        self.notify_info(
-            "Claude Code necesita permiso",
-            Some("Quiere ejecutar «cargo test -p axf_core»".to_owned()),
-            tab,
+    /// Siembra avisos de ejemplo a partir de los agentes de la demo. Con
+    /// `history`, los primeros quedan leídos para que el popover muestre
+    /// también sus grupos de leídos.
+    pub(crate) fn studio_seed_notices(&mut self, history: bool, cx: &mut Context<'_, Self>) {
+        let agent = |model: &Self, state: AgentState| {
+            let tab = model
+                .workspace
+                .tabs()
+                .map(|(tab, _)| tab)
+                .find(|tab| model.agents.state(*tab) == Some(state))?;
+            let badge = model.agents.badge(tab)?;
+            Some((tab, badge, model.tab_origin(tab)))
+        };
+        self.notify_info("Configuración recargada", None, None, cx);
+        let commit = Notice::new(NoticeTone::Success, "Commit creado")
+            .detail(Some("feat(ui): rediseño de las notificaciones".to_owned()))
+            .meta(Some("atlas · main".to_owned()))
+            .icon(icons::GIT_COMMIT);
+        self.push_notice(commit, cx);
+        if history {
+            self.notice_log.mark_read();
+        }
+        self.notify_config_error(
+            "config.toml no es válido",
+            Some(
+                "[ui].accent: «#ffc6» no es un color. Se usa la última configuración válida."
+                    .to_owned(),
+            ),
             cx,
         );
-        self.notify_info(
-            "Codex terminó",
-            Some("3 archivos modificados".to_owned()),
-            tab,
-            cx,
-        );
+        let alerts = [
+            (AgentState::Error, NoticeTone::Error, "terminó con error"),
+            (AgentState::Finished, NoticeTone::Success, "terminó"),
+            (
+                AgentState::NeedsAttention,
+                NoticeTone::Attention,
+                "pide permiso",
+            ),
+        ];
+        for (state, tone, verb) in alerts {
+            let Some((tab, badge, meta)) = agent(self, state) else {
+                continue;
+            };
+            let notice = Notice::new(tone, format!("{} {verb}", badge.label))
+                .detail(badge.message.clone())
+                .meta(meta)
+                .tab(Some(tab))
+                .agent(NoticeAgent {
+                    icon: badge.icon.clone(),
+                    state,
+                });
+            self.push_notice(notice, cx);
+        }
     }
 }

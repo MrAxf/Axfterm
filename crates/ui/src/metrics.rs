@@ -168,7 +168,27 @@ impl UiMetrics {
     /// Ancho de un aviso flotante. Es fijo para que el texto tenga un límite
     /// donde envolver y todos los avisos compartan la misma columna.
     pub fn toast_width(self) -> Pixels {
-        px(self.unit() * 28.0)
+        px(self.unit() * 26.0)
+    }
+
+    /// Borde visible de cada aviso apilado detrás del primero (pila plegada).
+    pub fn toast_peek(self) -> Pixels {
+        px(self.unit() * 0.6)
+    }
+
+    /// Lado del icono tintado de un aviso; `compact` para las filas del
+    /// historial.
+    pub fn notice_icon(self, compact: bool) -> Pixels {
+        if compact {
+            self.control_height_sm()
+        } else {
+            self.control_height_md()
+        }
+    }
+
+    /// Grosor de la barra de vida de un aviso (2 px físicos a 14 px).
+    pub fn toast_life(self) -> Pixels {
+        self.phys((self.unit() / 7.0).max(1.0))
     }
 
     /// Ancho de las muestras de temas, hasta dos por fila si hay espacio.
@@ -500,6 +520,32 @@ impl UiMetrics {
         px(self.unit() * 0.5)
     }
 
+    /// Carril y diámetro del punto de estado ajustados a la rejilla física y
+    /// con la misma paridad: así el punto cae justo en el centro del carril
+    /// (y del anillo que late alrededor) en cualquier escala.
+    pub fn status_dot_lane(self) -> (Pixels, Pixels) {
+        let scale = self.display_scale;
+        let lane = (self.unit() * 0.75 * scale).round().max(3.0);
+        let mut dot = (f32::from(self.status_dot()) * scale).round().max(2.0);
+        if (lane - dot) % 2.0 != 0.0 {
+            dot -= 1.0;
+        }
+        (px(lane / scale), px(dot / scale))
+    }
+
+    /// Píldora de paso («1 Perfil»): alto de la píldora y diámetro de su
+    /// insignia numerada. Todo en píxeles físicos enteros, con el mismo
+    /// hueco entre el borde (un píxel físico) y la insignia arriba y abajo:
+    /// así el círculo queda centrado a cualquier escala.
+    pub fn step_pill(self) -> (Pixels, Pixels) {
+        let scale = self.display_scale;
+        let badge = (self.unit() * scale).round().max(6.0);
+        let inset = (self.unit() * 0.25 * scale).round().max(1.0);
+        let border = scale.round().max(1.0);
+        let pill = badge + 2.0 * (inset + border);
+        (px(pill / scale), px(badge / scale))
+    }
+
     /// Sangría por nivel de una fila de lista (sidebar en árbol).
     pub fn list_indent(self) -> Pixels {
         px(self.unit())
@@ -685,13 +731,14 @@ impl UiMetrics {
 
     /// Ancho del popover de notificaciones.
     pub fn notifications_width(self) -> Pixels {
-        self.toast_width()
+        px(self.unit() * 27.0)
     }
 
-    /// Alto máximo del popover de notificaciones para un viewport dado.
+    /// Alto máximo de la lista del popover de notificaciones para un
+    /// viewport dado (sin cabecera, filtros ni pie).
     pub fn notifications_max_height(self, viewport: Pixels) -> Pixels {
-        (viewport - self.titlebar_height() - self.statusbar_height() - self.spacing_xxl())
-            .min(px(self.unit() * 30.0))
+        (viewport - self.titlebar_height() - self.statusbar_height() - self.spacing_xxl() * 4.0)
+            .min(px(self.unit() * 32.0))
             .max(self.control_height_md() * 3.0)
     }
 

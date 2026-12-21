@@ -53,6 +53,8 @@ pub struct Button {
     id: SharedString,
     label: SharedString,
     icon: Option<&'static str>,
+    /// El icono gira (trabajo en curso).
+    spinning: bool,
     tone: Tone,
     variant: ButtonVariant,
     size: ControlSize,
@@ -73,6 +75,7 @@ impl Button {
             id: id.into(),
             label: label.into(),
             icon: None,
+            spinning: false,
             tone: Tone::Neutral,
             variant: ButtonVariant::Filled,
             size: ControlSize::Sm,
@@ -138,6 +141,16 @@ impl Button {
     /// Icono a la izquierda.
     pub fn icon(mut self, path: &'static str) -> Self {
         self.icon = Some(path);
+        self
+    }
+
+    /// Muestra el icono de carga girando a la izquierda de la etiqueta
+    /// (sustituye al icono, si lo había).
+    pub fn spinning(mut self, spinning: bool) -> Self {
+        self.spinning = spinning;
+        if spinning {
+            self.icon = Some(crate::icons::LOADER);
+        }
         self
     }
 
@@ -241,7 +254,12 @@ impl RenderOnce for Button {
             .min_w_0()
             .gap(self.size.icon_gap(metrics));
         if let Some(icon) = self.icon {
-            leading = leading.child(Icon::new(icon).size(icon_size).color(icon_color));
+            leading = leading.child(
+                Icon::new(icon)
+                    .size(icon_size)
+                    .color(icon_color)
+                    .spin(self.spinning),
+            );
         }
         leading = leading.child(label);
 

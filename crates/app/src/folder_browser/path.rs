@@ -106,16 +106,39 @@ pub(crate) fn display(dir: &str, home: Option<&str>) -> String {
     }
 }
 
-/// Segmentos clicables de `dir`: `(etiqueta, ruta)` desde la raíz.
-pub(crate) fn breadcrumbs(dir: &str) -> Vec<(String, String)> {
+/// Segmentos clicables de `dir`: `(etiqueta, ruta)` desde la raíz. Dentro
+/// del home, sus segmentos se resumen en un único `~`.
+pub(crate) fn breadcrumbs(dir: &str, home: Option<&str>) -> Vec<(String, String)> {
     let mut crumbs = vec![("/".to_owned(), "/".to_owned())];
     let mut current = String::new();
-    for part in dir.split('/').filter(|part| !part.is_empty()) {
+    let mut rest = dir;
+    if let Some(home) = home.filter(|home| *home != "/") {
+        let inside = dir == home
+            || dir
+                .strip_prefix(home)
+                .is_some_and(|tail| tail.starts_with('/'));
+        if inside {
+            crumbs.push(("~".to_owned(), home.to_owned()));
+            current = home.trim_end_matches('/').to_owned();
+            rest = &dir[home.len()..];
+        }
+    }
+    for part in rest.split('/').filter(|part| !part.is_empty()) {
         current.push('/');
         current.push_str(part);
         crumbs.push((part.to_owned(), current.clone()));
     }
     crumbs
+}
+
+/// Nombre con el que se propondría el proyecto: el último segmento de la
+/// ruta (`None` en la raíz).
+pub(crate) fn last_segment(dir: &str) -> Option<String> {
+    dir.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .map(display_name)
 }
 
 /// Una subcarpeta que pasa el filtro y el tramo del nombre que coincide.
@@ -252,14 +275,36 @@ mod tests {
     #[test]
     fn breadcrumbs_start_at_root() {
         assert_eq!(
-            breadcrumbs("/home/ana"),
+            breadcrumbs("/home/ana", None),
             vec![
                 ("/".to_owned(), "/".to_owned()),
                 ("home".to_owned(), "/home".to_owned()),
                 ("ana".to_owned(), "/home/ana".to_owned()),
             ]
         );
-        assert_eq!(breadcrumbs("/").len(), 1);
+        assert_eq!(breadcrumbs("/", HOME).len(), 1);
+    }
+
+    #[test]
+    fn breadcrumbs_fold_the_home_into_a_tilde() {
+        assert_eq!(
+            breadcrumbs("/home/ana/web", HOME),
+            vec![
+                ("/".to_owned(), "/".to_owned()),
+                ("~".to_owned(), "/home/ana".to_owned()),
+                ("web".to_owned(), "/home/ana/web".to_owned()),
+            ]
+        );
+        assert_eq!(breadcrumbs("/home/ana", HOME).len(), 2);
+        // Un prefijo que no es carpeta no cuenta como home.
+        assert_eq!(breadcrumbs("/home/anabel", HOME).len(), 3);
+    }
+
+    #[test]
+    fn last_segment_names_the_project() {
+        assert_eq!(last_segment("/home/ana/web").as_deref(), Some("web"));
+        assert_eq!(last_segment("/srv/"), Some("srv".to_owned()));
+        assert_eq!(last_segment("/"), None);
     }
 
     #[test]

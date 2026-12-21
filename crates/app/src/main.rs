@@ -11,6 +11,7 @@ mod appearance;
 mod askpass_dialog;
 mod close_dialog;
 mod containers;
+mod dialog_frame;
 mod explorer;
 mod folder_browser;
 mod fuzzy;
@@ -39,6 +40,7 @@ mod studio;
 mod tab_info;
 mod tab_sheet;
 mod titlebar;
+mod toasts;
 mod window_state;
 mod workspace_view;
 mod wsl_dialog;
@@ -58,8 +60,8 @@ use actions::{
     GIT_GRAPH_CONTEXT, LAUNCHER_CONTEXT, NOTIFICATIONS_CONTEXT, PALETTE_CONTEXT, PORTS_CONTEXT,
     RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, SSH_CONTEXT, SSH_WIZARD_CONTEXT,
     WSL_CONTEXT, commit as commit_nav, containers as containers_nav, explorer as explorer_nav,
-    git as git_nav, palette as palette_nav, ports as ports_nav, settings as settings_nav,
-    sidebar as nav, ssh_wizard as ssh_wizard_nav, wsl as wsl_nav,
+    git as git_nav, notifications as notifications_nav, palette as palette_nav, ports as ports_nav,
+    settings as settings_nav, sidebar as nav, ssh_wizard as ssh_wizard_nav, wsl as wsl_nav,
 };
 use keymap::{ActiveKeymap, Keymap};
 use model::{AppModel, Startup};
@@ -76,10 +78,16 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("up", palette_nav::Previous, Some(PALETTE_CONTEXT)),
         KeyBinding::new("ctrl-n", palette_nav::Next, Some(PALETTE_CONTEXT)),
         KeyBinding::new("ctrl-p", palette_nav::Previous, Some(PALETTE_CONTEXT)),
-        KeyBinding::new("tab", palette_nav::Next, Some(PALETTE_CONTEXT)),
-        KeyBinding::new("shift-tab", palette_nav::Previous, Some(PALETTE_CONTEXT)),
+        KeyBinding::new("tab", palette_nav::NextScope, Some(PALETTE_CONTEXT)),
+        KeyBinding::new(
+            "shift-tab",
+            palette_nav::PreviousScope,
+            Some(PALETTE_CONTEXT),
+        ),
         KeyBinding::new("escape", palette_nav::Cancel, Some(PALETTE_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(WSL_CONTEXT)),
+        KeyBinding::new("alt-right", wsl_nav::NextDistro, Some(WSL_CONTEXT)),
+        KeyBinding::new("alt-left", wsl_nav::PreviousDistro, Some(WSL_CONTEXT)),
         KeyBinding::new("down", palette_nav::Next, Some(GIT_BRANCHES_CONTEXT)),
         KeyBinding::new("up", palette_nav::Previous, Some(GIT_BRANCHES_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(GIT_BRANCHES_CONTEXT)),
@@ -93,6 +101,18 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-enter", commit_nav::Confirm, Some(GIT_COMMIT_CONTEXT)),
         KeyBinding::new("down", ssh_wizard_nav::Next, Some(SSH_WIZARD_CONTEXT)),
         KeyBinding::new("up", ssh_wizard_nav::Previous, Some(SSH_WIZARD_CONTEXT)),
+        KeyBinding::new("tab", ssh_wizard_nav::FocusNext, Some(SSH_WIZARD_CONTEXT)),
+        KeyBinding::new(
+            "shift-tab",
+            ssh_wizard_nav::FocusPrevious,
+            Some(SSH_WIZARD_CONTEXT),
+        ),
+        KeyBinding::new("tab", ssh_wizard_nav::FocusNext, Some(SSH_WIZARD_CONTEXT)),
+        KeyBinding::new(
+            "shift-tab",
+            ssh_wizard_nav::FocusPrevious,
+            Some(SSH_WIZARD_CONTEXT),
+        ),
         KeyBinding::new("enter", ssh_wizard_nav::Advance, Some(SSH_WIZARD_CONTEXT)),
         KeyBinding::new("escape", ssh_wizard_nav::Back, Some(SSH_WIZARD_CONTEXT)),
         KeyBinding::new(
@@ -110,7 +130,42 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-p", wsl_nav::Previous, Some(SSH_CONTEXT)),
         KeyBinding::new("enter", palette_nav::Accept, Some(SSH_CONTEXT)),
         KeyBinding::new("escape", palette_nav::Cancel, Some(CONFIRM_CLOSE_CONTEXT)),
-        KeyBinding::new("escape", palette_nav::Cancel, Some(NOTIFICATIONS_CONTEXT)),
+        KeyBinding::new(
+            "escape",
+            notifications_nav::Cancel,
+            Some(NOTIFICATIONS_CONTEXT),
+        ),
+        KeyBinding::new("down", notifications_nav::Next, Some(NOTIFICATIONS_CONTEXT)),
+        KeyBinding::new(
+            "up",
+            notifications_nav::Previous,
+            Some(NOTIFICATIONS_CONTEXT),
+        ),
+        KeyBinding::new(
+            "enter",
+            notifications_nav::Activate,
+            Some(NOTIFICATIONS_CONTEXT),
+        ),
+        KeyBinding::new(
+            "delete",
+            notifications_nav::Dismiss,
+            Some(NOTIFICATIONS_CONTEXT),
+        ),
+        KeyBinding::new(
+            "backspace",
+            notifications_nav::Dismiss,
+            Some(NOTIFICATIONS_CONTEXT),
+        ),
+        KeyBinding::new(
+            "right",
+            notifications_nav::NextFilter,
+            Some(NOTIFICATIONS_CONTEXT),
+        ),
+        KeyBinding::new(
+            "left",
+            notifications_nav::PreviousFilter,
+            Some(NOTIFICATIONS_CONTEXT),
+        ),
         KeyBinding::new("enter", palette_nav::Accept, Some(CONFIRM_CLOSE_CONTEXT)),
         KeyBinding::new("down", wsl_nav::Next, Some(FOLDER_BROWSER_CONTEXT)),
         KeyBinding::new("up", wsl_nav::Previous, Some(FOLDER_BROWSER_CONTEXT)),

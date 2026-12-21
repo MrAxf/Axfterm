@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axfterm · prototipo de la paleta de comandos</title>
+<style>
+/* Tokens: copiados de docs/design/folder-dialogs/index.html (mismos nombres y
+   derivaciones que crates/ui/src/theme/tokens.rs y metrics.rs). */
+:root {
+  --fs: 13px;
+  --s0: calc(var(--fs) * .125);
+  --s1: calc(var(--fs) * .25);
+  --s2: calc(var(--fs) * .5);
+  --s3: calc(var(--fs) * .75);
+  --s4: var(--fs);
+  --s5: calc(var(--fs) * 1.5);
+  --r-sm: calc(var(--fs) * .375);
+  --r-md: calc(var(--fs) * .55);
+  --r-lg: calc(var(--fs) * .8);
+  --ctl-xs: calc(var(--fs) * 1.55);
+  --ctl-sm: calc(var(--fs) * 1.95);
+  --ctl-md: calc(var(--fs) * 2.4);
+  --icon: calc(var(--fs) * 1.1);
+  --sidebar-w: calc(var(--fs) * 21);
+  /* metrics.rs: palette_width = unit × 46 */
+  --dlg-w: calc(var(--fs) * 46);
+  --row-h: calc(var(--fs) * 2.55);
+
+  --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+}
+:root[data-dark="1"] {
+  --chrome: color-mix(in srgb, var(--bg) 70%, #000);
+  --side: color-mix(in srgb, var(--bg) 96.5%, var(--text));
+  --shadow: rgb(0 0 0 / .47);
+  --veil: rgb(0 0 0 / .45);
+  --well: color-mix(in srgb, var(--bg) 82%, #000);
+}
+:root[data-dark="0"] {
+  --chrome: color-mix(in srgb, var(--bg) 92.5%, var(--muted));
+  --side: color-mix(in srgb, var(--chrome) 40%, var(--bg));
+  --shadow: rgb(0 0 0 / .14);
+  --veil: rgb(20 24 30 / .28);
+  --well: color-mix(in srgb, var(--surface) 70%, var(--bg));
+}
+:root {
+  --card: color-mix(in srgb, var(--side) 95%, var(--text));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-muted: color-mix(in srgb, var(--accent) 45%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 22%, transparent);
+  --divider: color-mix(in srgb, var(--text) 7%, transparent);
+  --ghost-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --ghost-active: color-mix(in srgb, var(--text) 13%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 15%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 13%, transparent);
+  --info-soft: color-mix(in srgb, var(--info) 12%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 13%, transparent);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 400 var(--fs)/1.35 var(--ui-font);
+  color: var(--text); background: #10151b;
+  display: flex; gap: var(--s5); padding: var(--s5);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { display: block; flex-shrink: 0; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+kbd {
+  font: 500 calc(var(--fs) * .78)/1 var(--ui-font); color: var(--muted);
+  padding: var(--s0) var(--s1); border-radius: var(--r-sm);
+  background: var(--divider); border: 1px solid var(--divider); white-space: nowrap;
+}
+
+/* ---------- Ventana de referencia ---------- */
+.window {
+  position: relative; flex: 1; min-width: 0; max-width: 1320px; height: min(860px, calc(100vh - 2 * var(--s5)));
+  display: flex; flex-direction: column;
+  background: var(--chrome); border-radius: var(--r-lg);
+  box-shadow: 0 20px 60px var(--shadow), 0 0 0 1px var(--divider); overflow: hidden;
+}
+.titlebar { height: var(--ctl-md); display: flex; align-items: center; padding: 0 var(--s3); gap: var(--s2); color: var(--subtle); font-size: calc(var(--fs) * .9); flex-shrink: 0; }
+.titlebar b { color: var(--muted); font-weight: 600; }
+.body { flex: 1; min-height: 0; display: flex; gap: var(--s1); padding: 0 var(--s1) var(--s1); }
+.sidebar { width: var(--sidebar-w); flex-shrink: 0; background: var(--side); border-radius: var(--r-lg); padding: var(--s3) var(--s2); display: flex; flex-direction: column; gap: var(--s1); }
+.shead { padding: 0 var(--s2) var(--s2); font-weight: 600; color: var(--muted); }
+.prow { display: flex; align-items: center; gap: var(--s2); height: var(--ctl-md); padding: 0 var(--s3); border-radius: var(--r-lg); color: var(--muted); border: 1px solid transparent; }
+.prow b { font-weight: 600; color: var(--text); }
+.prow.current { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.prow.current svg { color: var(--accent); }
+.pane { flex: 1; min-width: 0; background: var(--bg); border-radius: var(--r-lg); border: 1px solid var(--divider); padding: var(--s3) var(--s4); font: 400 calc(var(--fs) * 1.02)/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); }
+.pane .p { color: var(--accent); }
+
+/* ---------- Velo y paleta ---------- */
+.veil { position: absolute; inset: 0; background: var(--veil); display: flex; justify-content: center; align-items: flex-start; padding-top: calc(var(--ctl-md) * 2.2); }
+.pal {
+  width: var(--dlg-w); max-width: 92%;
+  display: flex; flex-direction: column;
+  background: var(--raised); border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+  border-radius: var(--r-lg); box-shadow: 0 24px 64px var(--shadow), 0 2px 8px var(--shadow);
+  animation: reveal .16s ease-out;
+}
+@keyframes reveal { from { opacity: 0; transform: translateY(6px) scale(.99); } }
+
+/* Cabeza: campo en un pozo + píldoras de ámbito */
+.ph-head { padding: var(--s3) var(--s3) 0; display: flex; flex-direction: column; gap: var(--s2); }
+.field { height: calc(var(--ctl-md) * 1.12); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2) 0 var(--s3); border-radius: var(--r-lg); background: var(--well); border: 1px solid var(--divider); color: var(--muted); }
+.field:focus-within { border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.field input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; color: var(--text); font: calc(var(--fs) * 1.05) var(--ui-font); }
+.field input::placeholder { color: var(--subtle); }
+.scope-chip { height: var(--ctl-xs); display: inline-flex; align-items: center; gap: var(--s1); padding: 0 var(--s1) 0 var(--s2); border-radius: 999px; background: var(--accent-soft); border: 1px solid var(--accent-muted); color: var(--text); font-weight: 600; font-size: calc(var(--fs) * .88); white-space: nowrap; flex-shrink: 0; }
+.scope-chip code { font: 600 calc(var(--fs) * .85) var(--mono); color: var(--accent); }
+.scope-chip button { width: calc(var(--fs) * 1.15); height: calc(var(--fs) * 1.15); border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+.scope-chip button:hover { background: var(--ghost-hover); color: var(--text); }
+
+.scopes { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; padding: 0 var(--s0); }
+.pill { height: var(--ctl-xs); display: inline-flex; align-items: center; gap: var(--s1); padding: 0 var(--s2); border-radius: 999px; border: 1px solid var(--divider); color: var(--muted); white-space: nowrap; font-size: calc(var(--fs) * .88); }
+.pill:hover { background: var(--ghost-hover); color: var(--text); }
+.pill code { font: 600 calc(var(--fs) * .8) var(--mono); color: var(--subtle); }
+.pill .n { font-size: calc(var(--fs) * .78); color: var(--subtle); font-variant-numeric: tabular-nums; }
+.pill.on { background: var(--accent-soft); border-color: var(--accent-muted); color: var(--text); font-weight: 600; }
+.pill.on code { color: var(--accent); }
+.pill.zero { opacity: .5; }
+.scopes .hint { margin-left: auto; }
+
+/* Lista */
+.list { margin-top: var(--s2); padding: var(--s1) var(--s2) var(--s2); max-height: calc(var(--row-h) * 9.5); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; border-top: 0; }
+.sec { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s2) var(--s1); color: var(--subtle); font-size: calc(var(--fs) * .78); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.sec:first-child { padding-top: var(--s1); }
+.sec .n { font-weight: 500; letter-spacing: 0; opacity: .8; }
+.sec .more { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--subtle); }
+.sec .more:hover { color: var(--text); }
+
+.row { flex-shrink: 0; height: var(--row-h); display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s2) 0 var(--s1); border-radius: var(--r-lg); border: 1px solid transparent; text-align: left; width: 100%; color: var(--text); }
+.row .ico { width: var(--ctl-sm); height: var(--ctl-sm); border-radius: var(--r-md); display: grid; place-items: center; background: var(--ghost-hover); color: var(--muted); flex-shrink: 0; position: relative; }
+.row .txt { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--s2); }
+.row .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
+.row .lbl mark { background: none; color: var(--accent); font-weight: 600; }
+.row .det { min-width: 0; flex-shrink: 1000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--subtle); font-size: calc(var(--fs) * .88); }
+.row .det.mono { font-family: var(--mono); font-size: calc(var(--fs) * .82); }
+.row .det .sep { opacity: .6; margin: 0 .15em; }
+.row .meta { display: flex; align-items: center; gap: var(--s2); flex-shrink: 0; }
+.row .tag { padding: 1px var(--s2); border-radius: 999px; background: var(--ghost-hover); color: var(--subtle); font-size: calc(var(--fs) * .76); }
+.row .enter { display: none; }
+.row:hover { background: var(--ghost-hover); }
+.row.sel { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.row.sel .ico { background: var(--accent-soft); color: var(--accent); }
+.row.sel .enter { display: inline-block; }
+.row.sel .keys kbd { color: var(--text); }
+.keys { display: inline-flex; gap: 2px; }
+.row .current { font-size: calc(var(--fs) * .76); color: var(--accent); padding: 1px var(--s2); border-radius: 999px; background: var(--accent-soft); }
+
+/* Estado de agente: punto en la esquina del icono y píldora */
+.state { display: inline-flex; align-items: center; gap: var(--s1); height: calc(var(--fs) * 1.45); padding: 0 var(--s2); border-radius: 999px; font-size: calc(var(--fs) * .78); white-space: nowrap; }
+.state .dot, .ico .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; position: relative; flex-shrink: 0; }
+.ico .dot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border: 2px solid var(--raised); box-sizing: content-box; }
+.row.sel .ico .dot { border-color: var(--card); }
+.st-working { color: var(--info); background: var(--info-soft); }
+.st-waiting { color: var(--warning); background: var(--warning-soft); }
+.st-attention { color: var(--danger); background: var(--danger-soft); }
+.st-done { color: var(--success); background: var(--success-soft); }
+.ico .st-working, .ico .st-waiting, .ico .st-attention, .ico .st-done { background: currentColor; }
+.st-attention .dot::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid currentColor; animation: pulse 1.6s ease-out infinite; }
+@keyframes pulse { from { transform: scale(.6); opacity: .9; } to { transform: scale(1.6); opacity: 0; } }
+
+/* Muestras de tema */
+.sw { display: inline-flex; padding: 2px; border-radius: 999px; border: 1px solid var(--divider); gap: 0; }
+.sw i { width: calc(var(--fs) * .75); height: calc(var(--fs) * .75); border-radius: 50%; margin-left: -3px; border: 1.5px solid var(--raised); }
+.sw i:first-child { margin-left: 0; }
+
+/* Vacío */
+.empty { padding: var(--s5) var(--s4) calc(var(--s5) * 1.3); display: flex; flex-direction: column; align-items: center; gap: var(--s2); text-align: center; color: var(--muted); }
+.empty .ring { width: calc(var(--ctl-md) * 1.2); height: calc(var(--ctl-md) * 1.2); border-radius: 50%; display: grid; place-items: center; background: var(--ghost-hover); color: var(--subtle); }
+.empty b { color: var(--text); font-weight: 600; }
+.empty small { color: var(--subtle); font-size: calc(var(--fs) * .85); }
+
+/* Pie: sin franja ni borde */
+.pf { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s4) var(--s3); min-height: calc(var(--ctl-sm) + var(--s3)); }
+.hints { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.hint { display: inline-flex; align-items: center; gap: var(--s1); color: var(--subtle); font-size: calc(var(--fs) * .82); white-space: nowrap; }
+.what { display: inline-flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: calc(var(--fs) * .85); white-space: nowrap; min-width: 0; overflow: hidden; }
+.what b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+
+.toast { position: absolute; left: 50%; bottom: var(--s5); transform: translateX(-50%); padding: var(--s2) var(--s4); border-radius: 999px; background: var(--raised); border: 1px solid var(--border); box-shadow: 0 8px 24px var(--shadow); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; white-space: nowrap; }
+.toast.show { opacity: 1; }
+
+/* ---------- Notas ---------- */
+.notes { width: 300px; flex-shrink: 0; color: #c9d1d9; font-size: 13px; line-height: 1.5; overflow-y: auto; height: min(860px, calc(100vh - 48px)); }
+.notes h1 { font-size: 15px; margin: 0 0 4px; color: #fff; }
+.notes h2 { font-size: 13px; margin: 18px 0 6px; color: #fff; }
+.notes p, .notes li { color: #aab4c0; margin: 0 0 6px; }
+.notes ul { padding-left: 18px; margin: 0; }
+.notes .seg { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.notes .seg button { padding: 4px 10px; border-radius: 999px; border: 1px solid #3a4452; color: #c9d1d9; font-size: 12px; }
+.notes .seg button[aria-pressed="true"] { background: #e1efff; color: #111a24; border-color: #e1efff; }
+.notes .lbl { margin-top: 12px; color: #fff; font-weight: 600; }
+.notes kbd { color: #c9d1d9; background: #ffffff14; border-color: #ffffff1a; font-size: 11px; }
+.notes code { color: #e1efff; }
+.notes .old { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: #0b0f14; color: #7e8a97; font: 11px/1.4 var(--mono); white-space: pre; overflow-x: auto; }
+
+@media (max-width: 900px) { body { flex-direction: column; } .notes { width: auto; height: auto; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2 13.5 13.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.6-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5h-9C2.6 13 2 12.3 2 11.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-wsl" viewBox="0 0 16 16"><ellipse cx="8" cy="10" rx="4" ry="4.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="4.6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 14.3h2M9 14.3h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-server" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="11" height="4.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="4.75" r=".8" fill="currentColor"/><circle cx="5" cy="11.25" r=".8" fill="currentColor"/></symbol>
+    <symbol id="i-term" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.8 6.5 6.8 8l-2 1.5M8.5 10h2.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 16 16"><path d="M9 2 3.5 9H8l-1 5 5.5-7H8z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-split-r" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 3v10" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-split-d" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2 8h12" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-git" viewBox="0 0 16 16"><circle cx="5" cy="4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="12" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11" cy="6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 5.6v4.8M11 7.6c0 2-2 2.4-4.6 3.4" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-box" viewBox="0 0 16 16"><path d="M8 2 13.5 5v6L8 14 2.5 11V5zM2.5 5 8 8l5.5-3M8 8v6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 16 16"><path d="M6 2v3M10 2v3M4.5 5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11v3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 3v10" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-files" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z M9 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3zM6.5 14h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 16 16"><path d="M8 2a6 6 0 0 0 0 12c1 0 1.4-.7 1.1-1.5-.3-.9.2-1.6 1.1-1.6H12a2 2 0 0 0 2-2A6 6 0 0 0 8 2z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5.3" cy="7" r=".9" fill="currentColor"/><circle cx="8" cy="5" r=".9" fill="currentColor"/><circle cx="10.7" cy="7" r=".9" fill="currentColor"/></symbol>
+    <symbol id="i-exit" viewBox="0 0 16 16"><path d="M9.5 3H4v10h5.5M7.5 8H14M11.5 5.5 14 8l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-find" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="7.3" cy="7.6" r="2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8.8 9.1 10.5 10.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-restart" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.8v2.6h2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pwsh" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="#2a5ea8"/><path d="M5 6.2 7.6 8 5 9.8M8.6 10.2h2.6" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-cmd" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="#3b3f46"/><path d="M5 6.2 7.6 8 5 9.8" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-ubuntu" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.2" fill="none" stroke="#E95420" stroke-width="1.6"/><circle cx="12.6" cy="8" r="1.5" fill="#E95420"/><circle cx="5.7" cy="4" r="1.5" fill="#E95420"/><circle cx="5.7" cy="12" r="1.5" fill="#E95420"/></symbol>
+    <!-- Glifos aproximados para el prototipo, no los logos -->
+    <symbol id="i-claude" viewBox="0 0 16 16"><path d="M8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4" stroke="#D97757" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-opencode" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="6" y="6" width="4" height="4" fill="currentColor"/></symbol>
+    <symbol id="i-codex" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.8 6.5 7.3 8l-1.5 1.5M8.6 9.8h1.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copilot" viewBox="0 0 16 16"><path d="M3 9.5C3 6.5 5 4 8 4s5 2.5 5 5.5V12H3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="6.2" cy="8.8" r=".9" fill="currentColor"/><circle cx="9.8" cy="8.8" r=".9" fill="currentColor"/></symbol>
+    <symbol id="i-agy" viewBox="0 0 16 16"><path d="M8 2.5 13 13H3z" fill="none" stroke="#4f8df7" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 7v3" stroke="#4f8df7" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-gemini" viewBox="0 0 16 16"><path d="M8 2c.4 3.2 2.8 5.6 6 6-3.2.4-5.6 2.8-6 6-.4-3.2-2.8-5.6-6-6 3.2-.4 5.6-2.8 6-6z" fill="#7b8cf5"/></symbol>
+  </defs>
+</svg>
+
+<div class="window" id="window">
+  <div class="titlebar"><b>Axfterm</b><span>— axfterm</span></div>
+  <div class="body">
+    <aside class="sidebar" aria-label="Sidebar de referencia">
+      <div class="shead">Proyectos</div>
+      <div class="prow current"><svg width="16" height="16"><use href="#i-folder"/></svg><b>axfterm</b></div>
+      <div class="prow"><svg width="16" height="16"><use href="#i-wsl"/></svg><b>SmartAgriHub</b></div>
+      <div class="prow"><svg width="16" height="16"><use href="#i-server"/></svg><b>api-pedidos</b></div>
+    </aside>
+    <main class="pane" aria-hidden="true"><span class="p">PS C:\Proyectos\axfterm&gt;</span> cargo build --release
+   Compiling axf_ui v0.14.0
+   Compiling axfterm v0.14.0
+    Finished `release` profile [optimized] target(s) in 41.22s
+<span class="p">PS C:\Proyectos\axfterm&gt;</span> </main>
+  </div>
+  <div class="veil" id="veil"></div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<section class="notes">
+  <h1>Paleta de comandos · propuesta 1</h1>
+  <p>Prototipo interactivo con datos simulados. Se puede escribir, cambiar de ámbito, navegar con el teclado y ejecutar.</p>
+  <div class="lbl">Tema</div>
+  <div class="seg" id="themes"></div>
+  <div class="lbl">Tamaño de fuente</div>
+  <div class="seg" id="sizes"></div>
+  <div class="lbl">Escenario</div>
+  <div class="seg" id="scenarios"></div>
+
+  <h2>Qué cambia</h2>
+  <ul>
+    <li><b>Campo en un pozo redondeado</b> con halo al enfocar, como el explorador de los diálogos de carpeta. Sin borde de 1 px bajo el campo.</li>
+    <li><b>Ámbitos en píldoras</b> bajo el campo, con contador: Todo · Terminales · Acciones · Agentes · Perfiles · Temas. <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> o un prefijo los activan; el activo aparece también como píldora dentro del campo.</li>
+    <li><b>Fila seleccionada como tarjeta</b> con borde y halo de acento, igual que el proyecto actual de la sidebar y las tarjetas de perfil SSH. Lleva <kbd>enter</kbd>.</li>
+    <li><b>Icono en cuadrado redondeado</b>; en terminales con agente, el estado va como punto en la esquina del icono y en píldora de color (atención con pulso).</li>
+    <li><b>Detalle en mono</b> para comandos (agentes y perfiles). Temas con muestras de color; al moverse por ellos se previsualizan.</li>
+    <li><b>Secciones en versalitas</b> con contador; en «Todo» sin consulta cada sección muestra 5 y «Ver todas» salta al ámbito.</li>
+    <li><b>Con consulta</b>: lista plana por puntuación y el tipo en una píldora pequeña.</li>
+    <li><b>Pie sin franja ni borde</b>: atajos a la izquierda y, a la derecha, qué hará <kbd>enter</kbd> con lo seleccionado.</li>
+  </ul>
+  <div class="old">Hoy:
+┌ 🔍 Buscar terminales, acciones…  ┐
+├──────────────────────────────────┤
+│ TERMINALES                       │
+│ ▣ claude   axfterm · Claude · …  │
+│ ACCIONES                         │
+│ ⚡ Nueva terminal   Ctrl+Shift+T  │
+├──────────────────────────────────┤
+│ ↑↓ Navegar  Enter Abrir  Esc ... │
+└──────────────────────────────────┘</div>
+
+  <h2>Prefijos</h2>
+  <ul>
+    <li><code>@</code> terminales · <code>&gt;</code> acciones · <code>#</code> agentes</li>
+    <li><code>+</code> perfiles (nueva terminal) · <code>~</code> temas</li>
+    <li><kbd>Backspace</kbd> con el campo vacío vuelve a «Todo»</li>
+  </ul>
+
+  <h2>Teclado (prototipo)</h2>
+  <ul>
+    <li><kbd>↑</kbd> <kbd>↓</kbd> elegir (da la vuelta) · <kbd>Enter</kbd> ejecutar</li>
+    <li><kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> cambiar de ámbito</li>
+    <li><kbd>Esc</kbd> quita el ámbito; si no hay, cierra</li>
+  </ul>
+</section>
+
+<script>
+"use strict";
+
+/* ---------- Temas: valores de crates/ui/assets/themes/*.toml ---------- */
+const THEMES = {
+  "Cobalt2":  { dark: 1, bg: "#193549", surface: "#1f3b52", raised: "#24445e", border: "#2f5470", "border-strong": "#3f6c8c", text: "#e1efff", muted: "#a9c1d9", subtle: "#7e9bb5", accent: "#ffc600", "accent-text": "#193549", danger: "#ff628c", warning: "#ff9d00", success: "#3ad900", info: "#80ffbb", focus: "#ffc600" },
+  "One Dark": { dark: 1, bg: "#1e2127", surface: "#21242b", raised: "#282c34", border: "#3a3f4b", "border-strong": "#4b5260", text: "#abb2bf", muted: "#8d95a3", subtle: "#6b7280", accent: "#61afef", "accent-text": "#1e2127", danger: "#e06c75", warning: "#e5c07b", success: "#98c379", info: "#56b6c2", focus: "#61afef" },
+  "One Light":{ dark: 0, bg: "#fafafa", surface: "#f0f0f1", raised: "#ffffff", border: "#d0d0d3", "border-strong": "#b8b8bd", text: "#383a42", muted: "#696c77", subtle: "#8b8e99", accent: "#2f64d6", "accent-text": "#ffffff", danger: "#c7362b", warning: "#8a5d00", success: "#2f7a2e", info: "#006f8f", focus: "#2f64d6" },
+};
+
+/* ---------- Ámbitos (Kind en palette.rs) ---------- */
+const KINDS = [
+  { id: "all",      label: "Todo",       prefix: "" },
+  { id: "terminal", label: "Terminales", prefix: "@", tag: "Terminal" },
+  { id: "action",   label: "Acciones",   prefix: ">", tag: "Acción" },
+  { id: "agent",    label: "Agentes",    prefix: "#", tag: "Agente" },
+  { id: "profile",  label: "Perfiles",   prefix: "+", tag: "Perfil" },
+  { id: "theme",    label: "Temas",      prefix: "~", tag: "Tema" },
+];
+const KIND = Object.fromEntries(KINDS.map((k) => [k.id, k]));
+const STATES = { working: "Trabajando", waiting: "Esperando", attention: "Necesita atención", done: "Listo" };
+
+/* ---------- Datos simulados ---------- */
+const keys = (s) => s ? s.split("-").map((p) => ({ ctrl: "Ctrl", shift: "Shift", alt: "Alt", pageup: "RePág", pagedown: "AvPág", left: "←", right: "→", up: "↑", down: "↓", tab: "Tab" }[p] ?? p.toUpperCase())).join("+") : "";
+const TERMINALS = [
+  { label: "claude", project: "axfterm", icon: "i-claude", agent: "Claude Code", state: "attention", focused: false },
+  { label: "pwsh", project: "axfterm", icon: "i-pwsh", focused: true },
+  { label: "cargo watch", project: "axfterm", icon: "i-pwsh" },
+  { label: "opencode", project: "SmartAgriHub", icon: "i-opencode", agent: "OpenCode", state: "working" },
+  { label: "bash", project: "SmartAgriHub", icon: "i-ubuntu" },
+  { label: "codex", project: "api-pedidos", icon: "i-codex", agent: "Codex", state: "waiting" },
+  { label: "logs · journalctl", project: "api-pedidos", icon: "i-server" },
+  { label: "claude", project: "api-pedidos", icon: "i-claude", agent: "Claude Code", state: "done" },
+];
+const ACTION_ICONS = { tab: "i-term", pane: "i-split-r", agents: "i-bolt", sidebar: "i-sidebar", statusbar: "i-sidebar", dock: "i-sidebar", notifications: "i-bell", explorer: "i-files", containers: "i-box", ports: "i-plug", git: "i-git", project: "i-folder", ssh: "i-server", terminal: "i-find", theme: "i-palette", settings: "i-gear", config: "i-gear", app: "i-exit" };
+const ACTIONS = [
+  ["tab.new", "Nueva terminal", "ctrl-shift-t"], ["tab.close", "Cerrar terminal", "ctrl-shift-w"],
+  ["tab.next", "Siguiente terminal", "ctrl-tab"], ["tab.previous", "Terminal anterior", "ctrl-shift-tab"],
+  ["tab.restart", "Reiniciar terminal", "ctrl-shift-r"], ["tab.rename", "Renombrar terminal…", "ctrl-shift-n"],
+  ["tab.move_next_pane", "Mover la terminal al siguiente panel", "ctrl-shift-m"],
+  ["pane.split_right", "Dividir a la derecha", "ctrl-shift-d"], ["pane.split_down", "Dividir hacia abajo", "ctrl-shift-e"],
+  ["pane.close", "Cerrar panel", "ctrl-shift-x"],
+  ["agents.next_attention", "Ir al agente que necesita atención", "ctrl-shift-a"],
+  ["sidebar.toggle", "Mostrar u ocultar la barra lateral", "ctrl-shift-b"], ["sidebar.focus", "Enfocar la barra lateral", "ctrl-0"],
+  ["dock.toggle", "Mostrar u ocultar el panel derecho", "ctrl-alt-b"], ["notifications.toggle", "Notificaciones", ""],
+  ["explorer.focus", "Explorador de archivos", "ctrl-alt-shift-e"], ["containers.focus", "Contenedores", "ctrl-alt-shift-c"],
+  ["containers.compose_up", "Levantar el Compose del proyecto", ""], ["ports.focus", "Puertos", "ctrl-alt-shift-p"],
+  ["git.focus", "Git", "ctrl-alt-shift-g"], ["git.commit", "Git: confirmar (commit)…", ""], ["git.push", "Git: push", ""],
+  ["git.pull", "Git: pull", ""], ["git.switch_branch", "Git: cambiar de rama…", ""],
+  ["project.add", "Añadir proyecto…", "ctrl-shift-o"], ["project.add_wsl", "Añadir proyecto WSL…", "ctrl-alt-shift-o"],
+  ["project.add_ssh", "Añadir proyecto SSH…", ""], ["project.next", "Proyecto siguiente", "ctrl-alt-pagedown"],
+  ["ssh.new_profile", "Nuevo perfil SSH…", ""], ["terminal.find", "Buscar en la terminal", "ctrl-shift-f"],
+  ["terminal.select_link", "Abrir o copiar un enlace de la terminal", "ctrl-shift-l"],
+  ["theme.next", "Siguiente tema", ""], ["settings.open", "Ajustes", "ctrl-,"], ["config.open", "Abrir config.toml", ""],
+  ["app.quit", "Salir", "ctrl-shift-q"],
+];
+const AGENTS = [
+  ["OpenCode", "opencode", "i-opencode", "ctrl-alt-shift-1"], ["Copilot", "copilot", "i-copilot", "ctrl-alt-shift-2"],
+  ["Claude Code", "claude", "i-claude", "ctrl-alt-shift-3"], ["Antigravity", "agy", "i-agy", "ctrl-alt-shift-4"],
+  ["Codex", "codex", "i-codex", "ctrl-alt-shift-5"], ["Gemini", "gemini", "i-gemini", ""],
+];
+const PROFILES = [
+  ["PowerShell", "pwsh.exe -NoLogo", "i-pwsh"], ["Símbolo del sistema", "cmd.exe", "i-cmd"],
+  ["Ubuntu-24.04", "wsl.exe -d Ubuntu-24.04", "i-ubuntu"], ["prod-api (SSH)", "ssh deploy@10.0.4.12", "i-server"],
+];
+
+const ITEMS = [
+  ...TERMINALS.map((t) => ({ kind: "terminal", label: t.label, icon: t.icon, project: t.project, agent: t.agent, state: t.state, focused: t.focused,
+    what: `Ir a la terminal en <b>${t.project}</b>` })),
+  ...ACTIONS.map(([id, label, k]) => ({ kind: "action", id, label, icon: ACTION_ICONS[id.split(".")[0]] ?? "i-bolt", keys: keys(k),
+    what: "Ejecutar la acción" })),
+  ...AGENTS.map(([label, cmd, icon, k]) => ({ kind: "agent", label: `Abrir agente: ${label}`, detail: cmd, mono: true, icon, keys: keys(k),
+    what: "Abrir en <b>axfterm</b>" })),
+  ...PROFILES.map(([label, cmd, icon]) => ({ kind: "profile", label: `Nueva terminal: ${label}`, detail: cmd, mono: true, icon,
+    what: "Nueva terminal en <b>axfterm</b>" })),
+  ...Object.keys(THEMES).map((name) => ({ kind: "theme", label: `Tema: ${name}`, theme: name, detail: THEMES[name].dark ? "Oscuro" : "Claro", icon: "i-palette",
+    what: "Aplicar el tema" })),
+];
+
+const GROUP_LIMIT = 5;
+const ui = { theme: "Cobalt2", applied: "Cobalt2", fs: 13, scope: "all", query: "", sel: 0, scenario: "idle" };
+
+/* ---------- Utilidades ---------- */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const icon = (id, size = 16) => `<svg width="${size}" height="${size}"><use href="#${id}"/></svg>`;
+const hint = (k, l) => `<span class="hint"><kbd>${k}</kbd>${l}</span>`;
+const kbds = (s) => s ? `<span class="keys">${s.split("+").map((p) => `<kbd>${esc(p)}</kbd>`).join("")}</span>` : "";
+
+/* Fuzzy: subsecuencia; puntúa contigüidad, inicio de palabra y prefijo */
+function fuzzy(q, text) {
+  if (!q) return { score: 0, idx: [] };
+  const t = text.toLowerCase(), qq = q.toLowerCase();
+  /* Una subcadena contigua gana a una subsecuencia dispersa */
+  const sub = t.indexOf(qq);
+  if (sub >= 0 && !qq.includes(" ")) {
+    const word = sub === 0 || " :·-".includes(t[sub - 1]);
+    return { score: qq.length * 6 + (word ? 6 : 0) - sub * .05, idx: [...qq].map((_, i) => sub + i) };
+  }
+  let ti = 0, score = 0, prev = -2; const idx = [];
+  for (const ch of qq) {
+    if (ch === " ") continue;
+    const at = t.indexOf(ch, ti);
+    if (at < 0) return null;
+    score += 1 + (at === prev + 1 ? 5 : 0) + (at === 0 || " :·-".includes(t[at - 1]) ? 3 : 0) - Math.min(at - ti, 4) * .25;
+    idx.push(at); prev = at; ti = at + 1;
+  }
+  return { score, idx };
+}
+function haystack(it) { return [it.label, it.project, it.agent, it.detail].filter(Boolean).join(" "); }
+
+/* Lista visible: [{item, idx}] y secciones si procede */
+function compute() {
+  const inScope = ITEMS.filter((it) => ui.scope === "all" || it.kind === ui.scope);
+  const q = ui.query.trim();
+  if (!q) {
+    if (ui.scope !== "all") return { grouped: false, rows: inScope.map((item) => ({ item, idx: [] })) };
+    const rows = [];
+    for (const k of KINDS.slice(1)) {
+      const all = inScope.filter((it) => it.kind === k.id);
+      const shown = k.id === "terminal" ? all : all.slice(0, GROUP_LIMIT);
+      shown.forEach((item, i) => rows.push({ item, idx: [], head: i === 0 ? { kind: k, total: all.length, more: all.length > shown.length } : null }));
+    }
+    return { grouped: true, rows };
+  }
+  const scored = [];
+  inScope.forEach((item, order) => {
+    const full = fuzzy(q, haystack(item));
+    if (!full) return;
+    const onLabel = fuzzy(q, item.label);
+    scored.push({ item, idx: onLabel ? onLabel.idx : [], score: full.score + (onLabel ? 2 : 0), order });
+  });
+  scored.sort((a, b) => b.score - a.score || a.order - b.order);
+  return { grouped: false, rows: scored.slice(0, 40) };
+}
+function counts() {
+  const q = ui.query.trim();
+  const c = Object.fromEntries(KINDS.map((k) => [k.id, 0]));
+  for (const it of ITEMS) if (!q || fuzzy(q, haystack(it))) { c[it.kind]++; c.all++; }
+  return c;
+}
+
+/* ---------- Pintado ---------- */
+function mark(label, idx) {
+  if (!idx.length) return esc(label);
+  return [...label].map((ch, i) => idx.includes(i) ? `<mark>${esc(ch)}</mark>` : esc(ch)).join("").replace(/<\/mark><mark>/g, "");
+}
+function renderRow(r, i, grouped) {
+  const it = r.item, sel = i === ui.sel;
+  let detail = "";
+  if (it.kind === "terminal") {
+    detail = `<span class="det">${esc(it.project)}${it.agent ? `<span class="sep">·</span>${esc(it.agent)}` : ""}</span>`;
+  } else if (it.detail) {
+    detail = `<span class="det${it.mono ? " mono" : ""}">${esc(it.detail)}</span>`;
+  }
+  const meta = [];
+  if (it.state) meta.push(`<span class="state st-${it.state}"><i class="dot"></i>${STATES[it.state]}</span>`);
+  if (it.focused) meta.push(`<span class="current">Actual</span>`);
+  if (it.theme) {
+    const t = THEMES[it.theme];
+    meta.push(`<span class="sw" title="Fondo, texto y acento"><i style="background:${t.bg}"></i><i style="background:${t.text}"></i><i style="background:${t.accent}"></i></span>`);
+    if (it.theme === ui.theme) meta.push(`<span class="current">Actual</span>`);
+  }
+  if (!grouped && ui.scope === "all") meta.push(`<span class="tag">${KIND[it.kind].tag}</span>`);
+  if (it.keys) meta.push(kbds(it.keys));
+  meta.push(`<kbd class="enter">enter</kbd>`);
+  const dot = it.state ? `<i class="dot st-${it.state}"></i>` : "";
+  const head = r.head ? `<div class="sec">${r.head.kind.label}<span class="n">${r.head.total}</span>${r.head.more ? `<button class="more" data-act="scope" data-scope="${r.head.kind.id}">Ver todas ${hintKey(r.head.kind.prefix)}</button>` : ""}</div>` : "";
+  return head + `<button class="row${sel ? " sel" : ""}" data-act="run" data-i="${i}" tabindex="-1" role="option" aria-selected="${sel}">
+      <span class="ico">${icon(it.icon, 16)}${dot}</span>
+      <span class="txt"><span class="lbl">${mark(it.label, r.idx)}</span>${detail}</span>
+      <span class="meta">${meta.join("")}</span></button>`;
+}
+const hintKey = (p) => `<kbd>${esc(p)}</kbd>`;
+
+function render() {
+  const { grouped, rows } = compute();
+  ui.rows = rows;
+  if (ui.sel >= rows.length) ui.sel = Math.max(0, rows.length - 1);
+  const c = counts();
+  const scope = KIND[ui.scope];
+  const chip = ui.scope === "all" ? "" :
+    `<span class="scope-chip"><code>${esc(scope.prefix)}</code>${scope.label}<button data-act="scope" data-scope="all" title="Quitar el ámbito · Backspace">${icon("i-close", 10)}</button></span>`;
+  const pills = KINDS.map((k) => `<button class="pill${k.id === ui.scope ? " on" : ""}${c[k.id] ? "" : " zero"}" role="tab" aria-selected="${k.id === ui.scope}" data-act="scope" data-scope="${k.id}">${k.prefix ? `<code>${esc(k.prefix)}</code>` : ""}${k.label}<span class="n">${c[k.id]}</span></button>`).join("");
+  const placeholder = ui.scope === "all" ? "Buscar terminales, acciones, agentes, perfiles o temas…" : `Buscar en ${scope.label.toLowerCase()}…`;
+
+  let list;
+  if (!rows.length) {
+    const q = esc(ui.query.trim());
+    const other = ui.scope !== "all" && c.all > 0;
+    list = `<div class="empty"><div class="ring">${icon("i-search", 20)}</div>
+      <div>${q ? `Sin resultados para «<b>${q}</b>»` : "Nada que mostrar"}${ui.scope !== "all" ? ` en ${scope.label.toLowerCase()}` : ""}</div>
+      <small>${other ? `Hay ${c.all} en otros ámbitos · <kbd>Backspace</kbd> busca en todo` : "Prueba con otro término o pulsa Esc para cerrar."}</small></div>`;
+  } else {
+    list = rows.map((r, i) => renderRow(r, i, grouped)).join("");
+  }
+  const cur = rows[ui.sel]?.item;
+  const what = cur ? `<span class="what">${cur.what}</span>` : "";
+
+  let pal = $("#veil .pal");
+  if (!pal) {
+    pal = document.createElement("div");
+    pal.className = "pal"; pal.setAttribute("role", "dialog"); pal.setAttribute("aria-label", "Paleta de comandos");
+    pal.innerHTML = `<div class="ph-head"><label class="field" id="field"></label><div class="scopes" role="tablist" id="scopes"></div></div>
+      <div class="list" id="list" role="listbox"></div><footer class="pf" id="foot"></footer>`;
+    $("#veil").append(pal);
+    $("#field").innerHTML = `${icon("i-search", 16)}<span id="chip"></span><input id="q" spellcheck="false" autocomplete="off" aria-label="Buscar en la paleta"><kbd>esc</kbd>`;
+  }
+  $("#chip").innerHTML = chip;
+  const input = $("#q");
+  if (input.value !== ui.query) input.value = ui.query;
+  input.placeholder = placeholder;
+  $("#scopes").innerHTML = pills + hint("tab", "ámbito");
+  $("#list").innerHTML = list;
+  $("#foot").innerHTML = `<div class="hints">${hint("↑↓", "navegar")}${hint("enter", "abrir")}${hint("esc", ui.scope === "all" ? "cerrar" : "quitar ámbito")}</div>${what}`;
+  $("#list .sel")?.scrollIntoView({ block: "nearest" });
+  previewTheme();
+}
+
+/* Temas: mover la selección los previsualiza; salir sin aplicar restaura */
+function previewTheme() {
+  const it = ui.rows?.[ui.sel]?.item;
+  const want = it?.kind === "theme" ? it.theme : ui.theme;
+  if (want !== ui.applied) applyTheme(want, false);
+}
+
+/* ---------- Ajustes del panel de notas ---------- */
+function seg(el, items, cur, attr) {
+  $(el).innerHTML = items.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${String(k) === String(cur)}">${l}</button>`).join("");
+}
+function applyTheme(name, persist = true) {
+  if (persist) ui.theme = name;
+  ui.applied = name;
+  const t = THEMES[name];
+  const root = document.documentElement;
+  root.dataset.dark = t.dark ? "1" : "0";
+  for (const [k, v] of Object.entries(t)) if (k !== "dark") root.style.setProperty("--" + k, v);
+}
+const SCENARIOS = [["idle", "Sin consulta"], ["query", "Consulta «cla»"], ["actions", "Ámbito acciones"], ["themes", "Ámbito temas"], ["none", "Sin resultados"], ["many", "Muchos (scroll)"]];
+function applyNotes() {
+  seg("#themes", Object.keys(THEMES).map((n) => [n, n]), ui.theme, "theme");
+  seg("#sizes", [[12, "12"], [13, "13"], [15, "15"]], ui.fs, "size");
+  seg("#scenarios", SCENARIOS, ui.scenario, "scenario");
+}
+function applyScenario(s) {
+  ui.scenario = s; ui.sel = 0;
+  ({ idle: () => { ui.scope = "all"; ui.query = ""; },
+     query: () => { ui.scope = "all"; ui.query = "cla"; },
+     actions: () => { ui.scope = "action"; ui.query = ""; ui.sel = 2; },
+     themes: () => { ui.scope = "theme"; ui.query = ""; ui.sel = 1; },
+     none: () => { ui.scope = "agent"; ui.query = "git push"; },
+     many: () => { ui.scope = "all"; ui.query = "e"; ui.sel = 14; } })[s]();
+  applyNotes(); render(); $("#q").focus();
+}
+
+/* ---------- Acciones ---------- */
+let toastTimer;
+function toast(text) {
+  const el = $("#toast");
+  el.textContent = text; el.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+function setScope(id) {
+  if (!KIND[id]) return;
+  ui.scope = id; ui.sel = 0; render(); $("#q").focus();
+}
+function cycleScope(d) {
+  const i = KINDS.findIndex((k) => k.id === ui.scope);
+  setScope(KINDS[(i + d + KINDS.length) % KINDS.length].id);
+}
+function run(i = ui.sel) {
+  const it = ui.rows[i]?.item;
+  if (!it) return;
+  if (it.kind === "theme") { applyTheme(it.theme); applyNotes(); toast(`Tema aplicado: ${it.theme}`); }
+  else if (it.kind === "terminal") toast(`Enfocaría «${it.label}» en ${it.project} y cerraría la paleta`);
+  else if (it.kind === "action") toast(`Ejecutaría «${it.label}» (${it.id})`);
+  else if (it.kind === "agent") toast(`Abriría «${it.detail}» en axfterm`);
+  else toast(`Abriría ${it.label.replace("Nueva terminal: ", "una terminal ")} en axfterm`);
+  ui.query = ""; ui.scope = "all"; ui.sel = 0; render();
+}
+function move(d) {
+  const n = ui.rows.length;
+  if (!n) return;
+  ui.sel = (ui.sel + d + n) % n;
+  render();
+}
+
+document.addEventListener("click", (e) => {
+  const n = e.target.closest("[data-theme],[data-size],[data-scenario],[data-act]");
+  if (!n) return;
+  if (n.dataset.theme) { applyTheme(n.dataset.theme); applyNotes(); render(); return; }
+  if (n.dataset.size) { ui.fs = +n.dataset.size; document.documentElement.style.setProperty("--fs", ui.fs + "px"); applyNotes(); render(); return; }
+  if (n.dataset.scenario) { applyScenario(n.dataset.scenario); return; }
+  e.preventDefault();
+  if (n.dataset.act === "scope") setScope(n.dataset.scope);
+  else if (n.dataset.act === "run") run(+n.dataset.i);
+});
+
+/* El ratón mueve la selección: una sola fila resaltada */
+document.addEventListener("mousemove", (e) => {
+  const n = e.target.closest?.(".row");
+  if (!n) return;
+  const i = +n.dataset.i;
+  if (i !== ui.sel) { ui.sel = i; render(); }
+});
+
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "q") return;
+  let v = e.target.value;
+  /* Un prefijo al principio activa el ámbito */
+  const k = KINDS.find((k) => k.prefix && v.startsWith(k.prefix));
+  if (k) { ui.scope = k.id; v = v.slice(k.prefix.length).trimStart(); e.target.value = v; }
+  ui.query = v; ui.sel = 0; render();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest?.(".notes")) return;
+  const k = e.key;
+  if (k === "ArrowDown") { e.preventDefault(); move(1); }
+  else if (k === "ArrowUp") { e.preventDefault(); move(-1); }
+  else if (k === "Tab") { e.preventDefault(); cycleScope(e.shiftKey ? -1 : 1); }
+  else if (k === "Enter") { e.preventDefault(); run(); }
+  else if (k === "Escape") {
+    e.preventDefault();
+    if (ui.scope !== "all") setScope("all");
+    else { applyTheme(ui.theme); toast("Cerraría la paleta sin cambios"); }
+  }
+  else if (k === "Backspace" && !ui.query && ui.scope !== "all") { e.preventDefault(); setScope("all"); }
+});
+
+applyTheme(ui.theme);
+applyScenario("idle");
+</script>
+</body>
+</html>

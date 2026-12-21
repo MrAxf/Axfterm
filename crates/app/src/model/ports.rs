@@ -127,7 +127,7 @@ impl AppModel {
                 })
                 .await;
             this.update(cx, |model, cx| match result {
-                Ok(()) => model.notify_info(format!("«{label}» cerrado"), None, None, cx),
+                Ok(()) => model.notify_success(format!("«{label}» cerrado"), None, cx),
                 Err(error) => model.notify_warning(format!("«{label}»: {error}"), cx),
             })
             .ok();

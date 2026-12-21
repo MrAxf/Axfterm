@@ -128,7 +128,7 @@ impl AppModel {
             this.update(cx, |model, cx| {
                 let ok = match result {
                     Ok(()) => {
-                        model.notify_info("Commit creado", None, None, cx);
+                        model.notify_success("Commit creado", None, cx);
                         true
                     }
                     Err(error) => {

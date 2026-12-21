@@ -24,7 +24,6 @@ use axf_ui::gpui::{
 };
 
 use path::{Match, Query};
-pub(crate) use render::key_hint;
 pub(crate) use source::{FolderSource, finish_names};
 
 /// Eventos hacia el diálogo.
@@ -37,8 +36,12 @@ pub(crate) enum FolderBrowserEvent {
 /// Textos que dependen de dónde se explora.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BrowserTexts {
-    /// Mientras se resuelve el home («Conectando a prod…»).
+    /// Mientras se resuelve el home («Conectando…»).
     pub(crate) starting: &'static str,
+    /// Aclaración bajo `starting` (que puede pedir contraseña).
+    pub(crate) starting_detail: Option<&'static str>,
+    /// Título del aviso si no se pudo empezar («No se pudo conectar»).
+    pub(crate) unavailable: &'static str,
     /// Nombre accesible del campo de ruta.
     pub(crate) field_label: &'static str,
 }
@@ -74,10 +77,23 @@ impl Listing {
     }
 }
 
+/// Estado de la conexión con la máquina que se explora.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Connection {
+    /// Resolviendo el home (conectando).
+    Starting,
+    /// Hay carpeta de partida.
+    Ready,
+    /// No se pudo empezar.
+    Unavailable,
+}
+
 /// Vista del explorador.
 pub(crate) struct FolderBrowser {
     source: Arc<dyn FolderSource>,
     texts: BrowserTexts,
+    /// Nombre que se propone si se añade la raíz `/` (distro o perfil).
+    root_name: String,
     /// Carpeta en la que empezar si el home no se puede leer (`None`: sin
     /// home no hay explorador y se ofrece reintentar).
     fallback: Option<String>,
@@ -129,6 +145,7 @@ impl FolderBrowser {
     pub(crate) fn new(
         source: Arc<dyn FolderSource>,
         texts: BrowserTexts,
+        root_name: String,
         fallback: Option<String>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -144,6 +161,7 @@ impl FolderBrowser {
         let mut browser = Self {
             source,
             texts,
+            root_name,
             fallback,
             input,
             home: None,
@@ -171,6 +189,20 @@ impl FolderBrowser {
     /// Ruta que se añadiría, para el tooltip del botón.
     pub(crate) fn target_display(&self) -> String {
         path::display(&self.query.target(), self.home.as_deref())
+    }
+
+    /// Nombre que se propondría para el proyecto (como `Project::suggested_name`).
+    pub(crate) fn target_name(&self) -> String {
+        path::last_segment(&self.query.target()).unwrap_or_else(|| self.root_name.clone())
+    }
+
+    /// Estado de la conexión, para la cabecera del diálogo.
+    pub(crate) fn connection(&self) -> Connection {
+        match self.listing {
+            _ if self.started => Connection::Ready,
+            Listing::Unavailable(_) => Connection::Unavailable,
+            _ => Connection::Starting,
+        }
     }
 
     /// Validando la ruta.

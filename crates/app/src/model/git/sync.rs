@@ -79,7 +79,7 @@ impl AppModel {
             this.update(cx, |model, cx| {
                 model.git.syncing.remove(&project);
                 match result {
-                    Ok(outcome) => model.notify_info(outcome.summary(), None, None, cx),
+                    Ok(outcome) => model.notify_success(outcome.summary(), None, cx),
                     Err(error) => model.notify_warning(sync_warning(&error), cx),
                 }
                 model.refresh_git(project, cx);
@@ -118,7 +118,7 @@ impl AppModel {
             this.update(cx, |model, cx| {
                 let ok = match result {
                     Ok(()) => {
-                        model.notify_info(done, None, None, cx);
+                        model.notify_success(done, None, cx);
                         true
                     }
                     Err(error) => {

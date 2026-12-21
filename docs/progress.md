@@ -2,6 +2,70 @@
 
 Lo más reciente arriba.
 
+- 2026-12-21: rediseño de las notificaciones (prototipo en
+  `docs/design/notifications/`). Los avisos tienen tono (info, éxito,
+  atención, error), origen («proyecto · pestaña»), icono propio o el del
+  agente con su punto de estado y una acción («Ir» a la pestaña, «Abrir»
+  `config.toml`). El historial agrupa los repetidos (×N, 10 min). Pila
+  flotante propia (`toasts.rs`, `ToastStack`): en baraja con el más
+  reciente delante; con el ratón encima se despliega («Ver todo»,
+  «Descartar») y la cuenta atrás se pausa. Barra de vida de 5 s (info y
+  éxito) o 12 s (error); los de atención no caducan y se van al visitar su
+  pestaña, que también los marca leídos. Al sobrar sale el más antiguo que no
+  espere al usuario. El popover (`notifications.rs`) pasa a cabecera con «sin
+  leer», marcar leído y limpiar con confirmación, filtros Todas · Agentes ·
+  Errores, grupos Sin leer · Últimas 24 h · Antes, filas con punto de no
+  leído, «esperando» si el agente aún espera, ✕ y › al pasar el ratón, y
+  teclado (↑↓, Enter, Supr, ←→, Esc). Se marca leído al cerrarlo y abrirlo
+  recoge la pila. La campana toma el tono más grave sin leer. Acciones nuevas
+  sin atajo por defecto: `notifications.open_latest` y
+  `notifications.dismiss`. Escenas de Studio `toasts` y `toasts-expanded`.
+
+- 2026-12-21: rediseño de la paleta de comandos (prototipo en
+  `docs/design/palette/`). `palette.rs` pasa a `palette/` (`mod.rs` estado y
+  filtrado, `items.rs` fuentes y tabla de tipos, `render.rs` pintado). Campo
+  en un pozo redondeado con halo al enfocar; píldoras de ámbito con contador
+  (Todo · Terminales `@` · Acciones `>` · Agentes `#` · Perfiles `+` · Temas
+  `~`): Tab/Shift+Tab o el prefijo las activan, el ámbito activo va como
+  píldora en el campo y Esc o Backspace con el campo vacío lo quitan. Sin
+  consulta, en «Todo» cada sección enseña 5 (las terminales, todas) con «Ver
+  todas». Fila elegida en tarjeta con borde y halo de acento y `enter`;
+  icono en cuadrado con el estado del agente en la esquina y en píldora,
+  «Actual» en la terminal enfocada y el tema en uso, muestras de color en los
+  temas, que se previsualizan al seleccionarlos (al cerrar sin elegir se
+  descarta, con la misma vista previa de los Ajustes). Pie sin franja con lo
+  que hará `enter`.
+
+- 2026-12-21: rediseño del asistente «Nuevo / Editar perfil SSH» (prototipo
+  en `docs/design/ssh-wizard/`). Pasa de 7 pasos de un campo a 4: Origen →
+  Conexión (host, usuario y puerto) → Identidad (clave y nombre) → Resumen;
+  una edición son 3 y empieza en el resumen. Mismo marco que los diálogos de
+  carpeta (`dialog_frame.rs`, que ahora también da las píldoras de paso, las
+  tarjetas elegibles y las notas): pasos en píldora (los hechos vuelven al
+  pulsarlos), origen en tarjetas, campos con etiqueta y ayuda fija que el
+  error sustituye (borde y halo rojos en el campo que falla), Tab/Shift+Tab
+  entre campos, resumen en tarjeta con cada fila llevando a su campo y el
+  comando `ssh` en mono, «Guardando…» con spinner. La validación por paso
+  devuelve el campo que falla (`steps::Invalid`). La píldora de paso y su
+  insignia salen de `UiMetrics::step_pill`, en píxeles físicos enteros con el
+  mismo hueco arriba y abajo: el número queda centrado a cualquier escala.
+  Escenas de Studio `ssh-wizard-connection` (con error) y
+  `ssh-wizard-font-12`/`-17`.
+
+- 2026-12-21: rediseño de los diálogos «Añadir proyecto WSL» y «Añadir
+  proyecto SSH» (prototipo en `docs/design/folder-dialogs/`). Marco común
+  (`dialog_frame.rs`): cabecera con insignia, título, subtítulo y ✕;
+  botonera sin franja con atajos a la izquierda. WSL: distros en píldora con
+  su icono (Alt+←/→ cambia de distro); sin distros, aviso ámbar. SSH: pasos
+  «1 Perfil › 2 Carpeta» en píldora (el paso hecho vuelve atrás), perfiles
+  en tarjeta con destino en mono y halo en la elegida, «Nuevo perfil SSH…»
+  con borde discontinuo; en el paso 2, tarjeta del host con el estado de la
+  conexión y «Cambiar». Explorador en un pozo redondeado: campo de ruta en
+  mono con halo al enfocar, migas en píldora con el home resumido en `~`,
+  fila elegida como las pestañas con `tab`, estados centrados con icono y la
+  línea «Se añadirá `~/x` como x». «Comprobando…» con spinner
+  (`Button::spinning`). Escena de Studio `wsl-dialog`.
+
 - 2026-12-20: release 0.14.0: rediseño de la barra de estado y de los menús,
   lanzador con filtro y opciones de cierre en el menú de pestaña.
 

@@ -153,14 +153,15 @@ impl RenderOnce for StatusDot {
         let state = theme::state(cx);
         let metrics = state.metrics;
         let color = self.status.color(state.theme.ui);
+        let (lane_size, dot_size) = metrics.status_dot_lane();
         let lane = div()
             .flex()
             .items_center()
             .justify_center()
             .flex_shrink_0()
-            .size(metrics.icon_sm());
+            .size(lane_size);
         if self.plain {
-            return plain_dot(lane, self.status, color, metrics);
+            return plain_dot(lane, dot_size, self.status, color, metrics);
         }
         if self.status.uses_icon() {
             return lane.child(
@@ -171,7 +172,7 @@ impl RenderOnce for StatusDot {
             );
         }
         let dot = div()
-            .size(metrics.status_dot())
+            .size(dot_size)
             .rounded(metrics.radius_full())
             .bg(color);
         if self.status.is_pulsing() {
@@ -199,13 +200,12 @@ impl RenderOnce for StatusDot {
 /// Punto del modo [`StatusDot::plain`].
 fn plain_dot(
     lane: crate::gpui::Div,
+    dot_size: crate::gpui::Pixels,
     status: TabStatus,
     color: crate::gpui::Hsla,
     metrics: crate::metrics::UiMetrics,
 ) -> crate::gpui::Div {
-    let dot = div()
-        .size(metrics.status_dot())
-        .rounded(metrics.radius_full());
+    let dot = div().size(dot_size).rounded(metrics.radius_full());
     match status {
         TabStatus::Idle => lane.child(dot.border_1().border_color(color)),
         TabStatus::Working => {

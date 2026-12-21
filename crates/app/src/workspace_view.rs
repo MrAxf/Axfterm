@@ -5,13 +5,11 @@
 use std::rc::Rc;
 
 use axf_config::ProfileId;
-use axf_ui::components::Toast;
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
     Animation, AnimationExt as _, AnyElement, AppContext as _, Context, Entity, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    PathPromptOptions, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    div, ease_out_quint,
+    PathPromptOptions, Render, Styled as _, Subscription, Window, div, ease_out_quint,
 };
 use axf_ui::theme;
 use axf_workspace::{Direction, SplitAxis};
@@ -34,6 +32,7 @@ use crate::ssh_dialog::{SourceFactory, SshChoice, SshDialog, SshDialogEvent};
 use crate::ssh_wizard::{SshWizard, SshWizardEvent};
 use crate::statusbar::StatusBarView;
 use crate::titlebar::{self, TitlebarState};
+use crate::toasts::ToastStack;
 use crate::wsl_dialog::{WslDialog, WslDialogEvent};
 
 mod agent_actions;
@@ -89,6 +88,8 @@ pub(crate) struct WorkspaceView {
     panes: Entity<PaneGroupView>,
     statusbar: Entity<StatusBarView>,
     right_dock: Entity<RightDockView>,
+    /// Pila de avisos flotantes.
+    toasts: Entity<ToastStack>,
     overlay: Option<Overlay>,
     /// Modal de login SSH: va por encima de cualquier otro overlay para no
     /// cerrar, por ejemplo, unos ajustes sin guardar.
@@ -119,6 +120,7 @@ impl WorkspaceView {
         let panes = cx.new(|cx| PaneGroupView::new(model.clone(), cx));
         let statusbar = cx.new(|cx| StatusBarView::new(model.clone(), cx));
         let right_dock = cx.new(|cx| RightDockView::new(model.clone(), cx));
+        let toasts = cx.new(|cx| ToastStack::new(model.clone(), cx));
         let subscriptions = vec![
             cx.observe(&model, |_, _, cx| cx.notify()),
             cx.subscribe_in(
@@ -199,6 +201,7 @@ impl WorkspaceView {
             panes,
             statusbar,
             right_dock,
+            toasts,
             overlay: None,
             askpass: None,
             notifications: None,
@@ -273,8 +276,12 @@ impl WorkspaceView {
     }
 
     fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if matches!(self.overlay, Some(Overlay::Settings { .. })) {
-            // Lo no guardado se descarta: la apariencia vuelve a la config.
+        if matches!(
+            self.overlay,
+            Some(Overlay::Settings { .. } | Overlay::Palette { .. })
+        ) {
+            // Lo no guardado (o el tema en vista previa de la paleta) se
+            // descarta: la apariencia vuelve a la config.
             self.model
                 .update(cx, |model, cx| model.set_preview(None, cx));
         }
@@ -306,11 +313,13 @@ impl WorkspaceView {
 
     /// Abre o cierra el popover de notificaciones.
     fn toggle_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.notifications.take().is_some() {
-            self.focus_terminal(window, cx);
-            cx.notify();
+        if self.notifications.is_some() {
+            self.close_notifications(window, cx);
             return;
         }
+        // Lo que flotaba ya se ve en la lista.
+        self.model
+            .update(cx, |model, cx| model.clear_live_notices(cx));
         let model = self.model.clone();
         let view = cx.new(|cx| NotificationsView::new(model, window, cx));
         let subscription =
@@ -323,6 +332,9 @@ impl WorkspaceView {
 
     fn close_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.notifications.take().is_some() {
+            // Lo nuevo se ha visto: se marca al cerrar, no al abrir.
+            self.model
+                .update(cx, |model, cx| model.mark_notices_read(cx));
             self.focus_terminal(window, cx);
             cx.notify();
         }
@@ -383,6 +395,14 @@ impl WorkspaceView {
                     this.close_overlay(window, cx);
                     this.run_palette(command, window, cx);
                 }
+                PaletteEvent::PreviewTheme(name) => this.model.update(cx, |model, cx| {
+                    let preview = name.map(|name| {
+                        let mut config = model.config.clone();
+                        config.ui.theme = name;
+                        config
+                    });
+                    model.set_preview(preview, cx);
+                }),
             }
         });
         self.overlay = Some(Overlay::Palette {
@@ -580,7 +600,7 @@ impl WorkspaceView {
                 Ok(_) => {
                     this.close_overlay(window, cx);
                     this.model.update(cx, |model, cx| {
-                        model.notify_info(format!("Perfil SSH «{name}» guardado."), None, None, cx);
+                        model.notify_success(format!("Perfil SSH «{name}» guardado"), None, cx);
                     });
                 }
                 Err(error) => wizard.update(cx, |wizard, cx| {
@@ -604,6 +624,16 @@ impl WorkspaceView {
             .collect();
         distros.dedup();
         let dialog = cx.new(|cx| WslDialog::new(distros, window, cx));
+        self.show_wsl_dialog(dialog, window, cx);
+    }
+
+    /// Muestra el diálogo WSL y atiende su resultado.
+    fn show_wsl_dialog(
+        &mut self,
+        dialog: Entity<WslDialog>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let subscription =
             cx.subscribe_in(&dialog, window, |this, _, event, window, cx| {
                 match event.clone() {
@@ -681,47 +711,26 @@ impl WorkspaceView {
         TitlebarState { context }
     }
 
-    fn render_notices(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+    /// Pila de avisos sobre la barra de estado. Con el popover abierto no
+    /// se pinta: los avisos ya se ven en él.
+    fn render_notices(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        if self.notifications.is_some() {
+            return None;
+        }
         let metrics = theme::metrics(cx);
-        // Con el popover abierto los avisos ya se ven en él.
-        let notices = if self.notifications.is_some() {
-            Vec::new()
+        let bottom = if self.statusbar_visible {
+            metrics.statusbar_height() + metrics.spacing_sm()
         } else {
-            self.model.read(cx).notices.clone()
+            metrics.spacing_lg()
         };
-        div()
-            .absolute()
-            .bottom(metrics.spacing_lg())
-            .right(metrics.spacing_lg())
-            .flex()
-            .flex_col()
-            .gap(metrics.spacing_sm())
-            .children(notices.into_iter().map(|notice| {
-                let id = notice.id;
-                let tab = notice.tab;
-                let toast = if notice.error {
-                    Toast::error(notice.text)
-                } else {
-                    Toast::new(notice.text)
-                };
-                let toast = match notice.detail {
-                    Some(detail) => toast.detail(detail),
-                    None => toast,
-                };
-                div()
-                    .id(("notice", id as usize))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.model.update(cx, |model, cx| {
-                            model.dismiss_notice(id, cx);
-                            if let Some(tab) = tab {
-                                model.activate_tab(tab, window, cx);
-                            }
-                        });
-                    }))
-                    .child(toast)
-            }))
-            .into_any_element()
+        Some(
+            div()
+                .absolute()
+                .bottom(bottom)
+                .right(metrics.spacing_md())
+                .child(self.toasts.clone())
+                .into_any_element(),
+        )
     }
 }
 
@@ -801,6 +810,19 @@ impl Render for WorkspaceView {
                     this.toggle_notifications(window, cx)
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &actions::OpenLatestNotice, window, cx| {
+                    let latest = this.model.read(cx).latest_notice_target();
+                    match latest {
+                        Some(id) => crate::toasts::activate_notice(&this.model, id, window, cx),
+                        None => this.toggle_notifications(window, cx),
+                    }
+                }),
+            )
+            .on_action(cx.listener(|this, _: &actions::DismissNotices, _, cx| {
+                this.model
+                    .update(cx, |model, cx| model.clear_live_notices(cx));
+            }))
             .on_action(cx.listener(|this, _: &actions::OpenPalette, window, cx| {
                 this.open_palette(window, cx)
             }))
@@ -1034,7 +1056,7 @@ impl Render for WorkspaceView {
                     )
                 },
             )
-            .child(notices)
+            .children(notices)
             .children(notifications)
     }
 }
