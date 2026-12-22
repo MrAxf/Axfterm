@@ -2,6 +2,9 @@
 
 Lo más reciente arriba.
 
+- 2026-12-22: release 0.16.0: rediseño del panel derecho (Archivos, Git,
+  Contenedores y Puertos) y de Ajustes, y puertos de Docker en su proyecto.
+
 - 2026-12-22: rediseño de Puertos y Contenedores (prototipo en
   `docs/design/ports-containers/`). Cabecera común, filtro de texto (se
   escribe con la lista enfocada) con alcance «Proyecto / Todos» y recuento,
