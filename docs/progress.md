@@ -2,6 +2,20 @@
 
 Lo más reciente arriba.
 
+- 2026-12-22: rediseño de la bienvenida (prototipo en `docs/design/welcome/`).
+  Pasa a ser una vista propia con foco (`panes/welcome/`, `WelcomeView`): las
+  flechas recorren las tarjetas, Inicio vuelve a la primera, Enter abre y el
+  pie dice qué hará. Tarjeta del proyecto (host, ruta, rama y cambios) con
+  «Nueva terminal» y su perfil por defecto; agentes (atajo o cuota), otros
+  perfiles y SSH en una rejilla de 3, 2 o 1 columnas según el ancho; con más
+  de 6 perfiles, «Ver todos» abre el lanzador; atajos en píldoras pulsables.
+  Panel vacío junto a otros con cabecera corta y «Cerrar panel». Sin
+  proyectos, la app ya no abre sola una terminal en la carpeta personal:
+  ofrece añadir una carpeta (local, WSL o SSH) o abrir esa terminal. Se quita
+  «Otros proyectos» (ya está la sidebar) y la versión pasa al pie. Un panel
+  vacío solo lleva el anillo si tiene el teclado. Escenas de Studio
+  `welcome-*`.
+
 - 2026-12-22: release 0.16.0: rediseño del panel derecho (Archivos, Git,
   Contenedores y Puertos) y de Ajustes, y puertos de Docker en su proyecto.
 

@@ -465,9 +465,46 @@ impl WorkspaceView {
         cx.notify();
     }
 
+    /// Panel vacío junto a otro con pestañas.
+    pub(crate) fn studio_empty_pane(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.model
+            .update(cx, |model, cx| model.studio_empty_pane(window, cx));
+    }
+
+    /// Mueve la selección de la bienvenida con el teclado real.
+    pub(crate) fn studio_welcome_keys(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.model
+            .update(cx, |model, cx| model.studio_close_all(window, cx));
+        press(&["down", "left", "down"], window, cx);
+    }
+
+    /// Abre con el teclado la acción principal de la bienvenida.
+    pub(crate) fn studio_welcome_open(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.model
+            .update(cx, |model, cx| model.studio_close_all(window, cx));
+        press(&["home", "enter"], window, cx);
+    }
+
+    /// Sin proyectos: bienvenida de la primera vez.
+    pub(crate) fn studio_no_projects(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.model
+            .update(cx, |model, cx| model.studio_remove_projects(window, cx));
+    }
+
     /// Cierra todas las pestañas.
     pub(crate) fn studio_close_all(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.model
             .update(cx, |model, cx| model.studio_close_all(window, cx));
     }
+}
+
+/// Pulsa teclas como si vinieran del teclado, tras el frame actual.
+fn press(keys: &'static [&'static str], window: &mut Window, cx: &mut Context<'_, WorkspaceView>) {
+    window.defer(cx, move |window, cx| {
+        for key in keys {
+            if let Ok(keystroke) = axf_ui::gpui::Keystroke::parse(key) {
+                window.dispatch_keystroke(keystroke, cx);
+            }
+        }
+    });
 }

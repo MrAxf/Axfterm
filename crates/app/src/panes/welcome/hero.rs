@@ -1,12 +1,13 @@
-//! Cabecera de la bienvenida: logotipo SVG sobre un halo de acento y una banda
+//! Marca de la bienvenida: logotipo SVG sobre un halo de acento y una banda
 //! de fondo en degradado.
 //!
 //! GPUI no tiene gradientes radiales ni desenfoque, así que el halo es la
 //! sombra difuminada de una pastilla transparente detrás del logotipo.
 
+use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, App, BoxShadow, FontWeight, IntoElement, ParentElement as _, Pixels, Styled as _,
-    div, linear_color_stop, linear_gradient, point, px, svg,
+    AnyElement, App, BoxShadow, Div, FontWeight, IntoElement, ParentElement as _, Pixels,
+    Styled as _, div, linear_color_stop, linear_gradient, point, px, svg,
 };
 use axf_ui::metrics::UiMetrics;
 use axf_ui::{icons, theme};
@@ -25,7 +26,6 @@ pub(super) fn backdrop(cx: &App) -> AnyElement {
         .left_0()
         .right_0()
         .h(metrics.welcome_backdrop_height())
-        .rounded_t(metrics.radius_lg())
         .bg(linear_gradient(
             180.0,
             linear_color_stop(ui.accent_soft, 0.0),
@@ -36,13 +36,12 @@ pub(super) fn backdrop(cx: &App) -> AnyElement {
 
 /// Logotipo «AXFTERM_» con el cursor en el color de acento. Ocupa su ancho
 /// natural o el disponible si es menor, sin deformarse.
-fn logo(cx: &App) -> impl IntoElement {
-    let metrics = theme::metrics(cx);
+fn logo(width: Pixels, cx: &App) -> impl IntoElement {
     let ui = theme::tokens(cx);
     div()
         .relative()
         .w_full()
-        .max_w(metrics.welcome_logo_width())
+        .max_w(width)
         .aspect_ratio(UiMetrics::WELCOME_LOGO_ASPECT)
         .child(
             svg()
@@ -60,37 +59,12 @@ fn logo(cx: &App) -> impl IntoElement {
         )
 }
 
-/// Pastilla con el tipo de app y la versión.
-fn chip(cx: &App) -> impl IntoElement {
+/// Logotipo con su halo. La `first` vez va más grande y con la invitación a
+/// añadir un proyecto.
+pub(super) fn hero(first: bool, cx: &App) -> Div {
     let metrics = theme::metrics(cx);
     let ui = theme::tokens(cx);
-    div()
-        .flex()
-        .items_center()
-        .gap(metrics.spacing_xs())
-        .px(metrics.spacing_sm())
-        .py(metrics.spacing_xxs())
-        .rounded(metrics.radius_full())
-        .bg(ui.accent_soft)
-        .border_1()
-        .border_color(ui.accent_muted)
-        .text_size(metrics.text_xs())
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(ui.accent)
-        .child(
-            div()
-                .size(metrics.spacing_xs())
-                .rounded(metrics.radius_full())
-                .bg(ui.accent),
-        )
-        .child(concat!("Terminal workspace · v", env!("CARGO_PKG_VERSION")))
-}
-
-/// Cabecera completa: halo, logotipo y el proyecto en el que se abrirán las
-/// terminales (o el lema si no hay ninguno).
-pub(super) fn hero(project: Option<String>, cx: &App) -> impl IntoElement {
-    let metrics = theme::metrics(cx);
-    let ui = theme::tokens(cx);
+    let width = metrics.welcome_logo_width(first);
     // Dos capas: un núcleo más intenso y un aura amplia y tenue.
     let halo = |alpha: f32, blur: Pixels| BoxShadow {
         color: ui.accent.opacity(alpha),
@@ -107,29 +81,39 @@ pub(super) fn hero(project: Option<String>, cx: &App) -> impl IntoElement {
         .flex()
         .flex_col()
         .items_center()
-        .gap(metrics.spacing_lg())
-        .pb(metrics.spacing_md())
-        .child(chip(cx))
+        .gap(metrics.spacing_sm())
         .child(
             div()
                 .flex()
                 .justify_center()
                 .w_full()
-                .max_w(metrics.welcome_logo_width() + metrics.spacing_xl() * 2.0)
+                .max_w(width + metrics.spacing_xl() * 2.0)
                 .px(metrics.spacing_xl())
-                .py(metrics.spacing_lg())
+                .py(metrics.spacing_md())
                 .rounded(metrics.radius_full())
                 .shadow(halos)
-                .child(logo(cx)),
+                .child(logo(width, cx)),
         )
-        .child(
-            div()
-                .text_size(metrics.text_base())
-                .text_center()
-                .text_color(ui.muted)
-                .child(match project {
-                    Some(name) => format!("«{name}» aún no tiene terminales abiertas."),
-                    None => "Tus terminales por proyecto, con tus agentes a la vista.".to_owned(),
-                }),
-        )
+        .when(first, |this| {
+            this.child(
+                div()
+                    .mt(metrics.spacing_lg())
+                    .text_size(metrics.text_display())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_center()
+                    .text_color(ui.text)
+                    .child("Añade tu primer proyecto"),
+            )
+            .child(
+                div()
+                    .max_w(metrics.prose_width())
+                    .text_size(metrics.text_md())
+                    .text_center()
+                    .text_color(ui.muted)
+                    .child(
+                        "Un proyecto es una carpeta. Axfterm agrupa sus terminales y te \
+                         avisa cuando un agente te espera.",
+                    ),
+            )
+        })
 }

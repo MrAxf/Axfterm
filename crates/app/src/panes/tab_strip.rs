@@ -277,7 +277,7 @@ pub(super) struct PaneLauncher {
 
 impl PaneView {
     /// Abre el lanzador del panel (perfiles, agentes y acciones del panel).
-    fn open_launcher(
+    pub(super) fn open_launcher(
         &mut self,
         project: ProjectId,
         window: &mut Window,

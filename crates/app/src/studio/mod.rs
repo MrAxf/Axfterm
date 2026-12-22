@@ -60,9 +60,9 @@ enum Scene {
     SettingsLook(&'static str, f32, SettingsSection),
     /// Panel de ajustes en un estado concreto.
     SettingsState(StudioState),
-    /// Workspace vacío: pantalla de bienvenida con un tamaño base de fuente
+    /// Workspace vacío: pantalla de bienvenida con un tema y un tamaño base de fuente
     /// (uno grande comprueba que el contenido hace scroll y no se corta).
-    Welcome(f32),
+    Welcome(&'static str, f32),
     /// Sección Git con un tema y un tamaño base de fuente.
     Git(&'static str, f32, StudioGit),
     /// Sección Puertos con tema, tamaño base de fuente y ancho del panel.
@@ -285,9 +285,25 @@ const SCENES: &[(&str, Scene)] = &[
         Scene::SettingsState(StudioState::Confirm),
     ),
     ("settings-reveal", Scene::SettingsState(StudioState::Reveal)),
-    ("welcome", Scene::Welcome(14.0)),
-    ("welcome-font-17", Scene::Welcome(17.0)),
-    ("welcome-font-20", Scene::Welcome(20.0)),
+    // Antes que `welcome`, que cierra las pestañas.
+    (
+        "welcome-pane",
+        Scene::Hook(WorkspaceView::studio_empty_pane),
+    ),
+    ("welcome", Scene::Welcome("One Dark", 14.0)),
+    // Sobre la anterior: abajo, izquierda y abajo desde la acción principal.
+    (
+        "welcome-keys",
+        Scene::Hook(WorkspaceView::studio_welcome_keys),
+    ),
+    // Inicio y Enter: abre la terminal por defecto con el teclado en ella.
+    (
+        "welcome-open",
+        Scene::Hook(WorkspaceView::studio_welcome_open),
+    ),
+    ("welcome-light", Scene::Welcome("One Light", 14.0)),
+    ("welcome-font-17", Scene::Welcome("Cobalt2", 17.0)),
+    ("welcome-font-20", Scene::Welcome("One Dark", 20.0)),
     (
         "sidebar-collapsed",
         Scene::Hook(WorkspaceView::studio_collapse_sidebar),
@@ -355,6 +371,11 @@ const SCENES: &[(&str, Scene)] = &[
     (
         "ligatures-off",
         Scene::Hook(WorkspaceView::studio_ligatures_off),
+    ),
+    // Quita los proyectos: la última.
+    (
+        "welcome-first",
+        Scene::Hook(WorkspaceView::studio_no_projects),
     ),
 ];
 
@@ -472,8 +493,8 @@ pub(crate) async fn run(
                     view.studio_appearance("One Dark", 14.0, cx);
                     view.studio_settings_state(*state, window, cx);
                 }
-                Scene::Welcome(size) => {
-                    view.studio_appearance("One Dark", *size, cx);
+                Scene::Welcome(theme, size) => {
+                    view.studio_appearance(theme, *size, cx);
                     view.studio_close_all(window, cx);
                 }
                 Scene::Git(theme, size, state) => {

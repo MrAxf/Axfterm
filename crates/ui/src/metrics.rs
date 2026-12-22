@@ -730,7 +730,7 @@ impl UiMetrics {
 
     /// Ancho máximo del contenido de la pantalla de bienvenida.
     pub fn welcome_width(self) -> Pixels {
-        px(self.unit() * 40.0)
+        px(self.unit() * 48.0)
     }
 
     /// Grosor del anillo de cuota de los botones de agente.

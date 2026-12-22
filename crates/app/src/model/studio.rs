@@ -84,6 +84,37 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Divide el panel enfocado sin abrir nada en el nuevo.
+    pub(crate) fn studio_empty_pane(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let source = self.workspace.focused().pane;
+        let split = self.workspace.split_pane(
+            source,
+            axf_workspace::SplitAxis::Horizontal,
+            axf_workspace::Branch::Second,
+            None,
+        );
+        if let Ok(pane) = split {
+            self.activate_pane(pane, window, cx);
+        }
+    }
+
+    /// Quita todos los proyectos (escena de la primera vez).
+    pub(crate) fn studio_remove_projects(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let projects: Vec<_> = self
+            .workspace
+            .projects()
+            .iter()
+            .map(|project| project.id)
+            .collect();
+        for project in projects {
+            self.remove_project(project, window, cx);
+        }
+    }
+
     /// Quita los avisos para que no tapen la captura.
     pub(crate) fn studio_clear_notices(&mut self, cx: &mut Context<'_, Self>) {
         self.notices.clear();

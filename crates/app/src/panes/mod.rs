@@ -64,6 +64,17 @@ impl PaneGroupView {
             .clone()
     }
 
+    /// Enfoca la bienvenida del panel actual; `false` si tiene una pestaña.
+    pub(crate) fn focus_welcome(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let pane = self.model.read(cx).workspace.focused().pane;
+        self.pane_view(pane, cx)
+            .update(cx, |view, cx| view.focus_welcome(window, cx))
+    }
+
     fn render_node(
         &mut self,
         node: &PaneTree,

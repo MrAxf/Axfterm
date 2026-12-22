@@ -6,16 +6,18 @@
 use axf_ui::components::{Button, EmptyState, SurfaceExt as _};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, Context, DragMoveEvent, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Render, ScrollHandle, Styled as _, Window, div, relative,
+    AnyElement, AppContext as _, Context, DragMoveEvent, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle,
+    Styled as _, Subscription, Window, div, relative,
 };
 use axf_ui::{icons, theme};
-use axf_workspace::{PaneId, TabId};
+use axf_workspace::{PaneId, TabId, TerminalId};
 
 use super::drag::TabDrag;
 use super::drop_zone::{DropZone, Rect, drop_zone};
 use super::tab_geometry::ScrollDir;
 use super::tab_peek::TabPeek;
+use super::welcome::{WelcomeEvent, WelcomeView};
 use crate::model::AppModel;
 
 /// Vista de un panel.
@@ -43,6 +45,8 @@ pub(crate) struct PaneView {
     pub(super) launcher: Option<super::tab_strip::PaneLauncher>,
     /// Cuándo se cerró el lanzador (ver [`crate::launcher::just_closed`]).
     pub(super) launcher_closed_at: Option<std::time::Instant>,
+    /// Bienvenida, mientras el panel no tiene pestañas.
+    welcome: Option<(Entity<WelcomeView>, [Subscription; 2])>,
 }
 
 impl std::fmt::Debug for PaneView {
@@ -70,16 +74,20 @@ impl PaneView {
             peek: TabPeek::default(),
             launcher: None,
             launcher_closed_at: None,
+            welcome: None,
         }
     }
 
     /// `true` si el teclado está en este panel: es el enfocado del modelo y,
-    /// si muestra una terminal, esta tiene el foco real. Con la sidebar, el
+    /// su terminal (o la bienvenida, si está vacío) tiene el foco real. Con la sidebar, el
     /// panel derecho o un diálogo enfocados, el panel no se marca.
     fn has_keyboard(&self, window: &Window, cx: &Context<'_, Self>) -> bool {
         let model = self.model.read(cx);
         if model.workspace.focused().pane != self.pane {
             return false;
+        }
+        if let Some((welcome, _)) = &self.welcome {
+            return welcome.focus_handle(cx).contains_focused(window, cx);
         }
         model
             .workspace
@@ -90,16 +98,70 @@ impl PaneView {
             .is_none_or(|view| view.read(cx).has_keyboard(window, cx))
     }
 
-    fn render_body(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> AnyElement {
-        let model = self.model.read(cx);
-        let active = model
-            .workspace
-            .pane(self.pane)
-            .and_then(|pane| pane.active)
-            .and_then(|tab| Some((tab, model.workspace.tab(tab)?.terminal_id)));
-        let Some((tab, terminal)) = active else {
-            return super::welcome::render(&self.model, self.pane, cx);
+    /// Pestaña activa del panel y su terminal.
+    fn active_terminal(&self, cx: &Context<'_, Self>) -> Option<(TabId, TerminalId)> {
+        let workspace = &self.model.read(cx).workspace;
+        let tab = workspace.pane(self.pane)?.active?;
+        Some((tab, workspace.tab(tab)?.terminal_id))
+    }
+
+    /// Bienvenida del panel; se crea la primera vez que hace falta.
+    fn welcome(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> Entity<WelcomeView> {
+        if let Some((view, _)) = &self.welcome {
+            return view.clone();
+        }
+        let (model, pane) = (self.model.clone(), self.pane);
+        let view = cx.new(|cx| WelcomeView::new(model, pane, window, cx));
+        let subscriptions = [
+            // El anillo del panel depende de su foco.
+            cx.observe(&view, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+                WelcomeEvent::OpenLauncher => {
+                    if let Some(project) = this.model.read(cx).workspace.current_project() {
+                        this.open_launcher(project, window, cx);
+                    }
+                }
+            }),
+        ];
+        self.welcome = Some((view.clone(), subscriptions));
+        view
+    }
+
+    /// Enfoca la bienvenida; `false` si el panel tiene una pestaña.
+    pub(super) fn focus_welcome(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        if self.active_terminal(cx).is_some() {
+            return false;
+        }
+        let handle = self.welcome(window, cx).focus_handle(cx);
+        window.focus(&handle, cx);
+        true
+    }
+
+    /// Retira la bienvenida al llegar la primera pestaña. Si tenía el
+    /// teclado (pestaña abierta en segundo plano), pasa a la terminal.
+    fn drop_welcome(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some((view, _)) = self.welcome.take() else {
+            return;
         };
+        if view.focus_handle(cx).contains_focused(window, cx) {
+            let pane = self.pane;
+            cx.defer_in(window, move |this, window, cx| {
+                this.model
+                    .update(cx, |model, cx| model.activate_pane(pane, window, cx));
+            });
+        }
+    }
+
+    fn render_body(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        let Some((tab, terminal)) = self.active_terminal(cx) else {
+            return self.welcome(window, cx).into_any_element();
+        };
+        self.drop_welcome(window, cx);
+        let model = self.model.read(cx);
         if let Some(view) = model.terminal_view(terminal) {
             return view.clone().into_any_element();
         }

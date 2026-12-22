@@ -82,6 +82,14 @@ actions!(
     ]
 );
 
+/// Navegación de la bienvenida: no se configura desde `[keymap]`.
+pub(crate) mod welcome {
+    use axf_ui::gpui;
+    use axf_ui::gpui::actions;
+
+    actions!(welcome, [Up, Down, Left, Right, First, Activate]);
+}
+
 /// Acciones internas de la paleta: no se configuran desde `[keymap]`.
 pub(crate) mod palette {
     use axf_ui::gpui;
@@ -339,6 +347,8 @@ pub(crate) const RENAME_CONTEXT: &str = "RenameTab";
 pub(crate) const CONFIRM_CLOSE_CONTEXT: &str = "ConfirmClose";
 /// Contexto del popover de notificaciones.
 pub(crate) const NOTIFICATIONS_CONTEXT: &str = "Notifications";
+/// Contexto de la bienvenida (panel vacío con foco).
+pub(crate) const WELCOME_CONTEXT: &str = "Welcome";
 
 /// Una acción configurable.
 #[derive(Debug)]

@@ -16,10 +16,10 @@ use crate::model::AppModel;
 /// Proyecto que sigue la sección, tal como lo muestra el subtítulo.
 #[derive(Clone, Debug)]
 pub(crate) struct HeaderContext {
-    name: SharedString,
-    host: SharedString,
-    host_icon: Option<&'static str>,
-    path: SharedString,
+    pub(crate) name: SharedString,
+    pub(crate) host: SharedString,
+    pub(crate) host_icon: Option<&'static str>,
+    pub(crate) path: SharedString,
 }
 
 impl HeaderContext {

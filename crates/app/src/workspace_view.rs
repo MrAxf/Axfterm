@@ -133,7 +133,7 @@ impl WorkspaceView {
                             None => window.focus(&this.focus, cx),
                         }
                     }
-                    ModelEvent::FocusWorkspace => window.focus(&this.focus, cx),
+                    ModelEvent::FocusWorkspace => this.focus_empty_pane(window, cx),
                     ModelEvent::AppearanceChanged => {
                         model.update(cx, |model, cx| model.restyle_terminals(window, cx));
                     }
@@ -224,7 +224,17 @@ impl WorkspaceView {
             Some(tab) => self
                 .model
                 .update(cx, |model, cx| model.activate_tab(tab, window, cx)),
-            None => window.focus(&self.focus, cx),
+            None => self.focus_empty_pane(window, cx),
+        }
+    }
+
+    /// Enfoca la bienvenida del panel actual, que no tiene pestañas.
+    fn focus_empty_pane(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let focused = self
+            .panes
+            .update(cx, |panes, cx| panes.focus_welcome(window, cx));
+        if !focused {
+            window.focus(&self.focus, cx);
         }
     }
 

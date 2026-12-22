@@ -48,33 +48,36 @@ impl UiMetrics {
         px(self.unit() * 26.0)
     }
 
-    /// Ancho de una tarjeta de perfil en la bienvenida.
-    pub fn welcome_card_width(self) -> Pixels {
-        px(self.unit() * 12.5)
+    /// Columnas de tarjetas de la bienvenida en un panel de ancho `pane`.
+    pub fn welcome_columns(self, pane: Pixels) -> u16 {
+        if pane >= px(self.unit() * 44.0) {
+            3
+        } else if pane >= px(self.unit() * 30.0) {
+            2
+        } else {
+            1
+        }
     }
 
-    /// Ancho máximo de la lista de atajos de la bienvenida: dos tarjetas de
-    /// perfil y su separación.
-    pub fn welcome_shortcuts_width(self) -> Pixels {
-        px(self.unit() * 25.5)
+    /// `true` si el panel es estrecho para el proyecto y su botón en una
+    /// fila (o los tres orígenes del primer proyecto): se apilan.
+    pub fn welcome_stacked(self, pane: Pixels) -> bool {
+        pane < px(self.unit() * 40.0)
     }
 
-    /// Ancho base de la columna de atajos de la bienvenida: lo que necesita
-    /// la etiqueta más larga con su tecla. Junto a la de proyectos cabe en
-    /// el contenido; si el panel es más estrecho, las columnas se apilan.
-    pub fn welcome_shortcuts_basis(self) -> Pixels {
-        px(self.unit() * 21.5)
+    /// Alto mínimo de una tarjeta de la bienvenida.
+    pub fn welcome_tile_height(self) -> Pixels {
+        px(self.unit() * 3.25)
     }
 
-    /// Alto del logotipo de la bienvenida; el ancho sale de
-    /// [`Self::WELCOME_LOGO_ASPECT`].
-    pub fn welcome_logo_height(self) -> Pixels {
-        px(self.unit() * 2.25)
+    /// Alto del botón «Nueva terminal» de la bienvenida.
+    pub fn welcome_button_height(self) -> Pixels {
+        px(self.unit() * 2.5)
     }
 
-    /// Ancho del logotipo de la bienvenida.
-    pub fn welcome_logo_width(self) -> Pixels {
-        self.welcome_logo_height() * Self::WELCOME_LOGO_ASPECT
+    /// Ancho del logotipo de la bienvenida (`large`: la primera vez).
+    pub fn welcome_logo_width(self, large: bool) -> Pixels {
+        px(self.unit() * if large { 18.0 } else { 13.0 })
     }
 
     /// Proporción ancho/alto del viewBox del logotipo (656 × 84).
@@ -100,6 +103,7 @@ impl UiMetrics {
 #[cfg(test)]
 mod tests {
     use super::UiMetrics;
+    use crate::gpui::px;
 
     #[test]
     fn dialog_widths_keep_their_order_and_scale() {
@@ -107,14 +111,16 @@ mod tests {
         let large = UiMetrics::scaled(18.0, 1.0, 1.0);
         assert!(small.dialog_width_sm() < small.dialog_width());
         assert!(large.dialog_width() > small.dialog_width());
-        assert!(small.welcome_card_width() * 2.0 < small.welcome_shortcuts_width());
-        assert!(small.welcome_logo_width() < small.welcome_width());
-        assert!(small.welcome_agent_card_width() < small.welcome_card_width());
-        let content = small.welcome_width() - small.spacing_xl() * 2.0;
-        assert!(
-            small.welcome_card_width() + small.spacing_xxl() + small.welcome_shortcuts_basis()
-                <= content
-        );
-        assert!(small.welcome_agent_card_width() * 5.0 + small.spacing_sm() * 4.0 <= content);
+    }
+
+    #[test]
+    fn welcome_grid_follows_the_pane_width() {
+        let metrics = UiMetrics::scaled(14.0, 1.0, 1.0);
+        let columns = |units: f32| metrics.welcome_columns(px(14.0 * units));
+        assert_eq!((columns(20.0), columns(35.0), columns(60.0)), (1, 2, 3));
+        assert!(metrics.welcome_stacked(px(14.0 * 30.0)));
+        assert!(!metrics.welcome_stacked(metrics.welcome_width()));
+        assert!(metrics.welcome_logo_width(false) < metrics.welcome_logo_width(true));
+        assert!(metrics.welcome_logo_width(true) < metrics.welcome_width());
     }
 }

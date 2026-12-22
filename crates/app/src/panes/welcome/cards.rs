@@ -1,58 +1,55 @@
-//! Tarjetas de la bienvenida: agentes, perfiles y filas de proyecto.
+//! Piezas de la bienvenida: tarjeta de proyecto con la acción principal,
+//! tarjetas de agentes y perfiles, orígenes del primer proyecto y píldoras.
 //!
-//! Agentes y perfiles comparten el mismo lenguaje: tarjeta redondeada con el
-//! icono en una pastilla y, al pasar el ratón, fondo, borde y halo del color
-//! de la marca (o del acento si la marca es monocroma).
+//! La elegida lleva el mismo borde y halo que la fila elegida de la paleta.
 
-use axf_agents::AgentKind;
-use axf_config::ProfileId;
-use axf_ui::components::{IconSize, ProfileIcon, ProfileIconSource, text_tooltip};
+use axf_ui::components::{
+    Icon, IconSize, Kbd, ProfileIcon, ProfileIconSource, ProgressBar, Tone, key_tooltip, quota_tone,
+};
+use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, App, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, svg,
+    AnyElement, App, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
+    relative,
 };
 use axf_ui::{brand, icons, theme};
-use axf_workspace::{PaneId, ProjectId};
 
-use crate::model::AppModel;
+use super::content::{Detail, Item, Place};
+use crate::right_dock::parts;
 
-/// Opacidad del fondo de una tarjeta en reposo y con el ratón encima.
+/// Opacidad del fondo y del borde de una tarjeta en reposo.
 const CARD_FILL: f32 = 0.035;
-const CARD_FILL_HOVER: f32 = 0.12;
-/// Opacidad del borde en reposo y con el ratón encima.
 const CARD_EDGE: f32 = 0.07;
-const CARD_EDGE_HOVER: f32 = 0.5;
-/// Opacidad del halo de la tarjeta con el ratón encima.
-const CARD_HALO: f32 = 0.35;
 
-/// Comando abreviado para la tarjeta: nombre del ejecutable sin ruta ni
-/// `.exe`, seguido de sus argumentos.
-pub(super) fn short_command(command: &str) -> String {
-    let command = command.trim();
-    let (program, rest) = match command.strip_prefix('"') {
-        Some(quoted) => match quoted.split_once('"') {
-            Some((program, rest)) => (program, rest),
-            None => (quoted, ""),
-        },
-        None => command
-            .split_once(char::is_whitespace)
-            .unwrap_or((command, "")),
-    };
-    let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
-    let name = name
-        .strip_suffix(".exe")
-        .or_else(|| name.strip_suffix(".EXE"))
-        .unwrap_or(name);
-    let rest = rest.trim();
-    if rest.is_empty() {
-        name.to_owned()
-    } else {
-        format!("{name} {rest}")
-    }
+/// Marco pulsable: en reposo, borde tenue; elegido, borde y halo de acento.
+fn frame(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
+    let metrics = theme::metrics(cx);
+    let ui = theme::tokens(cx);
+    div()
+        .id(id)
+        .relative()
+        .flex()
+        .items_center()
+        .min_w_0()
+        .border_1()
+        .border_color(if selected {
+            ui.accent_muted
+        } else {
+            ui.text.opacity(CARD_EDGE)
+        })
+        .cursor_pointer()
+        .when(selected, |this| {
+            // Opaco: el halo no debe verse a través de la tarjeta.
+            this.bg(ui.background.blend(ui.ghost_hover))
+                .shadow(vec![metrics.focus_glow(ui.glow)])
+        })
+        .when(!selected, |this| {
+            this.hover(move |this| this.bg(ui.ghost_hover))
+        })
 }
 
-/// Pastilla con el icono de la tarjeta, teñida del color de la marca.
-fn icon_badge(icon: &'static str, color: Hsla, cx: &App) -> impl IntoElement {
+/// Insignia con un icono, teñida de `color`.
+fn badge(icon: &'static str, color: Hsla, cx: &App) -> Div {
     let metrics = theme::metrics(cx);
     div()
         .flex()
@@ -71,199 +68,324 @@ fn icon_badge(icon: &'static str, color: Hsla, cx: &App) -> impl IntoElement {
         )
 }
 
-/// Tarjeta de un agente: icono y nombre, con el atajo en el tooltip. Lo abre
-/// en `pane`.
-pub(super) fn agent_card(
-    model: &Entity<AppModel>,
-    pane: PaneId,
-    kind: AgentKind,
-    label: String,
-    icon: &'static str,
-    keys: Option<String>,
-    cx: &App,
-) -> AnyElement {
+/// Agente, perfil o host: icono, nombre y una segunda línea.
+pub(super) fn tile(index: usize, item: &Item, selected: bool, cx: &App) -> Stateful<Div> {
     let metrics = theme::metrics(cx);
     let ui = theme::tokens(cx);
-    let model = model.clone();
-    let color = brand::icon_color(icon, ui.accent);
-    let tooltip = match keys {
-        Some(keys) => format!("Abrir {label} · {keys}"),
-        None => format!("Abrir {label}"),
+    let mono = theme::state(cx).fonts.mono.clone();
+    let fallback = match item.detail {
+        Detail::Command(_) => ui.muted,
+        _ => ui.accent,
     };
-    div()
-        .id(SharedString::from(format!("welcome-agent-{kind}")))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(metrics.spacing_xs())
-        .w(metrics.welcome_agent_card_width())
-        .px(metrics.spacing_sm())
-        .py(metrics.spacing_md())
+    let line = || {
+        parts::clipped()
+            .text_size(metrics.palette_meta_size())
+            .text_color(ui.subtle)
+    };
+    let detail: Option<AnyElement> = match &item.detail {
+        Detail::None => None,
+        Detail::Command(text) => Some(
+            line()
+                .font_family(mono)
+                .child(text.clone())
+                .into_any_element(),
+        ),
+        Detail::Text(text) => Some(line().child(text.clone()).into_any_element()),
+        Detail::Quota(used) => {
+            let percent = (used * 100.0).round().clamp(0.0, 100.0) as u8;
+            Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics.spacing_sm())
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .w(metrics.launcher_quota_width())
+                            .child(ProgressBar::new(percent).tone(quota_tone(*used))),
+                    )
+                    .child(line().child(format!("{percent} % usado")))
+                    .into_any_element(),
+            )
+        }
+    };
+    frame(("welcome-tile", index), selected, cx)
+        .gap(metrics.spacing_md())
+        .min_h(metrics.welcome_tile_height())
+        .pl(metrics.spacing_sm())
+        .pr(metrics.spacing_md())
         .rounded(metrics.radius_lg())
-        .bg(ui.text.opacity(CARD_FILL))
-        .border_1()
-        .border_color(ui.text.opacity(CARD_EDGE))
-        .cursor_pointer()
-        .hover(move |this| {
-            this.bg(color.opacity(CARD_FILL_HOVER))
-                .border_color(color.opacity(CARD_EDGE_HOVER))
-                .shadow(vec![metrics.focus_glow(color.opacity(CARD_HALO))])
-        })
-        .on_click(move |_, window, cx| {
-            model.update(cx, |model, cx| {
-                model.launch_agent(&kind, None, Some(pane), window, cx);
-            });
-        })
-        .child(icon_badge(icon, color, cx))
-        .child(
-            div()
-                .max_w_full()
-                .text_size(metrics.text_md())
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(ui.text)
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(label),
-        )
-        .tooltip(text_tooltip(tooltip))
-        .into_any_element()
-}
-
-/// Tarjeta de un perfil: abre una terminal nueva en `pane`.
-pub(super) fn profile_card(
-    model: &Entity<AppModel>,
-    pane: PaneId,
-    id: ProfileId,
-    name: String,
-    command: String,
-    icon: &'static str,
-    cx: &App,
-) -> AnyElement {
-    let metrics = theme::metrics(cx);
-    let ui = theme::tokens(cx);
-    let model = model.clone();
-    let color = brand::icon_color(icon, ui.muted);
-    let halo = brand::icon_color(icon, ui.accent);
-    div()
-        .id(SharedString::from(format!("welcome-profile-{id}")))
-        .flex()
-        .items_center()
-        .gap(metrics.spacing_sm())
-        .w(metrics.welcome_card_width())
-        .p(metrics.spacing_sm())
-        .rounded(metrics.radius_lg())
-        .bg(ui.text.opacity(CARD_FILL))
-        .border_1()
-        .border_color(ui.text.opacity(CARD_EDGE))
-        .cursor_pointer()
-        .hover(move |this| {
-            this.bg(halo.opacity(CARD_FILL_HOVER))
-                .border_color(halo.opacity(CARD_EDGE_HOVER))
-                .shadow(vec![metrics.focus_glow(halo.opacity(CARD_HALO))])
-        })
-        .on_click(move |_, window, cx| {
-            let profile = id.clone();
-            model.update(cx, |model, cx| {
-                model.new_tab(None, Some(profile), Some(pane), window, cx);
-            });
-        })
-        .child(icon_badge(icon, color, cx))
+        .when(!selected, |this| this.bg(ui.text.opacity(CARD_FILL)))
+        .child(badge(item.icon, brand::icon_color(item.icon, fallback), cx))
         .child(
             div()
                 .flex()
                 .flex_col()
+                .flex_1()
                 .min_w_0()
                 .child(
-                    div()
+                    parts::clipped()
                         .text_size(metrics.text_md())
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(ui.text)
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .child(name),
+                        .child(item.label.clone()),
+                )
+                .children(detail),
+        )
+        // El nombre o el atajo pueden no verse enteros.
+        .tooltip(key_tooltip(item.label.clone(), item.keys.clone()))
+}
+
+/// Origen del primer proyecto. `stacked`: una columna, con todo en fila.
+pub(super) fn source(
+    index: usize,
+    item: &Item,
+    selected: bool,
+    stacked: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let metrics = theme::metrics(cx);
+    let ui = theme::tokens(cx);
+    let help = match &item.detail {
+        Detail::Text(text) => text.clone(),
+        _ => SharedString::default(),
+    };
+    frame(("welcome-source", index), selected, cx)
+        .gap(metrics.spacing_md())
+        .p(metrics.spacing_lg())
+        .rounded(metrics.radius_lg())
+        .when(!stacked, |this| this.flex_col().items_start())
+        .when(!selected, |this| this.bg(ui.text.opacity(CARD_FILL)))
+        .child(badge(item.icon, ui.accent, cx))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(metrics.spacing_xxs())
+                .child(
+                    div()
+                        .text_size(metrics.text_base())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(ui.text)
+                        .child(item.label.clone()),
                 )
                 .child(
                     div()
-                        .text_size(metrics.palette_meta_size())
-                        .text_color(ui.subtle)
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .child(command),
+                        .text_size(metrics.text_sm())
+                        .text_color(ui.muted)
+                        .child(help),
                 ),
         )
-        .into_any_element()
+        .children(item.keys.clone().map(Kbd::new))
 }
 
-/// Fila de otro proyecto: lo selecciona.
-pub(super) fn project_row(
-    model: &Entity<AppModel>,
-    project: ProjectId,
-    name: String,
-    root: String,
+/// Píldora: etiqueta con su tecla y, si se pide, icono.
+pub(super) fn pill(
+    index: usize,
+    item: &Item,
+    label: SharedString,
+    icon: bool,
+    selected: bool,
     cx: &App,
-) -> AnyElement {
+) -> Stateful<Div> {
     let metrics = theme::metrics(cx);
     let ui = theme::tokens(cx);
-    let model = model.clone();
-    div()
-        .id(("welcome-project", project.get()))
-        .flex()
-        .items_center()
+    frame(("welcome-pill", index), selected, cx)
         .gap(metrics.spacing_sm())
-        .h(metrics.row_height())
-        .px(metrics.spacing_sm())
-        .rounded(metrics.radius_md())
-        .cursor_pointer()
-        .hover(move |this| this.bg(ui.ghost_hover))
-        .on_click(move |_, window, cx| {
-            model.update(cx, |model, cx| {
-                model.select_project(project, window, cx);
-            });
+        .h(metrics.control_height_md())
+        .px(metrics.spacing_md())
+        .rounded(metrics.radius_full())
+        .text_size(metrics.text_sm())
+        .text_color(if selected { ui.text } else { ui.muted })
+        .when(icon, |this| {
+            this.child(Icon::new(item.icon).size(IconSize::Md).color(ui.muted))
         })
-        .child(
-            svg()
-                .path(icons::FOLDER)
-                .flex_shrink_0()
-                .size(metrics.icon_md())
-                .text_color(ui.muted),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(metrics.text_md())
-                .text_color(ui.text)
-                .child(name),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_size(metrics.palette_meta_size())
-                .text_color(ui.subtle)
-                .child(root),
-        )
-        .into_any_element()
+        .child(parts::clipped().child(label))
+        .children(item.keys.clone().filter(|_| !icon).map(Kbd::new))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// «Ver todos» de la cabecera de una sección.
+pub(super) fn more(index: usize, item: &Item, selected: bool, cx: &App) -> Stateful<Div> {
+    let metrics = theme::metrics(cx);
+    let ui = theme::tokens(cx);
+    frame(("welcome-more", index), selected, cx)
+        .ml_auto()
+        .px(metrics.spacing_sm())
+        .rounded(metrics.radius_full())
+        .text_size(metrics.palette_meta_size())
+        .text_color(if selected { ui.text } else { ui.muted })
+        .child(item.label.clone())
+}
 
-    #[test]
-    fn short_command_drops_paths_and_extensions() {
-        assert_eq!(
-            short_command(r#""C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo"#),
-            "pwsh -NoLogo"
-        );
-        assert_eq!(
-            short_command(r"C:\Windows\System32\wsl.exe -d Ubuntu"),
-            "wsl -d Ubuntu"
-        );
-        assert_eq!(short_command("/usr/bin/bash"), "bash");
-        assert_eq!(short_command("cmd"), "cmd");
-    }
+/// «Nueva terminal» con el perfil que abrirá. Elegido, el anillo va separado
+/// del relleno para que se vea sobre el acento.
+pub(super) fn terminal_button(
+    index: usize,
+    item: &Item,
+    profile: Option<SharedString>,
+    selected: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let metrics = theme::metrics(cx);
+    let ui = theme::tokens(cx);
+    div()
+        .id(("welcome-terminal", index))
+        .relative()
+        .flex()
+        .min_w_0()
+        .p(metrics.spacing_xxs())
+        .rounded(metrics.radius_lg() + metrics.spacing_xxs())
+        .border_1()
+        .border_color(if selected {
+            ui.accent_muted
+        } else {
+            Hsla::transparent_black()
+        })
+        .when(selected, |this| {
+            this.bg(ui.background)
+                .shadow(vec![metrics.focus_glow(ui.glow)])
+        })
+        .cursor_pointer()
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .justify_center()
+                .gap(metrics.spacing_sm())
+                .h(metrics.welcome_button_height())
+                .px(metrics.spacing_lg())
+                .rounded(metrics.radius_lg())
+                .bg(ui.accent)
+                .hover(move |this| this.bg(ui.accent_hover))
+                .text_color(ui.accent_text)
+                .whitespace_nowrap()
+                .child(
+                    Icon::new(item.icon)
+                        .size(IconSize::Md)
+                        .color(ui.accent_text),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(metrics.text_md())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(item.label.clone()),
+                )
+                .children(profile.map(|profile| {
+                    parts::clipped()
+                        .text_size(metrics.palette_meta_size())
+                        .opacity(0.8)
+                        .child(profile)
+                })),
+        )
+        .tooltip(key_tooltip(item.label.clone(), item.keys.clone()))
+}
+
+/// Insignia y datos del proyecto: nombre, host, ruta, rama y cambios. Con
+/// `title`, este va de título y el proyecto pasa a la segunda línea.
+pub(super) fn place(place: &Place, title: Option<&'static str>, cx: &App) -> Div {
+    let metrics = theme::metrics(cx);
+    let ui = theme::tokens(cx);
+    let mono = theme::state(cx).fonts.mono.clone();
+    let name = place.context.name.clone();
+    let changes = match place.changes {
+        0 => None,
+        1 => Some("1 cambio".to_owned()),
+        count => Some(format!("{count} cambios")),
+    };
+    div()
+        .flex()
+        .items_center()
+        .flex_1()
+        .min_w_0()
+        .gap(metrics.spacing_md())
+        .child(badge(place.icon, ui.accent, cx))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(metrics.spacing_xxs())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(metrics.spacing_sm())
+                        .min_w_0()
+                        .child(
+                            parts::clipped()
+                                .text_size(metrics.text_base())
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(ui.text)
+                                .child(title.map_or_else(|| name.clone(), Into::into)),
+                        )
+                        .when(title.is_none(), |this| {
+                            this.child(
+                                parts::tag(
+                                    place.context.host.clone(),
+                                    place.context.host_icon,
+                                    Tone::Neutral,
+                                    cx,
+                                )
+                                .flex_shrink_0(),
+                            )
+                        })
+                        .children(
+                            changes.filter(|_| title.is_none()).map(|text| {
+                                parts::tag(text, None, Tone::Warning, cx).flex_shrink_0()
+                            }),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(metrics.spacing_sm())
+                        .min_w_0()
+                        .text_size(metrics.palette_meta_size())
+                        .text_color(ui.subtle)
+                        .when(title.is_some(), |this| {
+                            this.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_color(ui.muted)
+                                    .child(format!("en {name}")),
+                            )
+                        })
+                        .child(
+                            parts::clipped()
+                                .font_family(mono)
+                                .child(place.context.path.clone()),
+                        )
+                        .children(
+                            place
+                                .branch
+                                .clone()
+                                .filter(|_| title.is_none())
+                                .map(|branch| {
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        // Cede antes la ruta que la rama.
+                                        .flex_shrink_0()
+                                        .max_w(relative(0.4))
+                                        .gap(metrics.spacing_xxs())
+                                        .text_color(ui.muted)
+                                        .child(
+                                            div().flex_shrink_0().child(
+                                                Icon::new(icons::GIT_BRANCH)
+                                                    .size(IconSize::Xs)
+                                                    .color(ui.muted),
+                                            ),
+                                        )
+                                        .child(parts::clipped().child(branch))
+                                }),
+                        ),
+                ),
+        )
 }

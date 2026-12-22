@@ -254,7 +254,8 @@ impl AppModel {
     }
 
     /// Primer foco tras abrir la ventana: abre las carpetas recibidas, o la
-    /// terminal restaurada, o una nueva si el workspace está vacío.
+    /// terminal restaurada, o una nueva si ninguna lo está. Sin proyectos no
+    /// abre nada: la bienvenida invita a añadir el primero.
     pub(crate) fn start(&mut self, window: &mut axf_ui::gpui::Window, cx: &mut Context<'_, Self>) {
         // Antes de crear terminales: cada una lleva su token.
         self.start_control(window, cx);
@@ -268,10 +269,12 @@ impl AppModel {
         }
         match self.workspace.focused().tab {
             Some(tab) => self.activate_tab(tab, window, cx),
-            None if self.workspace.tab_count() == 0 => {
+            None if self.workspace.tab_count() == 0
+                && self.workspace.current_project().is_some() =>
+            {
                 self.new_tab(None, None, None, window, cx);
             }
-            None => {}
+            None => cx.emit(ModelEvent::FocusWorkspace),
         }
     }
 
