@@ -57,7 +57,7 @@ pub use surface::SurfaceExt;
 pub use switch::SwitchField;
 pub use tab::TabView;
 pub use toast::{NoticeIcon, Toast, ToastLife, tone_soft};
-pub use tooltip::{TooltipBubble, text_tooltip};
+pub use tooltip::{TooltipBubble, key_tooltip, text_tooltip};
 
 /// Tamaño de un control.
 ///

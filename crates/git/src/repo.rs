@@ -70,19 +70,33 @@ impl Repo {
 
     /// Proceso con argv, sin shell, en la raíz del proyecto.
     pub fn command(&self, args: &[&str]) -> Command {
+        self.command_with_index(args, None)
+    }
+
+    /// Como [`Self::command`], sobre otro archivo de índice (ruta en el
+    /// sistema donde corre git): el del repo no se toca.
+    pub fn command_with_index(&self, args: &[&str], index: Option<&str>) -> Command {
         match self {
             Self::Local { git, root } => {
                 let mut command = Command::new(git);
                 command.arg("-C").arg(root).args(GLOBAL_ARGS).args(args);
                 // Nunca esperar credenciales en una consulta de fondo.
                 command.env("GIT_TERMINAL_PROMPT", "0");
+                if let Some(index) = index {
+                    command.env("GIT_INDEX_FILE", index);
+                }
                 command
             }
             Self::Wsl { distro, git, root } => {
                 // `-e` ejecuta sin el shell de la distro: los argumentos con
                 // espacios llegan tal cual.
-                let mut argv: Vec<&str> = Vec::with_capacity(args.len() + 6);
-                argv.extend(["-e", git.as_str(), "-C", root.as_str()]);
+                let variable = index.map(|index| format!("GIT_INDEX_FILE={index}"));
+                let mut argv: Vec<&str> = Vec::with_capacity(args.len() + 9);
+                argv.push("-e");
+                if let Some(variable) = &variable {
+                    argv.extend(["env", variable.as_str()]);
+                }
+                argv.extend([git.as_str(), "-C", root.as_str()]);
                 argv.extend_from_slice(GLOBAL_ARGS);
                 argv.extend_from_slice(args);
                 axf_files::wsl::command(distro, &argv)
@@ -194,6 +208,20 @@ mod tests {
                 "--",
                 "a b.txt"
             ]
+        );
+    }
+
+    #[test]
+    fn wsl_index_goes_through_env() {
+        let repo = Repo::Wsl {
+            distro: "Ubuntu".into(),
+            git: "git".into(),
+            root: "/r".into(),
+        };
+        let command = repo.command_with_index(&["diff"], Some("/r/.git/foto"));
+        assert_eq!(
+            args(&command)[2..6],
+            ["-e", "env", "GIT_INDEX_FILE=/r/.git/foto", "git"]
         );
     }
 

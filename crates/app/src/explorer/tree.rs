@@ -1,9 +1,11 @@
 //! Modelo puro del árbol del explorador: carpetas cargadas, desplegadas y
-//! filas visibles.
+//! filas visibles; y el árbol «virtual» del filtro y de «Cambios», que se
+//! arma con una lista de rutas (sus carpetas padre incluidas, todo
+//! desplegado).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use axf_files::{Entry, EntryKind, join_rel, parent_rel};
+use axf_files::{Entry, EntryKind, join_rel, name_of, parent_rel, sort_entries};
 
 /// Estado de carga de una carpeta.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -187,6 +189,73 @@ impl Tree {
     }
 }
 
+/// Filas de un árbol armado con `paths` (ruta relativa y si es carpeta):
+/// añade las carpetas que las contienen y lo despliega todo. Una carpeta
+/// sin hijos en la lista queda plegada.
+pub(crate) fn virtual_rows<'a>(paths: impl IntoIterator<Item = (&'a str, bool)>) -> Vec<Row> {
+    let mut children: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut add = |rel: &str, is_dir: bool, children: &mut BTreeMap<String, Vec<Entry>>| {
+        if rel.is_empty() || !seen.insert(rel.to_owned()) {
+            return false;
+        }
+        let kind = if is_dir {
+            EntryKind::Dir
+        } else {
+            EntryKind::File
+        };
+        children
+            .entry(parent_rel(rel).to_owned())
+            .or_default()
+            .push(Entry::new(name_of(rel), kind));
+        true
+    };
+    for (rel, is_dir) in paths {
+        let rel = rel.trim_matches('/');
+        add(rel, is_dir, &mut children);
+        let mut dir = parent_rel(rel);
+        while !dir.is_empty() && add(dir, true, &mut children) {
+            dir = parent_rel(dir);
+        }
+    }
+    for entries in children.values_mut() {
+        sort_entries(entries);
+    }
+    let mut rows = Vec::new();
+    push_virtual(&children, "", 0, &mut rows);
+    rows
+}
+
+fn push_virtual(
+    children: &BTreeMap<String, Vec<Entry>>,
+    dir: &str,
+    depth: usize,
+    rows: &mut Vec<Row>,
+) {
+    let Some(entries) = children.get(dir) else {
+        return;
+    };
+    for entry in entries {
+        let rel = join_rel(dir, &entry.name);
+        let has_children = entry.is_dir() && children.contains_key(&rel);
+        rows.push(Row {
+            rel: rel.clone(),
+            name: entry.name.clone(),
+            depth,
+            kind: match entry.kind {
+                EntryKind::Dir => RowKind::Dir {
+                    expanded: has_children,
+                },
+                EntryKind::File => RowKind::File,
+            },
+            symlink: false,
+        });
+        if has_children {
+            push_virtual(children, &rel, depth + 1, rows);
+        }
+    }
+}
+
 fn marker(dir: &str, depth: usize, kind: RowKind) -> Row {
     Row {
         rel: dir.to_owned(),
@@ -259,6 +328,41 @@ mod tests {
 
         assert!(tree.collapse_all());
         assert_eq!(summary(&tree), ["> src", "Cargo.toml"]);
+    }
+
+    #[test]
+    fn virtual_rows_add_parents_sort_and_expand() {
+        let rows = virtual_rows([
+            ("src/render/mod.rs", false),
+            ("README.md", false),
+            ("src/Render.rs", false),
+            ("docs/render", true),
+        ]);
+        let summary: Vec<String> = rows
+            .iter()
+            .map(|row| {
+                let mark = match row.kind {
+                    RowKind::Dir { expanded: true } => "v ",
+                    RowKind::Dir { expanded: false } => "> ",
+                    _ => "",
+                };
+                format!("{}{mark}{}", "  ".repeat(row.depth), row.name)
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                "v docs",
+                "  > render",
+                "v src",
+                "  v render",
+                "    mod.rs",
+                "  Render.rs",
+                "README.md",
+            ]
+        );
+        assert_eq!(rows[3].rel, "src/render");
+        assert!(virtual_rows(std::iter::empty()).is_empty());
     }
 
     #[test]

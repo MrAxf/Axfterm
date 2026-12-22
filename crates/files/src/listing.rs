@@ -12,7 +12,7 @@ use std::path::Path;
 const ALWAYS_HIDDEN: &[&str] = &[".git"];
 /// Carpetas pesadas que se ocultan en WSL cuando se respeta `.gitignore`,
 /// porque allí no se lee `.gitignore` (costaría otra llamada a `wsl.exe`).
-const WSL_IGNORED: &[&str] = &["node_modules", "target", "__pycache__", ".venv"];
+pub(crate) const WSL_IGNORED: &[&str] = &["node_modules", "target", "__pycache__", ".venv"];
 
 /// Qué se muestra al listar.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -36,7 +36,7 @@ impl ListOptions {
     }
 
     /// ¿Se oculta la entrada `name` de la carpeta relativa `parent`?
-    fn hides(&self, parent: &str, name: &str) -> bool {
+    pub(crate) fn hides(&self, parent: &str, name: &str) -> bool {
         ALWAYS_HIDDEN.contains(&name)
             || (!self.show_hidden && name.starts_with('.'))
             || self.exclude.matches(name, &join_rel(parent, name))

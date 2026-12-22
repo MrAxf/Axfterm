@@ -10,7 +10,7 @@ use axf_ui::gpui::Context;
 use axf_workspace::ProjectId;
 
 use super::GitLoad;
-use crate::model::AppModel;
+use crate::model::{AppModel, ModelEvent};
 
 /// Respaldo del watcher en proyectos locales.
 const LOCAL_FALLBACK: Duration = Duration::from_secs(30);
@@ -83,7 +83,14 @@ impl AppModel {
         if state.generation != generation {
             return None;
         }
+        // Un corte puntual no borra lo que ya se sabe: se reintenta.
+        if matches!(result, Err(GitError::Timeout)) && state.status.is_some() {
+            state.backoff = (state.backoff * 2).clamp(refresh, MAX_BACKOFF);
+            return Some((state.backoff, state.info.is_none()));
+        }
         let mut changed = false;
+        let mut status_changed = false;
+        let mut read = None;
         let mut watch = None;
         let wait = match result {
             Ok((info, status)) => {
@@ -109,7 +116,9 @@ impl AppModel {
                     state.status = Some(Arc::new(status));
                     state.revision = state.revision.wrapping_add(1);
                     changed = true;
+                    status_changed = true;
                 }
+                read = Some(state.repo.is_local());
                 match (&state.repo, state.current) {
                     (Repo::Local { .. }, _) => LOCAL_FALLBACK,
                     (Repo::Wsl { .. }, true) => refresh,
@@ -141,6 +150,11 @@ impl AppModel {
         }
         if changed {
             cx.notify();
+        }
+        if let Some(local) = read {
+            // Un archivo que ya estaba modificado puede haber cambiado más.
+            cx.emit(ModelEvent::GitRead(project));
+            self.agent_git_read(project, status_changed, local, cx);
         }
         Some((wait, info_missing))
     }

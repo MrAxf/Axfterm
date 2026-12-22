@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axfterm · prototipo del panel de Ajustes</title>
+<style>
+/* Tokens: los mismos que docs/design/ssh-wizard/index.html (nombres y
+   derivaciones de crates/ui/src/theme/tokens.rs y metrics.rs). */
+:root {
+  --fs: 13px;
+  --s0: calc(var(--fs) * .125);
+  --s1: calc(var(--fs) * .25);
+  --s2: calc(var(--fs) * .5);
+  --s3: calc(var(--fs) * .75);
+  --s4: var(--fs);
+  --s5: calc(var(--fs) * 1.5);
+  --r-sm: calc(var(--fs) * .375);
+  --r-md: calc(var(--fs) * .55);
+  --r-lg: calc(var(--fs) * .8);
+  --ctl-xs: calc(var(--fs) * 1.55);
+  --ctl-sm: calc(var(--fs) * 1.95);
+  --ctl-md: calc(var(--fs) * 2.4);
+  --sidebar-w: calc(var(--fs) * 21);
+
+  --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+}
+:root[data-dark="1"] {
+  --chrome: color-mix(in srgb, var(--bg) 70%, #000);
+  --side: color-mix(in srgb, var(--bg) 96.5%, var(--text));
+  --shadow: rgb(0 0 0 / .47);
+  --veil: rgb(0 0 0 / .45);
+  --well: color-mix(in srgb, var(--bg) 82%, #000);
+}
+:root[data-dark="0"] {
+  --chrome: color-mix(in srgb, var(--bg) 92.5%, var(--muted));
+  --side: color-mix(in srgb, var(--chrome) 40%, var(--bg));
+  --shadow: rgb(0 0 0 / .14);
+  --veil: rgb(20 24 30 / .28);
+  --well: color-mix(in srgb, var(--surface) 70%, var(--bg));
+}
+:root {
+  --card: color-mix(in srgb, var(--side) 95%, var(--text));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-muted: color-mix(in srgb, var(--accent) 45%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 22%, transparent);
+  --divider: color-mix(in srgb, var(--text) 7%, transparent);
+  --ghost-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --ghost-active: color-mix(in srgb, var(--text) 13%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 13%, transparent);
+  --danger-muted: color-mix(in srgb, var(--danger) 40%, transparent);
+  --danger-glow: color-mix(in srgb, var(--danger) 20%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 13%, transparent);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 400 var(--fs)/1.35 var(--ui-font);
+  color: var(--text); background: #10151b;
+  display: flex; gap: var(--s5); padding: var(--s5);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { display: block; flex-shrink: 0; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+code { font-family: var(--mono); }
+kbd {
+  font: 500 calc(var(--fs) * .78)/1 var(--ui-font); color: var(--muted);
+  padding: var(--s0) var(--s1); border-radius: var(--r-sm);
+  background: var(--divider); border: 1px solid var(--divider); white-space: nowrap;
+}
+
+/* ---------- Ventana de referencia ---------- */
+.window {
+  position: relative; flex: 1; min-width: 0; max-width: 1320px; height: min(860px, calc(100vh - 2 * var(--s5)));
+  display: flex; flex-direction: column;
+  background: var(--chrome); border-radius: var(--r-lg);
+  box-shadow: 0 20px 60px var(--shadow), 0 0 0 1px var(--divider); overflow: hidden;
+}
+.titlebar { height: var(--ctl-md); display: flex; align-items: center; padding: 0 var(--s3); gap: var(--s2); color: var(--subtle); font-size: calc(var(--fs) * .9); flex-shrink: 0; }
+.titlebar b { color: var(--muted); font-weight: 600; }
+.body { flex: 1; min-height: 0; display: flex; gap: var(--s1); padding: 0 var(--s1) var(--s1); }
+.sidebar { width: var(--sidebar-w); flex-shrink: 0; background: var(--side); border-radius: var(--r-lg); padding: var(--s3) var(--s2); display: flex; flex-direction: column; gap: var(--s1); }
+.shead { padding: 0 var(--s2) var(--s2); font-weight: 600; color: var(--muted); }
+.prow { display: flex; align-items: center; gap: var(--s2); height: var(--ctl-md); padding: 0 var(--s3); border-radius: var(--r-lg); color: var(--muted); border: 1px solid transparent; }
+.prow b { font-weight: 600; color: var(--text); }
+.prow.current { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.prow.current svg { color: var(--accent); }
+.pane { flex: 1; min-width: 0; background: var(--bg); border-radius: var(--r-lg); border: 1px solid var(--divider); padding: var(--s3) var(--s4); font: 400 calc(var(--fs) * 1.02)/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); }
+.pane .p { color: var(--accent); }
+
+/* ---------- Velo y diálogo ---------- */
+.veil { position: absolute; inset: 0; background: var(--veil); display: flex; justify-content: center; align-items: flex-start; padding-top: calc(var(--ctl-md) * 2.2); }
+.dlg {
+  display: flex; flex-direction: column;
+  background: var(--raised); border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+  border-radius: var(--r-lg); box-shadow: 0 24px 64px var(--shadow), 0 2px 8px var(--shadow);
+  animation: reveal .16s ease-out;
+}
+@keyframes reveal { from { opacity: 0; transform: translateY(6px) scale(.99); } }
+
+/* Cabecera: la misma que los diálogos de carpeta */
+.mh { display: flex; align-items: center; gap: var(--s3); padding: var(--s4) var(--s4) var(--s3); }
+.mbadge { width: var(--ctl-md); height: var(--ctl-md); flex-shrink: 0; display: grid; place-items: center; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-muted); }
+.mt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mt b { font-size: calc(var(--fs) * 1.08); font-weight: 600; }
+.mt span { color: var(--muted); font-size: calc(var(--fs) * .88); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn { width: var(--ctl-sm); height: var(--ctl-sm); border-radius: var(--r-md); display: grid; place-items: center; color: var(--muted); flex-shrink: 0; }
+.icon-btn:hover { background: var(--ghost-hover); color: var(--text); }
+
+/* ---------- Formularios ---------- */
+.fld { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
+.fld > label { font-size: calc(var(--fs) * .88); color: var(--muted); font-weight: 500; display: flex; gap: var(--s1); }
+.fld > label em { font-style: normal; color: var(--subtle); font-weight: 400; }
+.input { height: var(--ctl-md); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s1) 0 var(--s3); border-radius: var(--r-md); background: var(--well); border: 1px solid var(--border); color: var(--muted); }
+.input:focus-within { border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.input input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; color: var(--text); font: calc(var(--fs) * .98) var(--mono); padding-right: var(--s2); }
+.input input::placeholder { color: var(--subtle); }
+.fld.bad .input { border-color: var(--danger-muted); box-shadow: 0 0 0 3px var(--danger-glow); }
+.fld.bad .input > svg { color: var(--danger); }
+.help { font-size: calc(var(--fs) * .82); color: var(--subtle); line-height: 1.4; }
+.fld.bad .help { color: var(--danger); }
+.btn.sm { height: var(--ctl-xs); padding: 0 var(--s2); font-size: calc(var(--fs) * .88); }
+
+.note { display: flex; gap: var(--s2); align-items: flex-start; color: var(--muted); font-size: calc(var(--fs) * .86); line-height: 1.45; }
+.note svg { margin-top: 2px; color: var(--subtle); }
+
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- Botonera: sin franja ni borde ---------- */
+.mf { display: flex; align-items: center; gap: var(--s3); padding: var(--s4); padding-top: var(--s4); }
+.hints { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.hint { display: inline-flex; align-items: center; gap: var(--s1); color: var(--subtle); font-size: calc(var(--fs) * .82); white-space: nowrap; }
+.btn { height: var(--ctl-sm); display: inline-flex; align-items: center; gap: var(--s2); padding: 0 var(--s3); border-radius: var(--r-md); font-weight: 500; white-space: nowrap; flex-shrink: 0; }
+.btn.ghost { color: var(--muted); }
+.btn.ghost:hover { background: var(--ghost-hover); color: var(--text); }
+.btn.secondary { background: var(--ghost-hover); }
+.btn.secondary:hover { background: var(--ghost-active); }
+.btn.primary { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.primary kbd { color: inherit; background: color-mix(in srgb, var(--accent-text) 14%, transparent); border-color: transparent; }
+.btn[disabled] { opacity: .45; cursor: default; filter: none; }
+
+.toast { position: absolute; left: 50%; bottom: var(--s5); transform: translateX(-50%); padding: var(--s2) var(--s4); border-radius: 999px; background: var(--raised); border: 1px solid var(--border); box-shadow: 0 8px 24px var(--shadow); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; white-space: nowrap; }
+.toast.show { opacity: 1; }
+.tip { position: fixed; z-index: 40; padding: var(--s1) var(--s2); border-radius: var(--r-sm); background: var(--raised); border: 1px solid var(--border); box-shadow: 0 6px 18px var(--shadow); font-size: calc(var(--fs) * .85); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; }
+.tip.show { opacity: 1; }
+
+/* ---------- Notas ---------- */
+.notes { width: 300px; flex-shrink: 0; color: #c9d1d9; font-size: 13px; line-height: 1.5; overflow-y: auto; height: min(860px, calc(100vh - 48px)); }
+.notes h1 { font-size: 15px; margin: 0 0 4px; color: #fff; }
+.notes h2 { font-size: 13px; margin: 18px 0 6px; color: #fff; }
+.notes p, .notes li { color: #aab4c0; margin: 0 0 6px; }
+.notes ul { padding-left: 18px; margin: 0; }
+.notes .seg { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.notes .seg button { padding: 4px 10px; border-radius: 999px; border: 1px solid #3a4452; color: #c9d1d9; font-size: 12px; }
+.notes .seg button[aria-pressed="true"] { background: #e1efff; color: #111a24; border-color: #e1efff; }
+.notes .lbl { margin-top: 12px; color: #fff; font-weight: 600; }
+.notes kbd { color: #c9d1d9; background: #ffffff14; border-color: #ffffff1a; font-size: 11px; }
+.notes code { font-size: 12px; }
+.notes .old { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: #0b0f14; color: #7e8a97; font: 11px/1.4 var(--mono); white-space: pre; overflow-x: auto; }
+
+@media (max-width: 900px) { body { flex-direction: column; } .notes { width: auto; height: auto; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ---------- Diálogo: metrics.rs settings_width / settings_height ---------- */
+.veil { align-items: center; padding: 0; }
+.dlg { position: relative; width: calc(var(--fs) * 58); max-width: 96%; height: min(calc(var(--fs) * 41), 94%); overflow: hidden; }
+.dlg.still { animation: none; }
+.mh { padding: var(--s4) var(--s4) var(--s3); }
+.mt { flex: 0 1 auto; margin-right: auto; }
+.icon-btn[aria-expanded="true"] { background: var(--ghost-active); color: var(--text); }
+.search { width: calc(var(--fs) * 20); height: var(--ctl-md); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2) 0 var(--s3); border-radius: var(--r-md); background: var(--well); border: 1px solid var(--divider); color: var(--subtle); flex-shrink: 1; min-width: calc(var(--fs) * 10); }
+.search:focus-within { border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); color: var(--muted); }
+.search input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; color: var(--text); font: inherit; }
+.search input::placeholder { color: var(--subtle); }
+.search.sm { height: var(--ctl-sm); width: auto; flex: 1; padding-left: var(--s2); }
+.clear { width: calc(var(--fs) * 1.3); height: calc(var(--fs) * 1.3); border-radius: 50%; display: grid; place-items: center; color: var(--muted); flex-shrink: 0; }
+.clear:hover { background: var(--ghost-hover); color: var(--text); }
+
+.main { flex: 1; min-height: 0; display: flex; }
+
+/* ---------- Raíl ---------- */
+.nav { width: calc(var(--fs) * 12.5); flex-shrink: 0; overflow-y: auto; scrollbar-width: none; padding: 3px var(--s2) var(--s2) var(--s4); display: flex; flex-direction: column; gap: var(--s0); }
+.nav .grp { color: var(--subtle); font-size: calc(var(--fs) * .8); font-weight: 600; letter-spacing: .02em; padding: 0 var(--s2) var(--s1); }
+.nav .grp + .ni { margin-top: 0; }
+.nav .ni ~ .grp { padding-top: var(--s3); }
+.ni { height: calc(var(--fs) * 2.15); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); border-radius: var(--r-lg); border: 1px solid transparent; color: var(--muted); text-align: left; flex-shrink: 0; }
+.ni span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ni:hover { background: var(--ghost-hover); color: var(--text); }
+.ni.on { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); color: var(--text); font-weight: 600; }
+.ni.on svg { color: var(--accent); }
+.ni .off { font-style: normal; font-weight: 500; font-size: calc(var(--fs) * .74); color: var(--subtle); padding: 0 var(--s1); border-radius: 999px; background: var(--divider); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warning); flex-shrink: 0; }
+.nav.dimmed .ni.on { background: none; border-color: transparent; box-shadow: none; font-weight: 400; color: var(--muted); }
+.nav.dimmed .ni.on svg { color: inherit; }
+
+/* ---------- Cuerpo ---------- */
+.sbody { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; scrollbar-gutter: stable; padding: 3px var(--s2) var(--s4) var(--s3); display: flex; flex-direction: column; gap: var(--s3); outline: none; }
+.sbody > * { flex-shrink: 0; }
+.stitle { display: flex; align-items: center; gap: var(--s4); padding: 0 var(--s1); }
+.stitle > div { flex: 1; min-width: 0; }
+.stitle b { display: block; font-size: calc(var(--fs) * 1.15); font-weight: 600; }
+.stitle span { color: var(--muted); font-size: calc(var(--fs) * .88); }
+.gh { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s1) var(--s1); min-height: var(--ctl-xs); }
+.gh b { flex: 1; color: var(--subtle); font-size: calc(var(--fs) * .82); font-weight: 600; letter-spacing: .02em; }
+.cardg { border-radius: var(--r-lg); background: var(--well); border: 1px solid var(--divider); padding: var(--s1); display: flex; flex-direction: column; }
+
+.set { position: relative; display: flex; align-items: center; gap: var(--s3); min-height: calc(var(--fs) * 2.9); padding: var(--s2) var(--s3); border-radius: var(--r-md); }
+.set + .set::before { content: ""; position: absolute; top: 0; left: var(--s3); right: var(--s3); height: 1px; background: var(--divider); }
+.set .lb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.set .lb > span { display: flex; align-items: center; gap: var(--s2); }
+.set .lb small { color: var(--subtle); font-size: calc(var(--fs) * .85); line-height: 1.35; }
+.set .ctl { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); flex-shrink: 0; }
+.set.dim .lb, .set.dim .ctl { opacity: .45; }
+.set.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { 0%, 40% { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-muted); } }
+.set code { font-size: calc(var(--fs) * .9); color: var(--muted); }
+.set .lb small code { font-size: inherit; color: inherit; }
+.undo { width: var(--ctl-xs); height: var(--ctl-xs); display: grid; place-items: center; border-radius: var(--r-sm); color: var(--subtle); flex-shrink: 0; }
+.undo:hover { background: var(--ghost-hover); color: var(--text); }
+
+/* Controles */
+.sw { position: relative; width: calc(var(--fs) * 2.5); height: calc(var(--fs) * 1.45); border-radius: 999px; background: var(--ghost-active); border: 1px solid var(--border); flex-shrink: 0; }
+.sw::after { content: ""; position: absolute; top: 50%; left: calc(var(--fs) * .18); width: calc(var(--fs) * 1); height: calc(var(--fs) * 1); transform: translateY(-50%); border-radius: 50%; background: var(--muted); }
+.sw[aria-checked="true"] { background: var(--accent); border-color: transparent; }
+.sw[aria-checked="true"]::after { left: auto; right: calc(var(--fs) * .18); background: var(--accent-text); }
+.sw:disabled { cursor: default; }
+.seg2 { display: inline-flex; padding: 2px; border-radius: var(--r-md); background: var(--ghost-hover); }
+.seg2 button { height: calc(var(--ctl-sm) - 4px); padding: 0 var(--s3); border-radius: calc(var(--r-md) - 2px); color: var(--muted); border: 1px solid transparent; white-space: nowrap; }
+.seg2 button:hover { color: var(--text); }
+.seg2 button[aria-pressed="true"] { background: var(--raised); border-color: var(--accent-muted); color: var(--text); font-weight: 600; }
+.pick { height: var(--ctl-sm); width: calc(var(--fs) * 15); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2) 0 var(--s3); border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border); text-align: left; }
+.pick span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick:hover, .pick[aria-expanded="true"] { border-color: var(--accent-muted); }
+.pick svg { color: var(--muted); }
+.sld { display: flex; align-items: center; gap: var(--s3); width: calc(var(--fs) * 18); }
+.sld output { width: calc(var(--fs) * 4.4); text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-size: calc(var(--fs) * .92); white-space: nowrap; }
+input[type="range"] { appearance: none; flex: 1; min-width: 0; height: calc(var(--fs) * 1.3); margin: 0; background: none; cursor: pointer; border-radius: 999px; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, var(--accent) var(--p), var(--ghost-active) var(--p)); }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: calc(var(--fs) * 1.05); height: calc(var(--fs) * 1.05); margin-top: calc(2px - var(--fs) * .525); border-radius: 50%; background: var(--raised); border: 2px solid var(--accent); }
+input[type="range"]::-moz-range-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, var(--accent) var(--p), var(--ghost-active) var(--p)); }
+input[type="range"]::-moz-range-thumb { width: calc(var(--fs) * .8); height: calc(var(--fs) * .8); border-radius: 50%; background: var(--raised); border: 2px solid var(--accent); }
+input[type="range"]:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--glow); }
+
+.pill { display: inline-flex; align-items: center; gap: var(--s1); height: calc(var(--fs) * 1.35); padding: 0 var(--s2); border-radius: 999px; font-size: calc(var(--fs) * .76); font-weight: 600; white-space: nowrap; background: var(--ghost-hover); color: var(--muted); }
+.pill.acc { background: var(--accent-soft); color: var(--accent); }
+.pill.info { background: color-mix(in srgb, var(--info) 14%, transparent); color: var(--info); }
+.fpill { height: var(--ctl-sm); display: inline-flex; align-items: center; gap: var(--s1); padding: 0 var(--s3); border-radius: 999px; border: 1px solid var(--divider); color: var(--muted); white-space: nowrap; font-size: calc(var(--fs) * .88); flex-shrink: 0; }
+.fpill i { font-style: normal; color: var(--subtle); font-variant-numeric: tabular-nums; }
+.fpill:hover { background: var(--ghost-hover); color: var(--text); }
+.fpill[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-muted); color: var(--text); font-weight: 600; }
+.btn.sm svg { margin-left: -2px; }
+
+/* Temas */
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--fs) * 11.5), 1fr)); gap: var(--s2); }
+.th { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s1) var(--s1) var(--s2); border-radius: var(--r-lg); border: 1px solid var(--divider); background: var(--well); text-align: left; }
+.th:hover { border-color: var(--border-strong); }
+.th.on { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.th .nm { display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s1); }
+.th .nm b { flex: 1; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th.on .nm b { font-weight: 600; }
+.th .nm svg { color: var(--accent); }
+.th .nm small { color: var(--subtle); font-size: calc(var(--fs) * .8); }
+.mini { height: calc(var(--fs) * 5); border-radius: var(--r-md); overflow: hidden; display: flex; gap: 3px; padding: 4px; }
+.mini .ms { width: 28%; border-radius: 3px; padding: 4px 3px; display: flex; flex-direction: column; gap: 3px; }
+.mini .mp { flex: 1; border-radius: 3px; padding: 4px 5px; display: flex; flex-direction: column; gap: 4px; }
+.mini i { display: block; height: 4px; border-radius: 2px; }
+.mini .tabx { height: 7px; width: 40%; border-radius: 3px; border: 1px solid; }
+
+/* Vista previa de terminal */
+.tprev { border-radius: var(--r-lg); border: 1px solid var(--divider); background: var(--bg); overflow: hidden; }
+.tprev pre { margin: 0; padding: var(--s3) var(--s4); color: var(--text); overflow: hidden; white-space: pre; min-height: calc(var(--fs) * 7); }
+.c-g { color: var(--success); } .c-a { color: var(--accent); } .c-m { color: var(--subtle); } .c-b { color: var(--blue); } .c-p { color: var(--magenta); } .c-c { color: var(--info); }
+.cur { color: transparent; }
+.cur.block { background: var(--accent); }
+.cur.bar { box-shadow: inset 2px 0 var(--accent); }
+.cur.underline { box-shadow: inset 0 -2px var(--accent); }
+.cur.blink { animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* Filas-tarjeta: perfiles y reglas */
+.items { display: flex; flex-direction: column; gap: var(--s1); }
+.item { border-radius: var(--r-lg); border: 1px solid var(--divider); background: var(--well); }
+.item { scroll-margin: 4px; }
+.item:hover { border-color: var(--border); }
+.item.drop { box-shadow: 0 -3px 0 -1px var(--accent); }
+.item.drop.after { box-shadow: 0 3px 0 -1px var(--accent); }
+.item.drag { opacity: .4; }
+.item.open { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.ihead { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s2) var(--s2) var(--s1); border-radius: var(--r-lg); min-height: calc(var(--fs) * 3.3); }
+.grip { color: var(--subtle); cursor: grab; opacity: .5; }
+.item:hover .grip { opacity: 1; }
+.ihead .ico { width: var(--ctl-md); height: var(--ctl-md); border-radius: var(--r-md); display: grid; place-items: center; background: var(--ghost-hover); color: var(--muted); flex-shrink: 0; }
+.ihead .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ihead .txt > span { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.ihead .txt b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ihead .txt code, .ihead .txt small { font-size: calc(var(--fs) * .85); color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ihead .txt small { color: var(--muted); }
+.item.dim { opacity: .5; }
+.item.ro .ihead { padding-left: var(--s3); min-height: calc(var(--fs) * 2.9); padding-block: var(--s1); }
+.editor { padding: var(--s1) var(--s3) var(--s3); display: flex; flex-direction: column; gap: var(--s3); }
+.editor .acts { display: flex; justify-content: flex-end; gap: var(--s2); }
+.editor .input { height: var(--ctl-sm); padding-left: var(--s2); }
+.icons { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.icons button { width: var(--ctl-md); height: var(--ctl-md); border-radius: var(--r-md); display: grid; place-items: center; border: 1px solid var(--divider); color: var(--muted); }
+.icons button:hover { background: var(--ghost-hover); }
+.icons button[aria-pressed="true"] { border-color: var(--accent-muted); background: var(--accent-soft); color: var(--accent); }
+.arow { display: grid; grid-template-columns: var(--ctl-xs) calc(var(--fs) * 9.5) minmax(0, 1fr) auto var(--ctl-xs); gap: var(--s1); align-items: center; }
+.arow + .arow { margin-top: var(--s1); }
+.arow.hd { color: var(--subtle); font-size: calc(var(--fs) * .8); }
+.star { width: var(--ctl-xs); height: var(--ctl-xs); display: grid; place-items: center; }
+.star::before { content: ""; width: calc(var(--fs) * .95); height: calc(var(--fs) * .95); border-radius: 50%; border: 1px solid var(--border-strong); }
+.star[aria-pressed="true"]::before { border: calc(var(--fs) * .28) solid var(--accent); }
+.cwd { height: var(--ctl-sm); padding: 0 var(--s2); border-radius: var(--r-md); background: var(--ghost-hover); color: var(--muted); font-size: calc(var(--fs) * .88); width: calc(var(--fs) * 5.2); }
+.cwd:hover { background: var(--ghost-active); color: var(--text); }
+.marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); color: var(--subtle); font-size: calc(var(--fs) * .82); }
+.marks button { font: calc(var(--fs) * .82) var(--mono); padding: 1px var(--s1); border-radius: var(--r-sm); background: var(--ghost-hover); color: var(--muted); }
+.marks button:hover { background: var(--ghost-active); color: var(--text); }
+
+/* Chips de patrones */
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); padding: var(--s1); min-height: var(--ctl-md); border-radius: var(--r-md); background: var(--well); border: 1px solid var(--border); cursor: text; }
+.set .chips { width: 100%; background: var(--raised); }
+.set.col { flex-wrap: wrap; row-gap: var(--s2); }
+.set.col .lb { flex: 1 1 60%; }
+.set.col .wide { flex: 1 0 100%; }
+.chips:focus-within { border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.chip { display: inline-flex; align-items: center; gap: 2px; height: calc(var(--fs) * 1.7); padding: 0 2px 0 var(--s2); border-radius: 999px; background: var(--ghost-hover); font: calc(var(--fs) * .88) var(--mono); }
+.chips input { flex: 1; min-width: calc(var(--fs) * 8); height: calc(var(--fs) * 1.7); background: none; border: 0; outline: none; color: var(--text); font: calc(var(--fs) * .9) var(--mono); padding: 0 var(--s2); }
+.chips input::placeholder { color: var(--subtle); }
+.fld.bad .chips { border-color: var(--danger-muted); box-shadow: 0 0 0 3px var(--danger-glow); }
+
+/* Atajos */
+.fbar { display: flex; align-items: center; gap: var(--s1); }
+.key { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--ctl-xs); padding: 0 var(--s2); border-radius: var(--r-md); border: 1px solid transparent; }
+.key:hover { background: var(--ghost-hover); border-color: var(--divider); }
+.key .none { color: var(--subtle); font-size: calc(var(--fs) * .88); }
+.key kbd { font-size: calc(var(--fs) * .84); padding: 2px var(--s2); color: var(--text); }
+.set.sc { min-height: calc(var(--fs) * 2.3); padding-block: var(--s1); flex-wrap: wrap; row-gap: 0; }
+.set.sc .more { display: flex; gap: 1px; width: calc(var(--ctl-xs) * 2 + 1px); justify-content: flex-end; opacity: 0; }
+.set.sc:hover .more, .set.sc:focus-within .more { opacity: 1; }
+.set.cap { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-muted); }
+.set.cap::before, .set.cap + .set::before { opacity: 0; }
+.listen { color: var(--accent); font-weight: 600; font-size: calc(var(--fs) * .92); display: inline-flex; align-items: center; gap: var(--s2); }
+.listen::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+.clash { flex: 1 0 100%; display: flex; align-items: center; gap: var(--s2); padding: var(--s1) 0; color: var(--danger); font-size: calc(var(--fs) * .9); }
+.clash span { flex: 1; min-width: 0; }
+
+.fold { display: flex; align-items: center; gap: var(--s2); flex: 1; color: var(--subtle); font-size: calc(var(--fs) * .82); font-weight: 600; text-align: left; border-radius: var(--r-sm); min-height: var(--ctl-xs); }
+.fold:hover { color: var(--text); }
+.fold svg { transition: transform .12s; }
+.fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+.fold i { font-style: normal; font-weight: 500; }
+.agents { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.agents span { display: inline-flex; align-items: center; gap: var(--s2); height: var(--ctl-sm); padding: 0 var(--s3); border-radius: 999px; border: 1px solid var(--divider); color: var(--muted); font-size: calc(var(--fs) * .9); }
+.agents.dim { opacity: .45; }
+
+/* Búsqueda */
+.hit { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-md); border: 1px solid transparent; text-align: left; width: 100%; }
+.hit .lb { flex: 1; min-width: 0; }
+.hit .lb b { font-weight: 500; }
+.hit small { display: block; color: var(--subtle); font-size: calc(var(--fs) * .85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hit .v { color: var(--muted); font-size: calc(var(--fs) * .9); white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.hit:hover { background: var(--ghost-hover); }
+.hit.sel { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 2px var(--glow); }
+.hit mark { background: color-mix(in srgb, var(--warning) 22%, transparent); color: inherit; border-radius: 2px; }
+.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s1); color: var(--muted); text-align: center; padding: var(--s5); }
+.empty .ring { width: calc(var(--ctl-md) * 1.25); height: calc(var(--ctl-md) * 1.25); border-radius: 50%; display: grid; place-items: center; background: var(--ghost-hover); color: var(--subtle); margin-bottom: var(--s2); }
+.empty b { color: var(--text); font-weight: 600; }
+
+/* ---------- Avisos y pie ---------- */
+.banner { margin: 0 var(--s4); display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; padding: var(--s2) var(--s2) var(--s2) var(--s3); border-radius: var(--r-lg); animation: reveal .14s ease-out; }
+.banner span { flex: 1 1 calc(var(--fs) * 16); min-width: 0; }
+.banner.warn { background: color-mix(in srgb, var(--warning) 12%, transparent); border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent); }
+.banner.warn > svg { color: var(--warning); }
+.banner.bad { background: var(--danger-soft); border: 1px solid var(--danger-muted); }
+.banner.bad > svg { color: var(--danger); }
+.btn.danger { background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-muted); font-weight: 600; }
+.btn.danger:hover { background: color-mix(in srgb, var(--danger) 22%, transparent); }
+.mf { padding: var(--s3) var(--s4) var(--s4); }
+.stat { display: inline-flex; align-items: center; gap: var(--s2); height: var(--ctl-sm); padding: 0 var(--s2); margin-left: calc(var(--s2) * -1); border-radius: var(--r-md); color: var(--subtle); font-size: calc(var(--fs) * .92); }
+button.stat { color: var(--text); }
+button.stat:hover, button.stat[aria-expanded="true"] { background: var(--ghost-hover); }
+.mf .sp { flex: 1; }
+
+/* ---------- Menús y lista de cambios ---------- */
+.menu { position: absolute; z-index: 30; min-width: calc(var(--fs) * 15); max-height: calc(var(--fs) * 22); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; padding: var(--s1); border-radius: var(--r-lg); background: var(--raised); border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent); box-shadow: 0 16px 40px var(--shadow), 0 2px 6px var(--shadow); display: flex; flex-direction: column; gap: 1px; }
+.menu > * { flex-shrink: 0; }
+.menu .mi { height: var(--ctl-sm); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); border-radius: var(--r-md); text-align: left; border: 1px solid transparent; }
+.menu .mi svg { color: var(--muted); }
+.menu .mi span { flex: 1; white-space: nowrap; }
+.menu .mi.sel { background: var(--accent-soft); border-color: var(--accent-muted); }
+.menu .mi.sel svg { color: var(--accent); }
+.menu .mi.red { color: var(--danger); } .menu .mi.red svg { color: var(--danger); }
+.menu .mi:disabled { opacity: .4; cursor: default; }
+.menu hr { border: 0; height: 1px; width: auto; background: var(--divider); margin: var(--s1); }
+.menu.chg { width: calc(var(--fs) * 32); }
+.menu .ms { padding: var(--s1) var(--s2); color: var(--subtle); font-size: calc(var(--fs) * .8); font-weight: 600; }
+.cl { display: flex; align-items: center; gap: var(--s1); border-radius: var(--r-md); padding-right: var(--s1); }
+.cl:hover { background: var(--ghost-hover); }
+.cl > button:first-child { flex: 1; min-width: 0; text-align: left; padding: var(--s1) var(--s2); border-radius: var(--r-md); }
+.cl small { display: block; color: var(--subtle); font-size: calc(var(--fs) * .85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl small b { color: var(--muted); font-weight: 500; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.6-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5h-9C2.6 13 2 12.3 2 11.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-wsl" viewBox="0 0 16 16"><ellipse cx="8" cy="10" rx="4" ry="4.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="4.6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 14.3h2M9 14.3h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-server" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="11" height="4.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="4.75" r=".8" fill="currentColor"/><circle cx="5" cy="11.25" r=".8" fill="currentColor"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 16 16"><path d="M8 2a6 6 0 0 0 0 12c1 0 1.4-.7 1.1-1.5-.3-.9.2-1.6 1.1-1.6H12a2 2 0 0 0 2-2A6 6 0 0 0 8 2z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5.3" cy="7" r=".9" fill="currentColor"/><circle cx="8" cy="5" r=".9" fill="currentColor"/><circle cx="10.7" cy="7" r=".9" fill="currentColor"/></symbol>
+    <symbol id="i-prompt" viewBox="0 0 16 16"><path d="M3 4.5 6.5 8 3 11.5M8 12h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-term" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.8 6.5 6.8 8l-2 1.5M8.5 10h2.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 16 16"><path d="M9 2 3.5 9H8l-1 5 5.5-7H8z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-tree" viewBox="0 0 16 16"><rect x="2" y="2.5" width="4.5" height="3.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="6.5" width="5" height="3" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="11" width="5" height="3" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 6v6.5H9M4.2 8H9" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-box" viewBox="0 0 16 16"><path d="M8 2 13.5 5v6L8 14 2.5 11V5zM2.5 5 8 8l5.5-3M8 8v6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 16 16"><path d="M6 2v3M10 2v3M4.5 5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11v3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-git" viewBox="0 0 16 16"><circle cx="5" cy="4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="12" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11" cy="6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 5.6v4.8M11 7.6c0 2-2 2.4-4.6 3.4" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-pwsh" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="#2a5ea8"/><path d="M5 6.2 7.6 8 5 9.8M8.6 10.2h2.6" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-cmd" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="#3b3f46"/><path d="M5 6.2 7.6 8 5 9.8" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-ubuntu" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.2" fill="none" stroke="#E95420" stroke-width="1.6"/><circle cx="12.6" cy="8" r="1.5" fill="#E95420"/><circle cx="5.7" cy="4" r="1.5" fill="#E95420"/><circle cx="5.7" cy="12" r="1.5" fill="#E95420"/></symbol>
+    <symbol id="a-claude" viewBox="0 0 16 16"><g stroke="#D97757" stroke-width="1.7" stroke-linecap="round"><path d="M8 1.8v12.4M1.8 8h12.4M3.6 3.6l8.8 8.8M12.4 3.6l-8.8 8.8"/></g></symbol>
+    <symbol id="a-opencode" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="5.5" y="5.5" width="5" height="5" fill="currentColor" opacity=".55"/></symbol>
+    <symbol id="a-codex" viewBox="0 0 16 16"><path d="M8 2l5.2 3v6L8 14l-5.2-3V5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 5.2l2.6 1.5v3L8 11.2 5.4 9.7v-3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+    <symbol id="a-copilot" viewBox="0 0 16 16"><path d="M3 7.5c0-2.6 2.2-4.5 5-4.5s5 1.9 5 4.5v2.8c0 1.5-2.2 2.7-5 2.7s-5-1.2-5-2.7z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="6.2" cy="8.6" r="1" fill="currentColor"/><circle cx="9.8" cy="8.6" r="1" fill="currentColor"/></symbol>
+    <symbol id="a-gemini" viewBox="0 0 16 16"><path d="M8 1.5C8 5.2 10.8 8 14.5 8 10.8 8 8 10.8 8 14.5 8 10.8 5.2 8 1.5 8 5.2 8 8 5.2 8 1.5z" fill="#7BA4F7"/></symbol>
+    <symbol id="a-agy" viewBox="0 0 16 16"><path d="M3 13.5 8 2.5l5 11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 16 16"><path d="M9 3h4v4M13 3 7.5 8.5M11.5 9.5V12c0 .8-.7 1.5-1.5 1.5H4c-.8 0-1.5-.7-1.5-1.5V6c0-.8.7-1.5 1.5-1.5h2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 16 16"><path d="M2 11.5v-7C2 3.7 2.6 3 3.5 3h3L8 4.5h4c.8 0 1.5.7 1.5 1.5v1M2 11.5 3.6 7.6c.2-.4.6-.6 1-.6h9.2c.6 0 1 .6.8 1.1l-1.3 3.8c-.2.4-.6.7-1 .7H3c-.6 0-1-.5-1-1.1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 16 16"><path d="M10.5 3 13 5.5 6 12.5H3.5V10z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 16 16"><circle cx="3.8" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="12.2" cy="8" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M9 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 7.3v3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="5.1" r=".85" fill="currentColor"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 3.5v-.3c0-.6-.5-1.2-1.2-1.2H3.7c-.7 0-1.2.5-1.2 1.2v5.6c0 .7.5 1.2 1.2 1.2H4" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-funnel" viewBox="0 0 16 16"><path d="M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-restart" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.8v2.6h2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-alert-c" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.9v3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="10.9" r=".85" fill="currentColor"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2 13.5 13.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 5v3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="10.8" r=".9" fill="currentColor"/></symbol>
+    <symbol id="i-loader" viewBox="0 0 16 16"><path d="M8 2.2a5.8 5.8 0 1 1-5.8 5.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-chev-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6 -6l6 6"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.4 8.2l1.8 1.8 3.4-3.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.3 4.5l.6 8.2c.1.7.6 1.3 1.3 1.3h3.6c.7 0 1.2-.6 1.3-1.3l.6-8.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065" /><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /></symbol>
+    <symbol id="i-grip" viewBox="0 0 16 16"><g fill="currentColor"><circle cx="6" cy="4" r="1.1"/><circle cx="10" cy="4" r="1.1"/><circle cx="6" cy="8" r="1.1"/><circle cx="10" cy="8" r="1.1"/><circle cx="6" cy="12" r="1.1"/><circle cx="10" cy="12" r="1.1"/></g></symbol>
+    <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5.8 3 3 5.8l2.8 2.8M3.2 5.8h6a3.6 3.6 0 0 1 0 7.2H6.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-keyb" viewBox="0 0 16 16"><rect x="1.8" y="4" width="12.4" height="8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 6.7h.01M7 6.7h.01M9.3 6.7h.01M11.6 6.7h.01M5.5 9.5h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="window" id="window">
+  <div class="titlebar"><b>Axfterm</b><span>— axfterm</span></div>
+  <div class="body">
+    <aside class="sidebar" aria-label="Sidebar de referencia">
+      <div class="shead">Proyectos</div>
+      <div class="prow current"><svg width="16" height="16"><use href="#i-folder"/></svg><b>axfterm</b></div>
+      <div class="prow"><svg width="16" height="16"><use href="#i-wsl"/></svg><b>SmartAgriHub</b></div>
+      <div class="prow"><svg width="16" height="16"><use href="#i-server"/></svg><b>api-pedidos</b></div>
+    </aside>
+    <main class="pane" aria-hidden="true"><span class="p">PS C:\Proyectos\axfterm&gt;</span> </main>
+  </div>
+  <div class="veil" id="veil"><div class="dlg" id="dlg" role="dialog" aria-label="Ajustes" tabindex="-1"></div></div>
+  <div id="pop"></div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<section class="notes">
+  <h1>Ajustes · propuesta 1</h1>
+  <p>Prototipo interactivo con datos simulados: se puede cambiar, revertir, buscar, capturar atajos y guardar. El tema y el tamaño se aplican a toda la ventana.</p>
+  <div class="lbl">Tema</div>
+  <div class="seg" id="themes"></div>
+  <div class="lbl">Tamaño de fuente</div>
+  <div class="seg" id="sizes"></div>
+  <div class="lbl">Escenario</div>
+  <div class="seg" id="scenarios"></div>
+
+  <h2>Qué cambia</h2>
+  <ul>
+    <li><b>Buscador global</b>: encuentra ajustes, perfiles, atajos y reglas de cualquier sección; <kbd>Enter</kbd> lleva a la fila y la resalta.</li>
+    <li><b>Raíl en dos grupos</b>, con la sección activa en tarjeta con halo, punto ámbar si tiene cambios y «off» si está desactivada.</li>
+    <li><b>Filas en tarjetas por grupo</b>: el interruptor ya no repite la etiqueta. Lo cambiado lleva punto ámbar y ↶ para volver al valor guardado.</li>
+    <li><b>Terminal con vista previa viva</b> de fuente, ligaduras, tamaño, interlineado y cursor.</li>
+    <li><b>Perfiles y reglas</b>: se ordenan arrastrando o con <kbd>Alt+↑↓</kbd>, solo queda a la vista «Editar» y el resto va en ⋯. El editor se abre en la propia fila, con iconos para elegir.</li>
+    <li><b>Atajos por área</b>, con filtros. Se pulsa la tecla para cambiarla y, si está ocupada, se puede reasignar ahí mismo.</li>
+    <li><b>Acciones de una regla en filas</b>, en vez de <code>* Etiqueta | comando | carpeta</code>.</li>
+    <li><b>Pie sin franja</b>: el recuento de cambios abre la lista (antes → ahora). «config.toml», «Temas» y «Restaurar…» pasan al ⋯ de la cabecera.</li>
+    <li><b>Panel algo mayor</b>: 58 × 41 unidades (hoy 54 × 38).</li>
+  </ul>
+  <h2>Nuevo respecto a hoy</h2>
+  <ul>
+    <li>Forma del cursor: hoy solo en <code>config.toml</code>.</li>
+    <li>«Reasignar» un atajo ocupado: hoy solo da el error.</li>
+    <li>Revertir un cambio suelto y ver la lista de cambios.</li>
+  </ul>
+  <div class="old">Hoy:
+┌ Ajustes  (Sin guardar)            ✕ ┐
+├──────────┬──────────────────────────┤
+│▌Apariencia│ Terminal                │
+│ Terminal │ Cursor   (●) Parpadeo del│
+│ Perfiles │ ─────────────── cursor ──│
+│ Atajos   │ Enlaces  (●) Rutas click…│
+│ …        │ ─────────────────────────│
+├──────────┴──────────────────────────┤
+│ Sin cambios  config.toml Temas      │
+│       Restaurar… Descartar  Guardar │
+└─────────────────────────────────────┘</div>
+
+  <h2>Teclado (prototipo)</h2>
+  <ul>
+    <li><kbd>Ctrl+F</kbd> buscar · <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> elegir resultado</li>
+    <li><kbd>Ctrl+Tab</kbd> / <kbd>Ctrl+Shift+Tab</kbd> (en el navegador, <kbd>F6</kbd> / <kbd>Shift+F6</kbd>) sección siguiente / anterior</li>
+    <li><kbd>Ctrl+S</kbd> guardar</li>
+    <li><kbd>Alt+↑</kbd> <kbd>Alt+↓</kbd> mover el perfil o la regla con foco; <kbd>Enter</kbd> lo edita</li>
+    <li><kbd>Esc</kbd> por capas: captura → menú → editor → confirmación → búsqueda → cerrar</li>
+  </ul>
+</section>
+
+<script>
+"use strict";
+
+/* ---------- Temas: valores de crates/ui/assets/themes/*.toml ----------
+   raised de los claros: blanco, como en los demás prototipos. */
+const T = (family, dark, bg, surface, raised, border, strong, text, muted, subtle, accent, danger, warning, success, info, blue, magenta) =>
+  ({ family, dark, v: { bg, surface, raised, border, "border-strong": strong, text, muted, subtle, accent, "accent-text": dark ? bg : "#ffffff", danger, warning, success, info, focus: accent, blue, magenta } });
+const THEMES = {
+  "Cobalt2":       T("Cobalt2", 1, "#193549", "#1f3b52", "#24445e", "#2f5470", "#3f6c8c", "#e1efff", "#a9c1d9", "#7e9bb5", "#ffc600", "#ff628c", "#ff9d00", "#3ad900", "#80ffbb", "#0088ff", "#ff9d00"),
+  "Cobalt2 Light": T("Cobalt2", 0, "#f7f9fb", "#edf2f7", "#ffffff", "#cbd8e4", "#adc1d3", "#193549", "#566d80", "#7d92a5", "#8a5e00", "#b01545", "#b34700", "#2a7a00", "#006c8f", "#0068b3", "#8a3ab9"),
+  "Monokai":       T("Monokai", 1, "#272822", "#2d2e27", "#34352c", "#49483e", "#5c5b4f", "#f8f8f2", "#b3b3a7", "#8a8a7f", "#a6e22e", "#f92672", "#e6db74", "#a6e22e", "#66d9ef", "#66d9ef", "#ae81ff"),
+  "Monokai Light": T("Monokai", 0, "#fafaf5", "#f1f1e9", "#ffffff", "#d6d6cc", "#bcbcb0", "#2f3028", "#62635a", "#85867b", "#4d7000", "#b0153f", "#7a6000", "#4d7000", "#0a6c7a", "#0a63b0", "#7a2ea0"),
+  "One Dark":      T("One", 1, "#1e2127", "#21242b", "#282c34", "#3a3f4b", "#4b5260", "#abb2bf", "#8d95a3", "#6b7280", "#61afef", "#e06c75", "#e5c07b", "#98c379", "#56b6c2", "#61afef", "#c678dd"),
+  "One Light":     T("One", 0, "#fafafa", "#f0f0f1", "#ffffff", "#d0d0d3", "#b8b8bd", "#383a42", "#696c77", "#8b8e99", "#2f64d6", "#c7362b", "#8a5d00", "#2f7a2e", "#006f8f", "#2f64d6", "#8b2f92"),
+};
+
+/* ---------- Secciones: settings/draft.rs ---------- */
+const SECTIONS = [
+  { id: "ui",    grp: "General", icon: "i-palette", title: "Apariencia", sub: "La interfaz y las terminales comparten tema. Los cambios se ven al momento." },
+  { id: "term",  icon: "i-prompt",  title: "Terminal", sub: "Tipografía y comportamiento de todas las terminales." },
+  { id: "prof",  icon: "i-term",    title: "Perfiles", sub: "Cada perfil es una línea de comando. Las pestañas abiertas conservan el suyo hasta reiniciarlas." },
+  { id: "keys",  icon: "i-keyb",    title: "Atajos", sub: "Necesitan Ctrl, Alt o una tecla de función. Ctrl+C, Ctrl+D y Ctrl+Z son de la terminal." },
+  { id: "agents",icon: "i-bolt",    title: "Agentes", sub: "Se detectan en local, sin red.", master: "agents.enabled" },
+  { id: "files", grp: "Panel derecho", icon: "i-tree", title: "Archivos", sub: "Qué muestra el explorador y con qué se abre cada tipo de archivo." },
+  { id: "cont",  icon: "i-box",     title: "Contenedores", sub: "Docker o Podman del proyecto, en local o en su distro WSL. Solo se consulta con la sección a la vista.", master: "containers.enabled" },
+  { id: "ports", icon: "i-plug",    title: "Puertos", sub: "Puertos TCP en escucha del proyecto o de todo el equipo. Solo se leen con la sección a la vista.", master: "ports.enabled" },
+  { id: "git",   icon: "i-git",     title: "Git", sub: "Cambios del proyecto, en local o en su distro WSL. Las consultas automáticas no usan la red.", master: "git.enabled" },
+];
+const section = (id) => SECTIONS.find((s) => s.id === id);
+
+/* ---------- Ajustes: una tabla; rangos de axf_config::ranges ---------- */
+const UI_FONTS = ["Recomendada", "Segoe UI Variable Text", "Segoe UI", "Inter", "Bahnschrift", "Calibri"];
+const TERM_FONTS = ["Recomendada", "Cascadia Code", "Cascadia Mono", "Consolas", "JetBrains Mono", "Fira Code", "Courier New"];
+const px = (v) => `${v} px`;
+const SETTINGS = [
+  { k: "ui.theme", s: "ui", g: "Tema", label: "Tema", type: "theme" },
+  { k: "ui.variant", s: "ui", g: "Tema", label: "Variante", help: "Versión clara u oscura del mismo tema", type: "variant", of: "ui.theme" },
+  { k: "ui.font_family", s: "ui", g: "Texto y escala", label: "Fuente de la interfaz", type: "font", opts: UI_FONTS },
+  { k: "ui.font_size", s: "ui", g: "Texto y escala", label: "Tamaño", help: "El espaciado se deriva de él", type: "slider", min: 11, max: 24, step: 1, fmt: px },
+  { k: "ui.scale", s: "ui", g: "Texto y escala", label: "Escala", help: "Se suma al DPI del monitor", type: "slider", min: .8, max: 2, step: .05, fmt: (v) => `${Math.round(v * 100)} %` },
+
+  { k: "terminal.font_family", s: "term", g: "Texto", label: "Fuente", help: "Monoespaciada", type: "font", opts: TERM_FONTS },
+  { k: "terminal.font_size", s: "term", g: "Texto", label: "Tamaño", type: "slider", min: 8, max: 32, step: 1, fmt: px },
+  { k: "terminal.line_height", s: "term", g: "Texto", label: "Interlineado", type: "slider", min: 1, max: 2.5, step: .05, fmt: (v) => `${v.toFixed(2)}×` },
+  { k: "terminal.font_ligatures", s: "term", g: "Texto", label: "Ligaduras", help: "=> != -> si la fuente las trae", type: "switch" },
+  { k: "terminal.cursor_style", s: "term", g: "Cursor", label: "Forma", type: "seg", opts: [["block", "Bloque"], ["bar", "Barra"], ["underline", "Subrayado"]] },
+  { k: "terminal.cursor_blink", s: "term", g: "Cursor", label: "Parpadeo", type: "switch" },
+  { k: "terminal.scrollback_lines", s: "term", g: "Historial", label: "Líneas por terminal", help: "Solo en terminales nuevas", type: "slider", min: 0, max: 50000, step: 1000, fmt: (v) => v.toLocaleString("es", { useGrouping: "always" }) },
+  { k: "terminal.link_paths", s: "term", g: "Enlaces", label: "Rutas clicables", help: "Además de URLs: <code>src/main.rs:42</code>, <code>C:\\x\\y.txt</code>…", type: "switch" },
+  { k: "terminal.link_require_ctrl", s: "term", g: "Enlaces", label: "Exigir Ctrl para abrir con el ratón", type: "switch" },
+  { k: "terminal.inline_images", s: "term", g: "Imágenes", label: "Mostrar imágenes", help: "Kitty graphics y Sixel, en terminales nuevas", type: "switch" },
+  { k: "terminal.image_memory_mb", s: "term", g: "Imágenes", label: "Memoria máxima por terminal", type: "slider", min: 16, max: 1024, step: 16, fmt: (v) => `${v} MiB`, dep: "terminal.inline_images" },
+
+  { k: "agents.enabled", s: "agents", master: 1, label: "Detectar agentes", type: "switch" },
+  { k: "agents.notify_on_attention", s: "agents", g: "Detección", label: "Avisar cuando un agente te necesita", type: "switch", dep: "agents.enabled" },
+  { k: "agents.scan_interval_ms", s: "agents", g: "Detección", label: "Intervalo de escaneo", help: "Cada cuánto se revisan los procesos", type: "slider", min: 500, max: 5000, step: 100, fmt: (v) => `${(v / 1000).toFixed(1)} s`, dep: "agents.enabled" },
+  { k: "agents.show_quota", s: "agents", g: "Interfaz", label: "Cuota de la suscripción", help: "Solo con datos locales del CLI (hoy, Codex)", type: "switch" },
+  { k: "agents.fullscreen_tui", s: "agents", g: "Interfaz", label: "Pantalla completa", help: "Claude Code ocupa todo el alto con su propio scroll, en pestañas nuevas", type: "switch" },
+  { s: "agents", g: "Solo en config.toml", label: "Agentes personalizados", type: "ro", val: "1 · aider", cfg: "[[agents.custom]]" },
+
+  { k: "files.show_hidden", s: "files", g: "Explorador", label: "Mostrar archivos ocultos", type: "switch" },
+  { k: "files.respect_gitignore", s: "files", g: "Explorador", label: "Ocultar lo que ignora .gitignore", help: "En WSL: node_modules, target, __pycache__ y .venv", type: "switch" },
+  { k: "files.exclude", s: "files", g: "Explorador", label: "Excluir siempre", help: "Nombres o patrones; Enter o coma para añadir", type: "chips" },
+  { k: "files.builtin_rules", s: "files", hidden: 1, label: "Usar las reglas integradas", type: "switch" },
+
+  { k: "containers.enabled", s: "cont", master: 1, label: "Mostrar contenedores", type: "switch" },
+  { k: "containers.show_stopped", s: "cont", g: "Lista", label: "Incluir los detenidos", type: "switch", dep: "containers.enabled" },
+  { s: "cont", g: "Solo en config.toml", label: "CLI", type: "ro", val: "docker", cfg: "containers.cli" },
+  { s: "cont", g: "Solo en config.toml", label: "Relectura", type: "ro", val: "3.0 s", cfg: "containers.refresh_ms" },
+  { s: "cont", g: "Solo en config.toml", label: "Líneas de logs", type: "ro", val: "500", cfg: "containers.logs_tail" },
+
+  { k: "ports.enabled", s: "ports", master: 1, label: "Mostrar puertos", type: "switch" },
+  { k: "ports.show_system", s: "ports", g: "Lista", label: "Incluir procesos del sistema", help: "Al ver los puertos de todo el equipo", type: "switch", dep: "ports.enabled" },
+  { s: "ports", g: "Solo en config.toml", label: "Relectura", type: "ro", val: "3.0 s", cfg: "ports.refresh_ms" },
+
+  { k: "git.enabled", s: "git", master: 1, label: "Usar Git", type: "switch" },
+  { k: "git.explorer_decorations", s: "git", g: "Dónde se ve", label: "Estado en el explorador", help: "Color y letra en cada archivo", type: "switch", dep: "git.enabled" },
+  { k: "git.sidebar_branch", s: "git", g: "Dónde se ve", label: "Rama en la barra lateral", type: "switch", dep: "git.enabled" },
+  { k: "git.conventional_commits", s: "git", g: "Commit", label: "Commit guiado", help: "Conventional Commits: tipo, ámbito, descripción, cuerpo y footers", type: "switch", dep: "git.enabled" },
+  { s: "git", g: "Solo en config.toml", label: "Ejecutable", type: "ro", val: "git", cfg: "git.binary" },
+  { s: "git", g: "Solo en config.toml", label: "Paginador", type: "ro", val: "ninguno", cfg: "git.pager" },
+  { s: "git", g: "Solo en config.toml", label: "Sondeo sin watcher (WSL)", type: "ro", val: "2.0 s", cfg: "git.refresh_ms" },
+];
+const spec = (k) => SETTINGS.find((x) => x.k === k);
+
+/* ---------- Acciones: REGISTRY de actions.rs ---------- */
+const A = (area, rows) => rows.map(([id, label, ...keys]) => ({ area, id, label, keys }));
+const ACTIONS = [
+  ...A("Terminales", [["tab.new", "Nueva terminal", "ctrl-shift-t"], ["tab.close", "Cerrar terminal", "ctrl-shift-w"], ["tab.next", "Siguiente terminal", "ctrl-tab", "ctrl-pagedown"], ["tab.previous", "Terminal anterior", "ctrl-shift-tab", "ctrl-pageup"], ["tab.restart", "Reiniciar terminal", "ctrl-shift-r"], ["tab.rename", "Renombrar terminal…", "ctrl-shift-n"], ["tab.reset_title", "Restaurar nombre de la terminal"], ["tab.move_next_pane", "Mover la terminal al siguiente panel", "ctrl-shift-m"], ["terminal.find", "Buscar en la terminal", "ctrl-shift-f"], ["terminal.select_link", "Abrir o copiar un enlace de la terminal", "ctrl-shift-l"]]),
+  ...A("Paneles", [["pane.split_right", "Dividir a la derecha", "ctrl-shift-d"], ["pane.split_down", "Dividir hacia abajo", "ctrl-shift-e"], ["pane.close", "Cerrar panel", "ctrl-shift-x"], ["pane.focus_left", "Enfocar el panel de la izquierda", "ctrl-alt-left"], ["pane.focus_right", "Enfocar el panel de la derecha", "ctrl-alt-right"], ["pane.focus_up", "Enfocar el panel de arriba", "ctrl-alt-up"], ["pane.focus_down", "Enfocar el panel de abajo", "ctrl-alt-down"]]),
+  ...A("Agentes", [["agents.next_attention", "Ir al agente que necesita atención", "ctrl-shift-a"], ["agents.open_opencode", "Abrir agente: OpenCode", "ctrl-alt-shift-1"], ["agents.open_copilot", "Abrir agente: Copilot", "ctrl-alt-shift-2"], ["agents.open_claude_code", "Abrir agente: Claude Code", "ctrl-alt-shift-3"], ["agents.open_agy", "Abrir agente: Antigravity", "ctrl-alt-shift-4"], ["agents.open_codex", "Abrir agente: Codex", "ctrl-alt-shift-5"]]),
+  ...A("Proyectos y barra lateral", [["project.add", "Añadir proyecto…", "ctrl-shift-o"], ["project.add_wsl", "Añadir proyecto WSL…", "ctrl-alt-shift-o"], ["project.add_ssh", "Añadir proyecto SSH…"], ["project.next", "Proyecto siguiente", "ctrl-alt-pagedown"], ["project.previous", "Proyecto anterior", "ctrl-alt-pageup"], ["ssh.new_profile", "Nuevo perfil SSH…"], ["sidebar.toggle", "Mostrar u ocultar la barra lateral", "ctrl-shift-b"], ["sidebar.focus", "Enfocar la barra lateral", "ctrl-0"], ["sidebar.show_all", "Ver todas las terminales", "alt-1"], ["sidebar.show_agents", "Ver solo agentes", "alt-2"], ["sidebar.show_shells", "Ver solo shells", "alt-3"]]),
+  ...A("Panel derecho", [["dock.toggle", "Mostrar u ocultar el panel derecho", "ctrl-alt-b"], ["dock.move_panel_up", "Panel derecho: subir la sección activa en el raíl"], ["dock.move_panel_down", "Panel derecho: bajar la sección activa en el raíl"], ["explorer.focus", "Explorador de archivos", "ctrl-alt-shift-e"], ["explorer.refresh", "Refrescar el explorador de archivos"], ["explorer.reveal", "Mostrar la carpeta de la terminal en el explorador"], ["containers.focus", "Contenedores", "ctrl-alt-shift-c"], ["containers.refresh", "Refrescar los contenedores"], ["containers.toggle_all", "Contenedores: ver todos o solo los del proyecto"], ["containers.compose_up", "Levantar el Compose del proyecto"], ["containers.compose_down", "Bajar el Compose del proyecto…"], ["ports.focus", "Puertos", "ctrl-alt-shift-p"], ["ports.refresh", "Refrescar los puertos"], ["ports.toggle_all", "Puertos: ver todos o solo los del proyecto"]]),
+  ...A("Git", [["git.focus", "Git", "ctrl-alt-shift-g"], ["git.refresh", "Git: refrescar"], ["git.stage_all", "Git: preparar todos los cambios"], ["git.commit", "Git: confirmar (commit)…"], ["git.open_diff", "Git: ver el diff del archivo seleccionado"], ["git.push", "Git: push"], ["git.pull", "Git: pull"], ["git.fetch", "Git: fetch"], ["git.sync", "Git: sincronizar con el remoto (pull + push)"], ["git.switch_branch", "Git: cambiar de rama…"], ["git.create_branch", "Git: crear rama…"], ["git.toggle_tree_view", "Git: ver archivos en árbol o en lista"], ["git.focus_graph", "Git: ir al grafo de commits"], ["git.graph_scope", "Git: grafo de todas las ramas o automático"]]),
+  ...A("Aplicación", [["palette.open", "Paleta de comandos", "ctrl-shift-p", "ctrl-shift-k"], ["settings.open", "Ajustes", "ctrl-,"], ["config.open", "Abrir config.toml"], ["theme.next", "Siguiente tema"], ["statusbar.toggle", "Mostrar u ocultar la barra de estado"], ["notifications.toggle", "Notificaciones"], ["notifications.open_latest", "Ir al aviso más reciente"], ["notifications.dismiss", "Descartar los avisos flotantes"], ["app.quit", "Salir", "ctrl-shift-q"]]),
+];
+const action = (id) => ACTIONS.find((a) => a.id === id);
+
+/* ---------- Reglas integradas: axf_files::BUILTIN ---------- */
+const act = (label, command, dir = true, def = false) => ({ label, command, dir, def });
+const B = (id, name, patterns, ...acts) => ({ id, name, patterns: patterns.split(" "), actions: acts.map(([l, c, root], i) => act(l, c || l, !root, i === 0)) });
+const BUILTIN = [
+  B("docker-compose", "Docker Compose", "docker-compose*.yml docker-compose*.yaml compose.yml compose.yaml compose.*.yml compose.*.yaml", ["Levantar (en segundo plano)", "docker compose -f {path} up -d"], ["Levantar", "docker compose -f {path} up"], ["Reconstruir y levantar", "docker compose -f {path} up -d --build"], ["Parar", "docker compose -f {path} down"], ["Logs", "docker compose -f {path} logs -f"], ["Estado", "docker compose -f {path} ps"]),
+  B("dockerfile", "Dockerfile", "Dockerfile Dockerfile.* *.dockerfile Containerfile", ["Construir imagen", "docker build -f {path} -t {tag} {dir}", 1], ["Ejecutar imagen", "docker run --rm -it {tag}", 1]),
+  B("npm", "package.json", "package.json", ["npm install"], ["npm run dev"], ["npm run build"], ["npm start"], ["npm test"]),
+  B("cargo", "Cargo", "Cargo.toml", ["cargo build"], ["cargo run"], ["cargo test"], ["cargo check"]),
+  B("go", "Go", "go.mod", ["go run ."], ["go build ./..."], ["go test ./..."]),
+  B("dotnet", ".NET", "*.csproj *.fsproj *.sln *.slnx", ["dotnet build", "dotnet build {path}", 1], ["dotnet run", "dotnet run --project {path}", 1], ["dotnet test", "dotnet test {path}", 1]),
+  B("make", "Makefile", "Makefile makefile GNUmakefile *.mk", ["make", "make -f {name}"]),
+  B("just", "justfile", "justfile .justfile", ["just"], ["just --list"]),
+  B("pip-requirements", "requirements.txt", "requirements*.txt", ["pip install -r", "pip install -r {path}", 1]),
+  B("powershell", "PowerShell", "*.ps1", ["Ejecutar con pwsh", "pwsh -NoLogo -File {path}"]),
+  B("shell", "Shell", "*.sh *.bash", ["Ejecutar con bash", "bash {path}"]),
+  B("python", "Python", "*.py", ["Ejecutar con python", "python {path}"]),
+  B("node", "Node.js", "*.js *.mjs *.cjs", ["Ejecutar con node", "node {path}"]),
+  B("batch", "Batch", "*.cmd *.bat", ["Ejecutar", "cmd /c {path}"]),
+];
+const PROFILE_ICONS = ["i-pwsh", "i-cmd", "i-ubuntu", "i-wsl", "a-claude", "a-opencode", "a-codex", "a-copilot", "a-gemini", "a-agy", "i-server", "i-term"];
+
+/* ---------- Config ---------- */
+const DEFAULTS = {
+  "ui.theme": "One Dark", "ui.font_family": "Recomendada", "ui.font_size": 14, "ui.scale": 1,
+  "terminal.font_family": "Recomendada", "terminal.font_size": 13, "terminal.line_height": 1, "terminal.font_ligatures": true,
+  "terminal.cursor_style": "block", "terminal.cursor_blink": true, "terminal.scrollback_lines": 10000,
+  "terminal.link_paths": true, "terminal.link_require_ctrl": true, "terminal.inline_images": true, "terminal.image_memory_mb": 128,
+  "agents.enabled": true, "agents.notify_on_attention": true, "agents.scan_interval_ms": 1500, "agents.show_quota": true, "agents.fullscreen_tui": true,
+  "files.show_hidden": false, "files.respect_gitignore": true, "files.exclude": [], "files.builtin_rules": true,
+  "containers.enabled": true, "containers.show_stopped": true, "ports.enabled": true, "ports.show_system": false,
+  "git.enabled": true, "git.explorer_decorations": true, "git.sidebar_branch": true, "git.conventional_commits": true,
+  keymap: {}, rules: [],
+};
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const look = { theme: "Cobalt2", fs: 13 };
+function initial() {
+  return {
+    ...clone(DEFAULTS), "ui.theme": look.theme, "ui.font_size": look.fs,
+    "files.exclude": ["*.log", "node_modules"],
+    keymap: { "theme.next": ["ctrl-alt-t"] },
+    defaultProfile: "pwsh",
+    profiles: [
+      { id: "pwsh", name: "PowerShell", command: "pwsh -NoLogo", icon: "i-pwsh" },
+      { id: "cmd", name: "Símbolo del sistema", command: "cmd.exe", icon: "i-cmd" },
+      { id: "ubuntu", name: "Ubuntu", command: "wsl.exe -d Ubuntu --cd ~", icon: "i-ubuntu" },
+      { id: "claude", name: "Claude Code", command: "claude", icon: "a-claude" },
+      { id: "codex", name: "Codex", command: "codex", icon: "a-codex" },
+      { id: "prod-api", name: "prod-api", ssh: "deploy@10.0.4.12", icon: "i-server" },
+    ],
+    rules: [
+      { id: "compose-prod", name: "Docker Compose (prod)", patterns: ["docker-compose.prod.yml"], actions: [act("Levantar", "docker compose -f {path} --env-file .env.prod up -d", false, true), act("Logs", "docker compose -f {path} logs -f --tail 200")] },
+      { id: "sql", name: "SQL", patterns: ["*.sql", "db/migrations/*"], actions: [act("Ejecutar en local", "psql -d axf_dev -f {path}", false, true)] },
+    ],
+  };
+}
+
+const ui = {};
+function reset() {
+  Object.assign(ui, {
+    saved: initial(), draft: null, sec: "ui", q: "", hit: 0, kq: "", kf: "all", cap: null, clash: null,
+    ed: null, menu: null, confirm: null, conflict: false, overwrite: false, saving: false, error: "", builtinOpen: false, flash: null,
+  });
+  ui.draft = clone(ui.saved);
+}
+
+/* ---------- Utilidades ---------- */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const icon = (id, size = 16, cls = "") => `<svg width="${size}" height="${size}"${cls ? ` class="${cls}"` : ""}><use href="#${id}"/></svg>`;
+const norm = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const strip = (s) => s.replace(/<[^>]+>/g, "");
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const KEYNAMES = { ctrl: "Ctrl", shift: "Shift", alt: "Alt", win: "Win", pageup: "RePág", pagedown: "AvPág", left: "←", right: "→", up: "↑", down: "↓", tab: "Tab", minus: "-" };
+const fmtChord = (c) => c.split("-").map((p) => KEYNAMES[p] ?? p[0].toUpperCase() + p.slice(1)).join("+");
+const chords = (id, cfg = ui.draft) => cfg.keymap[id] ?? action(id).keys;
+const keysText = (list) => list.length ? list.map(fmtChord).join(", ") : "Sin atajo";
+const uiFont = (f) => f === "Recomendada" ? `"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif` : `"${f}", "Segoe UI", sans-serif`;
+const termFont = (f) => f === "Recomendada" ? `"Cascadia Code", "Cascadia Mono", Consolas, monospace` : `"${f}", Consolas, monospace`;
+
+function fmtVal(s, v) {
+  if (s.type === "switch") return v ? "Sí" : "No";
+  if (s.type === "slider") return s.fmt(v);
+  if (s.type === "seg") return s.opts.find(([k]) => k === v)[1];
+  if (s.type === "chips") return v.join(", ") || "ninguno";
+  return String(v);
+}
+const dirty = (k) => !same(ui.saved[k], ui.draft[k]);
+
+/* Cambios pendientes: los pinta el pie, el raíl y la lista «antes → ahora» */
+function changes() {
+  const out = [], { saved, draft } = ui;
+  for (const s of SETTINGS) if (s.k && s.type !== "variant" && dirty(s.k))
+    out.push({ sec: s.s, key: s.k, g: s.g, label: s.label, from: fmtVal(s, saved[s.k]), to: fmtVal(s, draft[s.k]), undo: () => { draft[s.k] = clone(saved[s.k]); } });
+  if (saved.defaultProfile !== draft.defaultProfile) {
+    const nm = (c, id) => c.profiles.find((p) => p.id === id)?.name ?? id;
+    out.push({ sec: "prof", key: "prof:" + draft.defaultProfile, label: "Perfil predeterminado", from: nm(saved, saved.defaultProfile), to: nm(draft, draft.defaultProfile), undo: () => { if (draft.profiles.some((p) => p.id === saved.defaultProfile)) draft.defaultProfile = saved.defaultProfile; } });
+  }
+  for (const [list, sec, what] of [["profiles", "prof", "Perfil"], ["rules", "files", "Regla"]]) {
+    const old = saved[list], now = draft[list], pre = list === "profiles" ? "prof:" : "rule:";
+    for (const it of now) {
+      const was = old.find((o) => o.id === it.id);
+      if (!was) out.push({ sec, key: pre + it.id, label: `${what} «${it.name}»`, from: "—", to: "Añadido", undo: () => { draft[list] = draft[list].filter((o) => o.id !== it.id); if (draft.defaultProfile === it.id) draft.defaultProfile = saved.defaultProfile; } });
+      else if (!same(was, it)) out.push({ sec, key: pre + it.id, label: `${what} «${it.name}»`, from: was.command && was.command !== it.command ? was.command : was.name, to: was.command && was.command !== it.command ? it.command : was.name !== it.name ? it.name : "Editado", undo: () => { draft[list] = draft[list].map((o) => o.id === it.id ? clone(was) : o); } });
+    }
+    old.forEach((was, i) => { if (!now.some((o) => o.id === was.id)) out.push({ sec, key: null, label: `${what} «${was.name}»`, from: was.name, to: "Borrado", undo: () => { draft[list].splice(i, 0, clone(was)); } }); });
+    const order = (a, b) => a.filter((x) => b.some((y) => y.id === x.id)).map((x) => x.id);
+    if (!same(order(old, now), order(now, old))) out.push({ sec, key: null, label: list === "profiles" ? "Orden de los perfiles" : "Prioridad de las reglas", from: "Guardado", to: "Cambiado", undo: () => { const at = (x) => { const i = old.findIndex((o) => o.id === x.id); return i < 0 ? 999 : i; }; draft[list].sort((a, b) => at(a) - at(b)); } });
+  }
+  for (const a of ACTIONS) if (!same(chords(a.id, saved), chords(a.id)))
+    out.push({ sec: "keys", key: "key:" + a.id, label: a.label, from: keysText(chords(a.id, saved)), to: keysText(chords(a.id)), undo: () => { if (saved.keymap[a.id]) draft.keymap[a.id] = clone(saved.keymap[a.id]); else delete draft.keymap[a.id]; } });
+  return out;
+}
+
+/* ---------- Piezas ---------- */
+const flashCls = (key) => ui.flash === key ? " flash" : "";
+const undoBtn = (key, tip) => `<button class="undo" data-act="undo" data-k="${esc(key)}" data-tip="${esc(tip)}" aria-label="Volver al valor guardado">${icon("i-undo", 14)}</button>`;
+const iconBtn = (a, k, ic, tip, extra = "") => `<button class="undo" data-act="${a}" data-k="${esc(k)}" data-tip="${esc(tip)}" aria-label="${esc(tip)}"${extra}>${icon(ic, 14)}</button>`;
+const isOff = (s) => s.dep && !ui.draft[s.dep];
+
+function control(s) {
+  const v = ui.draft[s.k], off = isOff(s) ? " disabled" : "";
+  switch (s.type) {
+    case "switch": return `<button class="sw" role="switch" aria-checked="${v}" aria-label="${esc(s.label)}" data-act="switch" data-k="${s.k}"${off}></button>`;
+    case "slider": {
+      const p = (v - s.min) / (s.max - s.min) * 100;
+      return `<div class="sld"><input type="range" min="${s.min}" max="${s.max}" step="${s.step}" value="${v}" style="--p:${p}%" data-slider="${s.k}" aria-label="${esc(s.label)}"${off}><output>${s.fmt(v)}</output></div>`;
+    }
+    case "seg": return `<div class="seg2" role="group" aria-label="${esc(s.label)}">${s.opts.map(([k, l]) => `<button data-act="set" data-k="${s.k}" data-v="${k}" aria-pressed="${k === v}">${l}</button>`).join("")}</div>`;
+    case "variant": { const d = THEMES[ui.draft["ui.theme"]].dark; return `<div class="seg2" role="group" aria-label="Variante"><button data-act="variant" data-v="1" aria-pressed="${!!d}">Oscuro</button><button data-act="variant" data-v="0" aria-pressed="${!d}">Claro</button></div>`; }
+    case "font": return `<button class="pick" data-act="menu" data-k="font:${s.k}" aria-haspopup="listbox" aria-expanded="${ui.menu?.key === "font:" + s.k}"><span style='font-family:${s.k[0] === "u" ? uiFont(v) : termFont(v)}'>${esc(v)}</span>${icon("i-chev-down", 12)}</button>`;
+    case "ro": return `<code data-tip="${esc(s.cfg)}">${esc(s.val)}</code>`;
+  }
+  return "";
+}
+const chipsBox = (path, list, ph) => `<div class="chips" data-chips="${path}">${list.map((c, i) => `<span class="chip">${esc(c)}<button class="clear" data-act="chipdel" data-k="${path}" data-i="${i}" aria-label="Quitar ${esc(c)}">${icon("i-close", 10)}</button></span>`).join("")}<input data-chipin="${path}" placeholder="${esc(ph)}" aria-label="Añadir patrón" spellcheck="false"></div>`;
+
+function row(s) {
+  const mod = s.k && s.type !== "variant" && dirty(s.k);
+  const lb = `<div class="lb"><span>${esc(s.label)}${mod ? `<i class="dot" title="Sin guardar"></i>` : ""}</span>${s.help ? `<small>${s.help}</small>` : ""}</div>`;
+  const back = mod ? undoBtn(s.k, `Volver a ${fmtVal(s, ui.saved[s.k])}`) : "";
+  if (s.type === "chips") return `<div class="set col${flashCls(s.k)}" data-row="${s.k}">${lb}<div class="ctl">${back}</div><div class="wide">${chipsBox(s.k, ui.draft[s.k], "*.tmp")}</div></div>`;
+  return `<div class="set${isOff(s) ? " dim" : ""}${flashCls(s.k)}" data-row="${s.k ?? s.cfg}">${lb}<div class="ctl">${back}${control(s)}</div></div>`;
+}
+const group = (title, inner, right = "") => `<section>${title ? `<div class="gh"><b>${title}</b>${right}</div>` : ""}<div class="cardg">${inner}</div></section>`;
+const openCfg = `<button class="btn ghost sm" data-act="config">${icon("i-ext", 13)}Abrir config.toml</button>`;
+
+function groups(sec) {
+  const names = [...new Set(SETTINGS.filter((s) => s.s === sec && s.g).map((s) => s.g))];
+  return names.map((g) => group(g, SETTINGS.filter((s) => s.s === sec && s.g === g && s.type !== "theme").map(row).join(""), g === "Solo en config.toml" ? openCfg : ""));
+}
+function title(sec) {
+  const s = section(sec), m = s.master && spec(s.master);
+  const mod = m && dirty(m.k);
+  return `<div class="stitle${m ? flashCls(m.k) : ""}"${m ? ` data-row="${m.k}"` : ""}><div><b>${s.title}</b><span>${s.sub}</span></div>${m ? `${mod ? undoBtn(m.k, "Volver al valor guardado") : ""}${control(m)}` : ""}</div>`;
+}
+
+/* ---------- Secciones ---------- */
+function themeCard(name) {
+  const t = THEMES[name].v, dark = THEMES[name].dark, on = ui.draft["ui.theme"] === name;
+  const chrome = dark ? `color-mix(in srgb, ${t.bg} 70%, #000)` : `color-mix(in srgb, ${t.bg} 88%, ${t.muted})`;
+  const bar = (c, w) => `<i style="background:${c};width:${w}%"></i>`;
+  return `<button class="th${on ? " on" : ""}" data-act="set" data-k="ui.theme" data-v="${name}" aria-pressed="${on}">
+    <span class="mini" style="background:${chrome}"><span class="ms" style="background:${t.surface}">${bar(t.accent, 70)}${bar(t.subtle, 90)}${bar(t.subtle, 60)}</span>
+    <span class="mp" style="background:${t.bg}"><span class="tabx" style="border-color:${t.accent};background:${t.accent}22"></span>${bar(t.success, 55)}${bar(t.text, 80)}${bar(t.magenta, 35)}</span></span>
+    <span class="nm"><b>${name}</b>${on ? icon("i-check", 14) : `<small>${dark ? "Oscuro" : "Claro"}</small>`}</span></button>`;
+}
+function secUi() {
+  const mod = dirty("ui.theme");
+  const [tema, ...rest] = groups("ui");
+  return `<section data-row="ui.theme"><div class="gh"><b>Tema</b>${mod ? `<i class="dot"></i>${undoBtn("ui.theme", `Volver a ${ui.saved["ui.theme"]}`)}` : ""}<button class="btn ghost sm" data-act="themes">${icon("i-folder-open", 13)}Carpeta de temas</button></div><div class="themes">${Object.keys(THEMES).map(themeCard).join("")}</div></section>${tema.replace('<div class="gh"><b>Tema</b></div>', "")}${rest.join("")}`;
+}
+function termPreview() {
+  const d = ui.draft;
+  return `<pre style='font-family:${termFont(d["terminal.font_family"])};font-size:${d["terminal.font_size"] * d["ui.scale"]}px;line-height:${(d["terminal.line_height"] * 1.18).toFixed(3)};font-variant-ligatures:${d["terminal.font_ligatures"] ? "normal" : "none"}'><span class="c-a">~/axfterm</span> <span class="c-m">main</span> <span class="c-g">❯</span> cargo test -p axf_core
+<span class="c-g">    Finished</span> in 2.31s
+<span class="c-p">fn</span> <span class="c-b">area</span>(w: <span class="c-c">u32</span>) -&gt; <span class="c-c">u32</span> { <span class="c-p">if</span> w != 0 &amp;&amp; w &gt;= 2 { w * w } }
+<span class="c-a">~/axfterm</span> <span class="c-m">main</span> <span class="c-g">❯</span> <span class="cur ${d["terminal.cursor_style"]}${d["terminal.cursor_blink"] ? " blink" : ""}">M</span></pre>`;
+}
+const field = (label, name, body, help) => {
+  const bad = ui.ed.error?.field === name;
+  return `<div class="fld${bad ? " bad" : ""}"><label>${label}</label>${body}${bad || help ? `<div class="help">${bad ? esc(ui.ed.error.msg) : help}</div>` : ""}</div>`;
+};
+const edInput = (name, v, ph) => `<div class="input"><input data-ed="${name}" value="${esc(v)}" placeholder="${esc(ph)}" spellcheck="false" autocomplete="off"></div>`;
+const edActs = `<div class="acts"><button class="btn ghost" data-act="edcancel">Cancelar</button><button class="btn primary" data-act="edapply">Aplicar<kbd>enter</kbd></button></div>`;
+
+function profileEditor() {
+  const f = ui.ed.f;
+  return `<div class="editor">${field("Nombre", "name", edInput("name", f.name, "Nombre visible"))}${field("Comando", "command", edInput("command", f.command, "pwsh -NoLogo"), "Ejecutable y argumentos, sin shell intermedio")}
+    ${field("Icono", "icon", `<div class="icons">${PROFILE_ICONS.map((i) => `<button data-act="edicon" data-k="${i}" aria-pressed="${f.icon === i}" aria-label="${i.slice(2)}">${icon(i, 17)}</button>`).join("")}</div>`)}${edActs}</div>`;
+}
+function ruleEditor() {
+  const f = ui.ed.f;
+  const rows = f.actions.map((a, i) => `<div class="arow"><button class="star" data-act="edstar" data-i="${i}" aria-pressed="${a.def}" data-tip="${a.def ? "Predeterminada: doble clic o Enter" : "Hacer predeterminada"}" aria-label="Predeterminada"></button>
+    <div class="input"><input data-ed="a.${i}.label" value="${esc(a.label)}" placeholder="Etiqueta" spellcheck="false" style="font-family:inherit"></div>
+    <div class="input"><input data-ed="a.${i}.command" value="${esc(a.command)}" placeholder="docker compose -f {path} up -d" spellcheck="false"></div>
+    <button class="cwd" data-act="edcwd" data-i="${i}" data-tip="Dónde arranca: ${a.dir ? "carpeta del archivo" : "raíz del proyecto"}">${a.dir ? "carpeta" : "raíz"}</button>
+    ${iconBtn("eddel", i, "i-close", "Quitar acción", f.actions.length === 1 ? " disabled" : "")}</div>`).join("");
+  return `<div class="editor">${field("Nombre", "name", edInput("name", f.name, "Docker Compose (prod)"))}${field("Patrones", "patterns", chipsBox("ed.patterns", f.patterns, "docker-compose*.yml"), "Con «*» y «?». Si lleva «/», se compara con la ruta relativa")}
+    ${field("Acciones", "actions", `<div>${rows}</div>`)}
+    <div class="marks"><button class="btn secondary sm" style="font-family:var(--ui-font);margin-right:var(--s2)" data-act="edadd">${icon("i-plus", 13)}Añadir acción</button>Insertar ${["{path}", "{rel}", "{dir}", "{name}", "{stem}", "{root}", "{tag}"].map((m) => `<button data-act="edmark" data-k="${m}">${m}</button>`).join("")}</div>${edActs}</div>`;
+}
+function itemCard(kind, it, i, body) {
+  const open = ui.ed?.kind === kind && ui.ed.id === it.id, key = `${kind}:${it.id}`;
+  const list = kind === "prof" ? "profiles" : "rules";
+  const was = ui.saved[list].find((o) => o.id === it.id);
+  const mod = !same(was, it);
+  return `<div class="item${open ? " open" : ""}${flashCls(key)}" data-row="${esc(key)}" data-item="${kind}" data-i="${i}" data-id="${esc(it.id)}">
+    <div class="ihead" tabindex="0" draggable="${!open}" data-focus="${esc(key)}"><span class="grip" data-tip="Arrastra o Alt+↑↓">${icon("i-grip", 14)}</span>${body(mod)}
+    ${iconBtn("edit", key, "i-pencil", "Editar")}<button class="undo" data-act="menu" data-k="item:${esc(key)}" aria-haspopup="menu" aria-expanded="${ui.menu?.key === "item:" + key}" aria-label="Más acciones">${icon("i-dots", 14)}</button></div>
+    ${open ? (kind === "prof" ? profileEditor() : ruleEditor()) : ""}</div>`;
+}
+const newItem = (kind, ttl) => ui.ed?.kind === kind && ui.ed.id === null ? `<div class="item open"><div class="ihead"><span class="ico" style="margin-left:var(--s1)">${icon(kind === "prof" ? ui.ed.f.icon : "i-file", 17)}</span><div class="txt"><b>${ttl}</b></div></div>${kind === "prof" ? profileEditor() : ruleEditor()}</div>` : "";
+function secProf() {
+  const d = ui.draft;
+  return `<section><div class="gh"><b>${plural(d.profiles.length, "perfil", "perfiles")}</b><button class="btn ghost sm" data-act="newssh">${icon("i-server", 13)}Perfil SSH…</button><button class="btn secondary sm" data-act="new" data-k="prof">${icon("i-plus", 13)}Nuevo perfil</button></div>
+  <div class="items">${newItem("prof", "Nuevo perfil")}${d.profiles.map((p, i) => itemCard("prof", p, i, (mod) => `<span class="ico">${icon(p.icon, 17)}</span><div class="txt"><span><b>${esc(p.name)}</b>${p.id === d.defaultProfile ? `<span class="pill acc">Predeterminado</span>` : ""}${p.ssh ? `<span class="pill">SSH</span>` : ""}${mod ? `<i class="dot"></i>` : ""}</span><code>${esc(p.ssh ?? p.command)}</code></div>`)).join("")}</div></section>
+  <div class="note">${icon("i-info", 14)}<span>La contraseña o la passphrase de un perfil SSH se pide al conectar y nunca se guarda.</span></div>`;
+}
+const ruleBody = (r) => `<div class="txt"><span><b>${esc(r.name)}</b>`;
+function secFiles() {
+  const d = ui.draft, on = d["files.builtin_rules"];
+  const txt = (r, extra = "") => `<div class="txt"><span><b>${esc(r.name)}</b>${extra}<code>${esc(r.patterns.join(", "))}</code></span><small>${esc(r.actions.map((a) => a.label).join(" · "))}</small></div>`;
+  const s = spec("files.builtin_rules");
+  return `${groups("files").join("")}
+  <section><div class="gh"><b>Reglas propias · gana la primera que coincide</b><button class="btn secondary sm" data-act="new" data-k="rule">${icon("i-plus", 13)}Nueva regla</button></div>
+  <div class="items">${newItem("rule", "Nueva regla")}${d.rules.map((r, i) => itemCard("rule", r, i, (mod) => txt(r, mod ? `<i class="dot"></i>` : ""))).join("") || (ui.ed?.kind === "rule" ? "" : `<div class="cardg"><div class="set"><div class="lb"><small>Aún no hay reglas propias. Crea una o copia una integrada.</small></div></div></div>`)}</div></section>
+  <section><div class="gh" data-row="${s.k}"><button class="fold" data-act="fold" aria-expanded="${ui.builtinOpen}">${icon("i-chev", 12)}Reglas integradas <i>${BUILTIN.length}</i></button>${dirty(s.k) ? `<i class="dot"></i>${undoBtn(s.k, "Volver al valor guardado")}` : ""}${control(s)}</div>
+  ${ui.builtinOpen ? `<div class="items">${BUILTIN.map((r) => `<div class="item ro${on ? "" : " dim"}" data-row="builtin:${r.id}"><div class="ihead">${txt(r)}${iconBtn("copyrule", r.id, "i-copy", "Copiar a reglas propias")}</div></div>`).join("")}</div>` : ""}</section>`;
+}
+function secAgents() {
+  const list = [["a-opencode", "opencode"], ["a-copilot", "Copilot"], ["a-claude", "Claude Code"], ["a-agy", "agy"], ["a-gemini", "Gemini"], ["a-codex", "Codex"]];
+  return `<div class="agents${ui.draft["agents.enabled"] ? "" : " dim"}">${list.map(([i, l]) => `<span>${icon(i, 14)}${l}</span>`).join("")}</div>${groups("agents").join("")}`;
+}
+const isCustom = (a) => !same(chords(a.id), a.keys);
+function secKeys() {
+  const q = norm(ui.kq);
+  const counts = { all: ACTIONS.length, mod: ACTIONS.filter(isCustom).length, none: ACTIONS.filter((a) => !chords(a.id).length).length };
+  const list = ACTIONS.filter((a) => (ui.kf === "all" || (ui.kf === "mod" ? isCustom(a) : !chords(a.id).length) || ui.cap === a.id) && norm(`${a.label} ${a.id} ${keysText(chords(a.id))}`).includes(q));
+  const areas = [...new Set(list.map((a) => a.area))];
+  return `<div class="fbar"><div class="search sm">${icon("i-funnel", 14)}<input id="kq" data-q="kq" value="${esc(ui.kq)}" placeholder="Filtrar por acción o tecla" aria-label="Filtrar atajos" spellcheck="false">${ui.kq ? `<button class="clear" data-act="clearkq" aria-label="Borrar filtro">${icon("i-close", 11)}</button>` : ""}</div>
+    ${[["all", "Todos"], ["mod", "Modificados"], ["none", "Sin atajo"]].map(([k, l]) => `<button class="fpill" data-act="kf" data-k="${k}" aria-pressed="${ui.kf === k}">${l}<i>${counts[k]}</i></button>`).join("")}</div>
+    ${areas.map((ar) => group(ar, list.filter((a) => a.area === ar).map(keyRow).join(""))).join("") || `<div class="empty"><div class="ring">${icon("i-keyb", 18)}</div><b>Ninguna acción coincide</b><span>Prueba con otro nombre o quita el filtro.</span></div>`}`;
+}
+function keyRow(a) {
+  const c = chords(a.id), cap = ui.cap === a.id, custom = isCustom(a), mod = !same(chords(a.id, ui.saved), c);
+  return `<div class="set sc${cap ? " cap" : ""}${flashCls("key:" + a.id)}" data-row="key:${a.id}"><div class="lb"><span data-tip="${a.id}" style="align-self:flex-start">${esc(a.label)}${custom ? `<span class="pill info">Modificado</span>` : ""}${mod ? `<i class="dot"></i>` : ""}</span></div>
+    ${cap ? `<span class="listen">Pulsa la combinación</span><button class="btn ghost sm" data-act="capcancel">Cancelar<kbd>esc</kbd></button>` : `<div class="more">${custom ? iconBtn("keyreset", a.id, "i-restart", `De fábrica: ${keysText(a.keys)}`) : ""}${c.length ? iconBtn("keydel", a.id, "i-close", "Quitar atajo") : ""}</div>
+    <button class="key" data-act="capture" data-k="${a.id}" data-tip="Cambiar atajo">${c.length ? c.map((k) => `<kbd>${esc(fmtChord(k))}</kbd>`).join("") : `<span class="none">Sin atajo</span>`}</button>`}
+    ${cap && ui.clash ? `<div class="clash">${icon("i-alert-c", 14)}<span>${esc(ui.clash.msg)}</span>${ui.clash.owner ? `<button class="btn danger sm" data-act="steal">Reasignar</button>` : ""}</div>` : ""}</div>`;
+}
+
+/* ---------- Búsqueda ---------- */
+function hits() {
+  const q = norm(ui.q.trim());
+  if (!q) return [];
+  const words = q.split(/\s+/), ok = (t) => words.every((w) => norm(t).includes(w));
+  const out = [];
+  for (const s of SETTINGS) {
+    const sec = section(s.s).title;
+    if (ok(`${s.label} ${strip(s.help ?? "")} ${s.g ?? ""} ${sec} ${s.k ?? s.cfg}`))
+      out.push({ sec: s.s, key: s.k ?? s.cfg, label: s.label, help: strip(s.help ?? "") || (s.k ?? s.cfg), val: s.type === "ro" ? s.val : s.type === "variant" ? (THEMES[ui.draft["ui.theme"]].dark ? "Oscuro" : "Claro") : fmtVal(s, ui.draft[s.k]) });
+  }
+  for (const p of ui.draft.profiles) if (ok(`${p.name} ${p.command ?? p.ssh} perfil`)) out.push({ sec: "prof", key: "prof:" + p.id, label: p.name, help: p.command ?? p.ssh, val: "" });
+  for (const a of ACTIONS) if (ok(`${a.label} ${a.id} ${keysText(chords(a.id))} atajo`)) out.push({ sec: "keys", key: "key:" + a.id, label: a.label, help: a.id, val: keysText(chords(a.id)) });
+  for (const r of ui.draft.rules) if (ok(`${r.name} ${r.patterns.join(" ")} regla`)) out.push({ sec: "files", key: "rule:" + r.id, label: r.name, help: r.patterns.join(", "), val: "Regla propia" });
+  for (const r of BUILTIN) if (ok(`${r.name} ${r.patterns.join(" ")} regla`)) out.push({ sec: "files", key: "builtin:" + r.id, label: r.name, help: r.patterns.join(", "), val: "Integrada" });
+  return out.sort((a, b) => SECTIONS.findIndex((s) => s.id === a.sec) - SECTIONS.findIndex((s) => s.id === b.sec));
+}
+/* Resalta la primera palabra buscada, sin contar tildes */
+function mark(text) {
+  const w = norm(ui.q.trim()).split(/\s+/)[0], i = norm(text).indexOf(w);
+  return i < 0 || norm(text).length !== text.length ? esc(text) : `${esc(text.slice(0, i))}<mark>${esc(text.slice(i, i + w.length))}</mark>${esc(text.slice(i + w.length))}`;
+}
+function searchBody() {
+  const list = hits();
+  ui.hit = Math.min(ui.hit, Math.max(0, list.length - 1));
+  if (!list.length) return `<div class="empty"><div class="ring">${icon("i-search", 18)}</div><b>Nada coincide con «${esc(ui.q.trim())}»</b><span>Hay opciones que solo están en config.toml.</span><button class="btn secondary" style="margin-top:var(--s2)" data-act="config">${icon("i-ext", 14)}Abrir config.toml</button></div>`;
+  let n = 0;
+  return SECTIONS.filter((s) => list.some((h) => h.sec === s.id)).map((s) => group(s.title, list.filter((h) => h.sec === s.id).map((h) => {
+    const i = n++;
+    return `<button class="hit${i === ui.hit ? " sel" : ""}" data-act="hit" data-i="${i}" tabindex="-1"><span class="lb"><b>${mark(h.label)}</b><small>${esc(h.help)}</small></span><span class="v">${esc(h.val)}</span>${i === ui.hit ? "<kbd>enter</kbd>" : ""}</button>`;
+  }).join(""))).join("");
+}
+
+/* ---------- Marco ---------- */
+const BODY = { ui: secUi, term: () => `<div class="tprev" id="tprev" aria-label="Vista previa de la terminal">${termPreview()}</div>${groups("term").join("")}`, prof: secProf, keys: secKeys, agents: secAgents, files: secFiles };
+function banner() {
+  if (ui.conflict) return `<div class="banner warn" role="alert">${icon("i-alert", 16)}<span>config.toml cambió fuera del panel mientras editabas.</span><button class="btn secondary" data-act="reload" data-tip="Descarta tus cambios y carga el archivo">Recargar</button><button class="btn ghost" data-act="keep">Seguir editando</button><button class="btn danger" data-act="overwrite">Sobrescribir y guardar</button></div>`;
+  if (ui.confirm) {
+    const p = ui.confirm.id && ui.draft.profiles.find((x) => x.id === ui.confirm.id);
+    return `<div class="banner bad" role="alert">${icon("i-alert", 16)}<span>${p ? `¿Borrar el perfil «${esc(p.name)}»?` : "¿Restaurar los valores por defecto? Se conservan los perfiles."}</span><button class="btn ghost" data-act="confno">Cancelar<kbd>esc</kbd></button><button class="btn danger" data-act="confyes">${p ? "Borrar" : "Restaurar"}</button></div>`;
+  }
+  if (ui.error) return `<div class="banner bad" role="alert">${icon("i-alert", 16)}<span>${esc(ui.error)}</span><button class="icon-btn" data-act="errclose" aria-label="Cerrar aviso">${icon("i-close", 13)}</button></div>`;
+  return "";
+}
+function footer(list) {
+  const n = list.length, can = (n || ui.overwrite) && !ui.saving;
+  const st = ui.saving ? `<span class="stat">${icon("i-loader", 14, "spin")}Guardando…</span>`
+    : n ? `<button class="stat" data-act="menu" data-k="changes" aria-haspopup="dialog" aria-expanded="${ui.menu?.key === "changes"}"><i class="dot"></i>${plural(n, "cambio", "cambios")} sin guardar${icon("i-chev-up", 12)}</button>`
+    : `<span class="stat">Sin cambios</span>`;
+  return `<footer class="mf">${st}<span class="sp"></span><button class="btn ghost" data-act="close">${n ? "Descartar" : "Cerrar"}<kbd>esc</kbd></button><button class="btn primary" data-act="save"${can ? "" : " disabled"}>Guardar<kbd>ctrl+s</kbd></button></footer>`;
+}
+function nav(list) {
+  return `<nav class="nav${ui.q.trim() ? " dimmed" : ""}" aria-label="Secciones">${SECTIONS.map((s) => {
+    const on = s.id === ui.sec;
+    return `${s.grp ? `<div class="grp">${s.grp}</div>` : ""}<button class="ni${on ? " on" : ""}" data-act="sec" data-k="${s.id}"${on ? ' aria-current="page"' : ""}>${icon(s.icon, 15)}<span>${s.title}</span>${s.master && !ui.draft[s.master] ? "<i class='off'>off</i>" : ""}${list.some((c) => c.sec === s.id) ? `<i class="dot" title="Con cambios sin guardar"></i>` : ""}</button>`;
+  }).join("")}</nav>`;
+}
+
+/* Firma de un control para devolverle el foco tras repintar */
+const sig = (el) => { const d = { ...el.dataset }; delete d.tip; return Object.keys(d).length ? JSON.stringify(d) : ""; };
+let lastView = "";
+function render(focus) {
+  const dlg = $("#dlg"), el = document.activeElement;
+  const inside = dlg.contains(el) && el !== dlg, was = inside ? sig(el) : "";
+  const sel = inside && el.tagName === "INPUT" && el.type !== "range" ? [el.selectionStart, el.selectionEnd, el.dataset.chipin ? el.value : null] : null;
+  const view = ui.q.trim() ? "search" : ui.sec, top = $("#sbody")?.scrollTop ?? 0;
+  const list = changes();
+  applyLook();
+  dlg.innerHTML = `<header class="mh"><div class="mbadge">${icon("i-gear", 18)}</div><div class="mt"><b>Ajustes</b><span>Se guardan en config.toml</span></div>
+    <div class="search">${icon("i-search", 14)}<input id="q" data-q="q" value="${esc(ui.q)}" placeholder="Buscar en los ajustes" aria-label="Buscar en los ajustes" spellcheck="false">${ui.q ? `<button class="clear" data-act="clearq" aria-label="Borrar búsqueda">${icon("i-close", 11)}</button>` : "<kbd>ctrl+f</kbd>"}</div>
+    <button class="icon-btn" data-act="menu" data-k="more" data-tip="Más opciones" aria-label="Más opciones" aria-haspopup="menu" aria-expanded="${ui.menu?.key === "more"}">${icon("i-dots", 16)}</button>
+    <button class="icon-btn" data-act="close" data-tip="Cerrar · Esc" aria-label="Cerrar">${icon("i-close", 14)}</button></header>
+    <div class="main">${nav(list)}<div class="sbody" id="sbody">${view === "search" ? searchBody() : title(ui.sec) + (BODY[ui.sec] ?? (() => groups(ui.sec).join("")))()}</div></div>
+    ${banner()}${footer(list)}`;
+  if (view === lastView) $("#sbody").scrollTop = top;
+  lastView = view;
+  renderMenu(list);
+  const target = focus ? dlg.querySelector(focus) : was && [...dlg.querySelectorAll("[data-act],[data-q],[data-ed],[data-chipin],[data-slider],[data-focus]")].find((n) => sig(n) === was);
+  if (target) {
+    target.focus({ preventScroll: !focus });
+    if (sel && !focus) { if (sel[2] !== null) target.value = sel[2]; target.setSelectionRange(sel[0], sel[1]); }
+  } else if (inside || focus || document.activeElement === document.body) dlg.focus({ preventScroll: true });
+  if (ui.flash) {
+    dlg.querySelector(`[data-row="${CSS.escape(ui.flash)}"]`)?.scrollIntoView({ block: "center" });
+    ui.flash = null;
+  }
+  dlg.classList.add("still");
+}
+function applyLook() {
+  const d = ui.draft, t = THEMES[d["ui.theme"]], root = document.documentElement;
+  root.dataset.dark = t.dark ? "1" : "0";
+  for (const [k, v] of Object.entries(t.v)) root.style.setProperty("--" + k, v);
+  root.style.setProperty("--fs", d["ui.font_size"] * d["ui.scale"] + "px");
+  root.style.setProperty("--ui-font", uiFont(d["ui.font_family"]));
+}
+
+/* ---------- Menús ---------- */
+function menuItems(key) {
+  if (key === "more") return [
+    { icon: "i-ext", label: "Abrir config.toml", run: () => toast("Abriría config.toml en el editor del sistema") },
+    { icon: "i-folder-open", label: "Abrir la carpeta de temas", run: () => toast("Abriría la carpeta de temas") }, null,
+    { icon: "i-restart", label: "Restaurar valores por defecto…", run: () => { ui.confirm = { restore: 1 }; } }];
+  if (key.startsWith("font:")) {
+    const k = key.slice(5), s = spec(k), f = k[0] === "u" ? uiFont : termFont;
+    return s.opts.map((o) => ({ label: o, font: f(o), on: ui.draft[k] === o, run: () => { ui.draft[k] = o; } }));
+  }
+  if (key.startsWith("item:")) {
+    const [, kind, id] = key.split(":"), d = ui.draft, list = kind === "prof" ? "profiles" : "rules";
+    const i = d[list].findIndex((x) => x.id === id), it = d[list][i], def = kind === "prof" && d.defaultProfile === id;
+    return [
+      ...(kind === "prof" ? [{ icon: "i-ok", label: "Usar como predeterminado", off: def, run: () => { d.defaultProfile = id; } }] : []),
+      { icon: "i-copy", label: "Duplicar", run: () => { const n = { ...clone(it), id: freshId(list, id), name: it.name + " (copia)" }; d[list].splice(i + 1, 0, n); ui.flash = `${kind}:${n.id}`; } }, null,
+      { icon: "i-chev-up", label: "Subir", keys: "alt+↑", off: i === 0, run: () => move(kind, i, i - 1) },
+      { icon: "i-chev-down", label: "Bajar", keys: "alt+↓", off: i === d[list].length - 1, run: () => move(kind, i, i + 1) }, null,
+      { icon: "i-trash", label: def ? "Borrar (es el predeterminado)" : kind === "prof" ? "Borrar…" : "Borrar", red: 1, off: def, run: () => { if (kind === "prof") ui.confirm = { id }; else d.rules.splice(i, 1); if (ui.ed?.id === id) ui.ed = null; } }];
+  }
+  return [];
+}
+function renderMenu(list = changes()) {
+  const pop = $("#pop"), m = ui.menu;
+  const anchor = m && $(`#dlg [data-act="menu"][data-k="${CSS.escape(m.key)}"]`);
+  if (!anchor || (m.key === "changes" && !list.length)) { ui.menu = null; pop.innerHTML = ""; return; }
+  const items = menuItems(m.key);
+  pop.innerHTML = m.key === "changes"
+    ? `<div class="menu chg" role="dialog" aria-label="Cambios sin guardar"><div class="ms">Cambios sin guardar</div>${list.map((c, i) => `<div class="cl"><button data-act="gochg" data-i="${i}">${esc(c.label)}<small>${esc(section(c.sec).title)}${c.g && c.g !== c.label ? ` › ${esc(c.g)}` : ""} · ${esc(c.from)} → <b>${esc(c.to)}</b></small></button>${iconBtn("undochg", i, "i-undo", "Deshacer")}</div>`).join("")}</div>`
+    : `<div class="menu" role="menu">${items.map((x, i) => x ? `<button class="mi${i === m.at ? " sel" : ""}${x.red ? " red" : ""}" role="menuitem" data-act="mi" data-i="${i}"${x.off ? " disabled" : ""}>${x.icon ? icon(x.icon, 15) : ""}<span${x.font ? ` style='font-family:${x.font}'` : ""}>${esc(x.label)}</span>${x.on ? icon("i-check", 14) : ""}${x.keys ? `<kbd>${x.keys}</kbd>` : ""}</button>` : "<hr>").join("")}</div>`;
+  const w = $("#window").getBoundingClientRect(), a = anchor.getBoundingClientRect(), box = pop.firstElementChild;
+  if (m.key.startsWith("font:")) box.style.minWidth = a.width + "px";
+  const right = m.key !== "changes", W = box.offsetWidth, H = box.offsetHeight;
+  box.style.left = Math.max(8, right ? a.right - w.left - W : a.left - w.left) + "px";
+  const below = a.bottom - w.top + 4;
+  box.style.top = (m.key === "changes" || below + H > w.height - 8 ? Math.max(8, a.top - w.top - H - 4) : below) + "px";
+}
+function openMenu(key) {
+  if (ui.menu?.key === key) { ui.menu = null; render(); return; }
+  const items = menuItems(key), on = items.findIndex((x) => x?.on);
+  ui.menu = { key, at: on >= 0 ? on : items.findIndex((x) => x && !x.off) };
+  render();
+}
+function runItem(i) { const x = menuItems(ui.menu.key)[i]; if (!x || x.off) return; ui.menu = null; x.run(); render(); }
+
+/* ---------- Operaciones ---------- */
+function freshId(list, base) { let n = 2, id = `${base}-${n}`; while (ui.draft[list].some((x) => x.id === id)) id = `${base}-${++n}`; return id; }
+function move(kind, from, to) {
+  const l = ui.draft[kind === "prof" ? "profiles" : "rules"];
+  if (to < 0 || to >= l.length) return;
+  l.splice(to, 0, l.splice(from, 1)[0]);
+}
+function go(sec) { ui.sec = sec; ui.q = ""; ui.cap = ui.clash = ui.menu = null; render(); }
+function goTo(c) {
+  if (c.key?.startsWith("key:")) { ui.kq = ""; ui.kf = "all"; }
+  if (c.key?.startsWith("builtin:")) ui.builtinOpen = true;
+  ui.flash = c.key; go(c.sec);
+}
+function edit(kind, id) {
+  if (id && kind === "prof") {
+    const p = ui.draft.profiles.find((x) => x.id === id);
+    if (p.ssh) { toast(`Abriría el asistente SSH con «${p.name}»`); return; }
+  }
+  const src = id && ui.draft[kind === "prof" ? "profiles" : "rules"].find((x) => x.id === id);
+  ui.ed = { kind, id: id ?? null, error: null, f: src ? clone(src) : kind === "prof" ? { name: "", command: "", icon: "i-term" } : { name: "", patterns: [], actions: [act("", "", true, true)] } };
+  ui.menu = null;
+  render('[data-ed="name"]');
+  $("#dlg .item.open")?.scrollIntoView({ block: "nearest" });
+}
+function applyEd() {
+  const { kind, id, f } = ui.ed, list = kind === "prof" ? "profiles" : "rules";
+  const fail = (fld, msg) => { ui.ed.error = { field: fld, msg }; render(`[data-ed="${fld}"], [data-chipin="ed.${fld}"]`); };
+  if (kind === "rule") { const pend = $('[data-chipin="ed.patterns"]'); if (pend?.value.trim()) { f.patterns.push(pend.value.trim()); pend.value = ""; } }
+  f.name = f.name.trim();
+  if (!f.name) return fail("name", kind === "prof" ? "Ponle un nombre al perfil." : "Ponle un nombre a la regla.");
+  if (kind === "prof" && !f.command.trim()) return fail("command", "Escribe el comando.");
+  if (kind === "rule") {
+    if (!f.patterns.length) return fail("patterns", "Añade al menos un patrón.");
+    const bad = f.actions.findIndex((a) => !a.label.trim() || !a.command.trim());
+    if (bad >= 0) return fail("actions", `Acción ${bad + 1}: falta ${f.actions[bad].label.trim() ? "el comando" : "la etiqueta"}.`);
+  }
+  if (id) ui.draft[list] = ui.draft[list].map((x) => x.id === id ? clone(f) : x);
+  else {
+    const base = norm(f.name).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || kind;
+    f.id = ui.draft[list].some((x) => x.id === base) ? freshId(list, base) : base;
+    if (kind === "prof") ui.draft[list].push(clone(f)); else ui.draft[list].unshift(clone(f));
+    ui.flash = `${kind}:${f.id}`;
+  }
+  const key = `${kind}:${f.id}`;
+  ui.ed = null; render(`[data-focus="${CSS.escape(key)}"]`);
+}
+function save() {
+  if (ui.saving || ui.cap) return;
+  if (ui.ed) { ui.error = `Aplica o cancela ${ui.ed.kind === "prof" ? "el perfil" : "la regla"} en edición antes de guardar.`; render(); return; }
+  const n = changes().length;
+  if (!n && !ui.overwrite) return;
+  if (ui.conflict && !ui.overwrite) return;
+  ui.saving = true; ui.error = ""; ui.menu = null; render();
+  const fail = ui.scenario === "saveerr", token = ui.saved;
+  setTimeout(() => {
+    if (ui.saved !== token) return;
+    ui.saving = false;
+    if (fail) { ui.error = "No se pudo guardar config.toml: el archivo está bloqueado por otro proceso."; ui.scenario = ""; }
+    else { ui.saved = clone(ui.draft); ui.overwrite = false; look.theme = ui.saved["ui.theme"]; look.fs = ui.saved["ui.font_size"]; notes(); toast("Ajustes guardados en config.toml"); }
+    render();
+  }, 900);
+}
+function close() {
+  const n = changes().length;
+  ui.draft = clone(ui.saved); ui.ed = ui.confirm = ui.menu = ui.cap = ui.clash = null; ui.error = ""; ui.conflict = false;
+  render(); toast(n ? `Cerraría el panel y descartaría ${plural(n, "cambio", "cambios")}` : "Cerraría el panel");
+}
+function escape() {
+  if (ui.cap) { ui.cap = ui.clash = null; }
+  else if (ui.menu) ui.menu = null;
+  else if (ui.ed) ui.ed = null;
+  else if (ui.confirm) ui.confirm = null;
+  else if (ui.error) ui.error = "";
+  else if (ui.q) ui.q = "";
+  else { close(); return; }
+  render();
+}
+
+/* Captura: mismas reglas que keymap::validate_chord */
+function chordOf(e) {
+  const codes = { PageUp: "pageup", PageDown: "pagedown", ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", Tab: "tab", Minus: "minus", Comma: ",", Period: "." };
+  const key = /^Key/.test(e.code) ? e.code[3].toLowerCase() : /^Digit/.test(e.code) ? e.code[5] : codes[e.code] ?? e.key.toLowerCase();
+  return [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "win", key].filter(Boolean).join("-");
+}
+const canon = (c) => c.split("-").sort().join("-");
+function assign(id, chord) {
+  if (same([chord], action(id).keys)) delete ui.draft.keymap[id]; else ui.draft.keymap[id] = [chord];
+  ui.cap = ui.clash = null;
+}
+function capture(e) {
+  if (["Control", "Shift", "Alt", "Meta", "AltGraph"].includes(e.key)) return;
+  const c = chordOf(e), txt = fmtChord(c);
+  if (!(e.ctrlKey || e.altKey || e.metaKey || /^F\d+$/.test(e.key))) ui.clash = { msg: `«${txt}» necesita Ctrl, Alt o una tecla de función.` };
+  else if (["ctrl-c", "ctrl-d", "ctrl-z"].includes(c)) ui.clash = { msg: `«${txt}» pertenece a la terminal.` };
+  else {
+    const owner = ACTIONS.find((a) => a.id !== ui.cap && chords(a.id).some((k) => canon(k) === canon(c)));
+    if (owner) ui.clash = { msg: `«${txt}» ya está asignado a «${owner.label}».`, owner: owner.id, chord: c }; else assign(ui.cap, c);
+  }
+  render();
+}
+
+/* ---------- Escenarios ---------- */
+const SCENARIOS = [...SECTIONS.map((s) => [s.id, s.title]), ["search", "Búsqueda"], ["nohits", "Sin resultados"], ["dirty", "Con cambios"], ["edprof", "Editar perfil"], ["capture", "Capturar atajo"], ["clash", "Atajo ocupado"], ["edrule", "Editar regla"], ["off", "Sección desactivada"], ["conflict", "Cambio externo"], ["restore", "Restaurar"], ["saving", "Guardando"], ["saveerr", "Error al guardar"]];
+function scenario(s) {
+  reset(); lastView = "";
+  ui.scenario = s;
+  const d = ui.draft, some = () => { d["terminal.font_size"] = 15; d["terminal.cursor_style"] = "bar"; d["git.sidebar_branch"] = false; d.keymap["git.commit"] = ["ctrl-alt-c"]; ui.sec = "term"; };
+  if (section(s)) ui.sec = s;
+  if (s === "search") ui.q = "fuente";
+  if (s === "nohits") ui.q = "transparencia";
+  if (["dirty", "conflict", "saving", "saveerr"].includes(s)) some();
+  if (s === "dirty") ui.menu = { key: "changes", at: -1 };
+  if (s === "conflict") ui.conflict = true;
+  if (s === "saving") ui.saving = true;
+  if (s === "saveerr") { ui.error = "No se pudo guardar config.toml: el archivo está bloqueado por otro proceso."; }
+  if (s === "restore") ui.confirm = { restore: 1 };
+  if (s === "off") { ui.sec = "git"; d["git.enabled"] = false; }
+  if (s === "capture" || s === "clash") { ui.sec = "keys"; ui.cap = "tab.rename"; }
+  if (s === "clash") ui.clash = { msg: "«Ctrl+Shift+T» ya está asignado a «Nueva terminal».", owner: "tab.new", chord: "ctrl-shift-t" };
+  $("#dlg").classList.remove("still");
+  notes(); render();
+  if (s === "edprof") { ui.sec = "prof"; edit("prof", "ubuntu"); }
+  if (s === "edrule") { ui.sec = "files"; edit("rule", "compose-prod"); }
+}
+
+/* ---------- Notas ---------- */
+function seg(el, items, cur, attr) { $(el).innerHTML = items.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${String(k) === String(cur)}">${l}</button>`).join(""); }
+function notes() {
+  seg("#themes", Object.keys(THEMES).map((n) => [n, n]), look.theme, "theme");
+  seg("#sizes", [[12, "12"], [13, "13"], [15, "15"], [17, "17"]], look.fs, "size");
+  seg("#scenarios", SCENARIOS, ui.scenario, "scenario");
+}
+function setLook(k, v) { ui.saved[k] = v; ui.draft[k] = v; look[k === "ui.theme" ? "theme" : "fs"] = v; notes(); render(); }
+let toastTimer;
+function toast(text) { const el = $("#toast"); el.textContent = text; el.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2400); }
+
+/* ---------- Eventos ---------- */
+const chipList = (path) => path === "ed.patterns" ? ui.ed.f.patterns : ui.draft[path];
+const ACTS = {
+  sec: (n) => go(n.dataset.k),
+  switch: (n) => { const k = n.dataset.k; ui.draft[k] = !ui.draft[k]; render(); },
+  set: (n) => { ui.draft[n.dataset.k] = n.dataset.v; render(); },
+  variant: (n) => { const f = THEMES[ui.draft["ui.theme"]].family; ui.draft["ui.theme"] = Object.keys(THEMES).find((t) => THEMES[t].family === f && THEMES[t].dark === +n.dataset.v); render(); },
+  undo: (n) => { const k = n.dataset.k; ui.draft[k] = clone(ui.saved[k]); render(); },
+  menu: (n) => openMenu(n.dataset.k),
+  mi: (n) => runItem(+n.dataset.i),
+  gochg: (n) => goTo(changes()[+n.dataset.i]),
+  undochg: (n) => { changes()[+n.dataset.k].undo(); render(); },
+  config: () => toast("Abriría config.toml en el editor del sistema"),
+  themes: () => toast("Abriría la carpeta de temas"),
+  newssh: () => toast("Abriría el asistente «Nuevo perfil SSH»"),
+  new: (n) => edit(n.dataset.k, null),
+  edit: (n) => { const [k, id] = n.dataset.k.split(":"); if (ui.ed?.kind === k && ui.ed.id === id) { ui.ed = null; render(); } else edit(k, id); },
+  edcancel: () => { ui.ed = null; render(); },
+  edapply: applyEd,
+  edicon: (n) => { ui.ed.f.icon = n.dataset.k; render(); },
+  edstar: (n) => { ui.ed.f.actions.forEach((a, i) => { a.def = i === +n.dataset.i; }); render(); },
+  edcwd: (n) => { const a = ui.ed.f.actions[+n.dataset.i]; a.dir = !a.dir; render(); },
+  eddel: (n) => { const l = ui.ed.f.actions, [x] = l.splice(+n.dataset.k, 1); if (x.def) l[0].def = true; render(); },
+  edadd: () => { ui.ed.f.actions.push(act("", "")); render(`[data-ed="a.${ui.ed.f.actions.length - 1}.label"]`); },
+  edmark: (n) => { const l = ui.ed.f.actions, i = Math.min(ui.ed.at ?? 0, l.length - 1); const c = l[i].command; l[i].command = c + (c && !c.endsWith(" ") ? " " : "") + n.dataset.k; render(`[data-ed="a.${i}.command"]`); const f = document.activeElement; f.setSelectionRange?.(f.value.length, f.value.length); },
+  chipdel: (n) => { chipList(n.dataset.k).splice(+n.dataset.i, 1); render(`[data-chipin="${n.dataset.k}"]`); },
+  copyrule: (n) => { const r = BUILTIN.find((x) => x.id === n.dataset.k), id = freshId("rules", r.id); ui.draft.rules.push({ ...clone(r), id, name: r.name + " (personalizada)" }); ui.flash = "rule:" + id; render(); },
+  fold: () => { ui.builtinOpen = !ui.builtinOpen; render(); },
+  kf: (n) => { ui.kf = n.dataset.k; ui.cap = ui.clash = null; render(); },
+  clearkq: () => { ui.kq = ""; render("#kq"); },
+  clearq: () => { ui.q = ""; render("#q"); },
+  capture: (n) => { ui.cap = n.dataset.k; ui.clash = null; render(); },
+  capcancel: () => { ui.cap = ui.clash = null; render(); },
+  steal: () => { const { owner, chord } = ui.clash; ui.draft.keymap[owner] = chords(owner).filter((k) => canon(k) !== canon(chord)); assign(ui.cap, chord); render(); },
+  keydel: (n) => { ui.draft.keymap[n.dataset.k] = []; render(); },
+  keyreset: (n) => { delete ui.draft.keymap[n.dataset.k]; render(); },
+  hit: (n) => goTo(hits()[+n.dataset.i]),
+  reload: () => { ui.draft = clone(ui.saved); ui.conflict = false; ui.ed = null; render(); toast("config.toml recargado"); },
+  keep: () => { ui.conflict = false; render(); },
+  overwrite: () => { ui.conflict = false; ui.overwrite = true; save(); },
+  confno: () => { ui.confirm = null; render(); },
+  confyes: () => { const d = ui.draft; if (ui.confirm.id) d.profiles = d.profiles.filter((p) => p.id !== ui.confirm.id); else { Object.assign(d, clone(DEFAULTS)); ui.ed = null; } ui.confirm = null; render(); },
+  errclose: () => { ui.error = ""; render(); },
+  save, close,
+};
+document.addEventListener("click", (e) => {
+  const n = e.target.closest("[data-theme],[data-size],[data-scenario],[data-act]");
+  if (n?.dataset.theme) return setLook("ui.theme", n.dataset.theme);
+  if (n?.dataset.size) return setLook("ui.font_size", +n.dataset.size);
+  if (n?.dataset.scenario) return scenario(n.dataset.scenario);
+  if (n) { $("#tip").classList.remove("show"); if (ui.menu && !["menu", "mi", "gochg", "undochg"].includes(n.dataset.act)) ui.menu = null; ACTS[n.dataset.act](n); return; }
+  if (ui.menu && !e.target.closest("#pop")) { ui.menu = null; render(); }
+  const chips = e.target.closest("[data-chips]");
+  if (chips) chips.querySelector("input").focus();
+});
+document.addEventListener("dblclick", (e) => { const h = e.target.closest("[data-focus]"); if (h && !e.target.closest("button") && !ui.ed) edit(...h.dataset.focus.split(":")); });
+document.addEventListener("input", (e) => {
+  const n = e.target, d = n.dataset;
+  if (d.slider) {
+    const s = spec(d.slider), v = +(+n.value).toFixed(2);
+    ui.draft[s.k] = v;
+    n.style.setProperty("--p", (v - s.min) / (s.max - s.min) * 100 + "%");
+    n.nextElementSibling.textContent = s.fmt(v);
+    if ($("#tprev")) $("#tprev").innerHTML = termPreview();
+  } else if (d.q) { ui[d.q] = n.value; if (d.q === "q") ui.hit = 0; render(); }
+  else if (d.ed) {
+    const [a, i, f] = d.ed.split(".");
+    if (a === "a") ui.ed.f.actions[+i][f] = n.value; else ui.ed.f[a] = n.value;
+    if (ui.ed.error) { ui.ed.error = null; render(); }
+  } else if (d.chipin && n.value.includes(",")) addChip(n);
+});
+/* El tamaño y la escala se aplican al soltar, como hoy */
+document.addEventListener("change", (e) => { if (e.target.dataset.slider) render(); });
+document.addEventListener("focusin", (e) => { const m = /^a\.(\d+)/.exec(e.target.dataset?.ed ?? ""); if (m && ui.ed) ui.ed.at = +m[1]; });
+function addChip(n) {
+  const l = chipList(n.dataset.chipin);
+  for (const p of n.value.split(",").map((x) => x.trim()).filter(Boolean)) if (!l.includes(p)) l.push(p);
+  n.value = ""; if (ui.ed?.error) ui.ed.error = null; render();
+}
+document.addEventListener("keydown", (e) => {
+  const k = e.key, t = e.target, stop = () => { e.preventDefault(); e.stopPropagation(); };
+  if (t.closest?.(".notes") && k !== "Escape") return;
+  if (ui.cap) { stop(); if (k === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey) escape(); else capture(e); return; }
+  if (k === "Escape") { stop(); escape(); return; }
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && k.toLowerCase() === "s") { stop(); save(); return; }
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && k.toLowerCase() === "f") { stop(); ui.menu = null; render("#q"); $("#q").select(); return; }
+  if (k === "F6" || (e.ctrlKey && k === "Tab")) { stop(); const i = SECTIONS.findIndex((s) => s.id === ui.sec), n = SECTIONS.length; go(SECTIONS[(i + (e.shiftKey ? n - 1 : 1)) % n].id); return; }
+  if (ui.menu && ui.menu.key !== "changes" && ["ArrowDown", "ArrowUp", "Enter"].includes(k)) {
+    stop();
+    if (k === "Enter") { runItem(ui.menu.at); return; }
+    const items = menuItems(ui.menu.key), n = items.length; let i = ui.menu.at;
+    do i = (i + (k === "ArrowDown" ? 1 : n - 1)) % n; while (!items[i] || items[i].off);
+    ui.menu.at = i; renderMenu(); $("#pop .sel")?.scrollIntoView({ block: "nearest" }); return;
+  }
+  if (ui.q.trim() && t.id === "q") {
+    const l = hits();
+    if (k === "Enter" && l.length) { stop(); goTo(l[ui.hit]); return; }
+    if ((k === "ArrowDown" || k === "ArrowUp") && l.length) { stop(); ui.hit = (ui.hit + (k === "ArrowDown" ? 1 : l.length - 1)) % l.length; render(); $("#sbody .hit.sel")?.scrollIntoView({ block: "nearest" }); return; }
+  }
+  if (t.dataset?.chipin) {
+    if (k === "Enter") { stop(); if (t.value.trim()) addChip(t); else if (ui.ed) applyEd(); return; }
+    if (k === "Backspace" && !t.value) { const l = chipList(t.dataset.chipin); if (l.length) { l.pop(); render(); } return; }
+  }
+  if (t.dataset?.ed && k === "Enter") { stop(); applyEd(); return; }
+  if (t.dataset?.focus) {
+    const [kind, id] = t.dataset.focus.split(":"), l = ui.draft[kind === "prof" ? "profiles" : "rules"], i = l.findIndex((x) => x.id === id);
+    if (k === "Enter") { stop(); edit(kind, id); }
+    else if (e.altKey && (k === "ArrowUp" || k === "ArrowDown")) { stop(); move(kind, i, i + (k === "ArrowUp" ? -1 : 1)); render(); document.activeElement.scrollIntoView({ block: "nearest" }); }
+  }
+});
+
+/* Arrastrar para ordenar */
+let drag = null;
+document.addEventListener("dragstart", (e) => { const n = e.target.closest?.("[data-item]"); if (!n) return; drag = { kind: n.dataset.item, i: +n.dataset.i }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", n.dataset.id); n.classList.add("drag"); });
+document.addEventListener("dragover", (e) => { const n = e.target.closest?.("[data-item]"); document.querySelectorAll(".item.drop").forEach((x) => x.classList.remove("drop")); if (drag && n?.dataset.item === drag.kind) { e.preventDefault(); n.classList.add("drop"); n.classList.toggle("after", +n.dataset.i > drag.i); } });
+document.addEventListener("drop", (e) => { const n = e.target.closest?.("[data-item]"); if (!drag || n?.dataset.item !== drag.kind) return; e.preventDefault(); move(drag.kind, drag.i, +n.dataset.i); });
+document.addEventListener("dragend", () => { if (drag) { drag = null; render(); } });
+
+/* Tooltips */
+document.addEventListener("mouseover", (e) => {
+  const n = e.target.closest("[data-tip]"), tip = $("#tip");
+  if (!n) { tip.classList.remove("show"); return; }
+  tip.textContent = n.dataset.tip;
+  const r = n.getBoundingClientRect();
+  tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
+  tip.style.top = r.bottom + 6 + "px";
+  tip.classList.add("show");
+});
+
+scenario("ui");
+</script>
+</body>
+</html>

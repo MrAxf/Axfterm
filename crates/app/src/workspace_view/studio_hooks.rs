@@ -139,6 +139,75 @@ impl WorkspaceView {
             .update(cx, |model, cx| model.set_dock_visible(false, cx));
     }
 
+    /// Explorador con el filtro escrito.
+    pub(crate) fn studio_explorer_filter(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.right_dock.update(cx, |dock, cx| {
+            dock.studio_explorer(
+                |explorer, window, cx| explorer.studio_filter("ma", window, cx),
+                window,
+                cx,
+            );
+        });
+    }
+
+    /// Explorador con solo los archivos con cambios.
+    pub(crate) fn studio_explorer_changes(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.right_dock.update(cx, |dock, cx| {
+            dock.studio_explorer(
+                |explorer, window, cx| explorer.studio_changes(window, cx),
+                window,
+                cx,
+            );
+        });
+    }
+
+    /// Sección Git en un estado concreto.
+    pub(crate) fn studio_git(
+        &mut self,
+        state: crate::git::StudioGit,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.right_dock
+            .update(cx, |dock, cx| dock.studio_git(state, window, cx));
+    }
+
+    /// Contenedores en `state`.
+    pub(crate) fn studio_containers(
+        &mut self,
+        state: crate::containers::StudioContainers,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.right_dock
+            .update(cx, |dock, cx| dock.studio_containers(state, window, cx));
+    }
+
+    /// Puertos en `state`.
+    pub(crate) fn studio_ports(
+        &mut self,
+        state: crate::ports::StudioPorts,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.right_dock
+            .update(cx, |dock, cx| dock.studio_ports(state, window, cx));
+    }
+
+    /// Ancho guardado del panel derecho.
+    pub(crate) fn studio_dock_width(&mut self, width: Option<u16>, cx: &mut Context<'_, Self>) {
+        self.model
+            .update(cx, |model, cx| model.set_dock_width(width, cx));
+    }
+
     /// Popover de notificaciones abierto con avisos de ejemplo.
     pub(crate) fn studio_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.model
@@ -172,6 +241,24 @@ impl WorkspaceView {
         cx: &mut Context<'_, Self>,
     ) {
         self.open_settings_at(section, window, cx);
+    }
+
+    /// Panel de ajustes en un estado concreto (cambios, búsqueda, editores…).
+    pub(crate) fn studio_settings_state(
+        &mut self,
+        state: crate::settings::studio::StudioState,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.open_settings_at(
+            crate::settings::draft::SettingsSection::default(),
+            window,
+            cx,
+        );
+        if let Some(super::Overlay::Settings { view, .. }) = &self.overlay {
+            let view = view.clone();
+            view.update(cx, |view, cx| view.studio_state(state, window, cx));
+        }
     }
 
     /// Paleta abierta con la selección en su último elemento.

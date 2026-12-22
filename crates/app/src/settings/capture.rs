@@ -35,12 +35,13 @@ impl SettingsView {
             action,
             _intercept: intercept,
         });
-        self.shortcut_error = None;
+        self.clash = None;
         cx.notify();
     }
 
     /// Deja de capturar sin cambiar nada.
     pub(super) fn cancel_capture(&mut self, cx: &mut Context<'_, Self>) {
+        self.clash = None;
         if self.capture.take().is_some() {
             cx.notify();
         }
@@ -63,10 +64,19 @@ impl SettingsView {
         {
             Ok(()) => {
                 self.capture = None;
-                self.shortcut_error = None;
+                self.clash = None;
             }
             // Se sigue capturando para que el usuario pruebe otra combinación.
-            Err(message) => self.shortcut_error = Some(message),
+            Err(error) => self.clash = Some(error),
+        }
+        cx.notify();
+    }
+
+    /// Asigna la combinación en conflicto y se la quita a su dueña.
+    pub(super) fn steal_shortcut(&mut self, cx: &mut Context<'_, Self>) {
+        let chord = self.clash.take().and_then(|clash| clash.taken);
+        if let (Some(chord), Some(capture)) = (chord, self.capture.take()) {
+            self.clash = self.draft.reassign(capture.action, &chord).err();
         }
         cx.notify();
     }

@@ -2,6 +2,73 @@
 
 Lo más reciente arriba.
 
+- 2026-12-22: rediseño de Puertos y Contenedores (prototipo en
+  `docs/design/ports-containers/`). Cabecera común, filtro de texto (se
+  escribe con la lista enfocada) con alcance «Proyecto / Todos» y recuento,
+  filas de dos líneas con acciones y `⋯` al pasar el ratón, confirmación en
+  tarjeta roja y carga con esqueleto. Puertos: número en pastilla, aviso
+  «Red» si no escucha solo en loopback, enlace a la terminal de origen y
+  grupos plegables en «Todos». Contenedores: tarjeta de Compose con el estado
+  de cada servicio y un solo botón, y «N caídos» en el stack.
+  Arreglo: los puertos de Docker no salían en el proyecto, porque los abre un
+  relé sin dueño. Ahora se leen también del CLI (`ports/published.rs`), con el
+  proyecto de su contenedor, y sustituyen a los sockets del relé; cada engine
+  se sondea aparte para no retrasar los demás. Las piezas comunes del panel
+  están en `right_dock/{filter,parts}.rs`. Escenas de Studio `dock-ports-*` y
+  `dock-containers-*`.
+- 2026-12-22: rediseño y auditoría del panel Git (prototipo en
+  `docs/design/git-panel/`). Cabecera común, tarjeta de rama con botón de
+  sincronizar o «Publicar», selector de ramas flotante, total `+N −M`,
+  «Preparar todo» si no hay nada preparado, nº de preparados en «Commit…»,
+  filas como las de Archivos con `⋯`, descarte en tarjeta roja, fecha en el
+  grafo y tarjeta del commit por bloques. Un solo estado vacío cuando no hay
+  repo que enseñar. Asistente de commit en 3 pasos (Tipo › Mensaje ›
+  Detalles) con vista previa viva; Ctrl+Enter va al campo que falla. Los
+  borradores son de cada proyecto y un commit solo vacía el suyo.
+  Arreglos: las carpetas sin seguimiento salen con sus archivos
+  (`--untracked-files=all`) y los repos anidados y submódulos, con su
+  nombre; descartar no los toca y borra las carpetas que deja vacías.
+  Cambios del agente por turnos (`model/git/agent.rs`), con fotos del árbol
+  (`axf_git::snapshot`): lo que edita el usuario entre turnos ya no se le
+  atribuye; el filtro se actualiza solo y abre el proyecto del agente. Las
+  líneas `+/−` se releen con cada lectura y cuentan los archivos nuevos; las
+  órdenes con muchos archivos van por tandas; el cursor no se pierde al
+  preparar. «Preparar todo» con filtro o conflictos solo toca lo visible de
+  «Cambios». El asa de ancho del panel derecho desaparece si la ventana no
+  deja cambiarlo. Escenas de Studio `dock-git-*` y `commit-*`.
+- 2026-12-22: rediseño del panel de Ajustes (prototipo en
+  `docs/design/settings/`). Cabecera con insignia, buscador global (`Ctrl+F`)
+  y menú `⋯`; raíl agrupado con punto en las secciones con cambios; opciones
+  en tarjetas a partir de una tabla (`settings/catalog.rs`), cada una con «↺»
+  si ha cambiado; pie con la lista de cambios sin guardar. Terminal, con
+  muestra viva y forma del cursor (`terminal.cursor_style`, mientras el
+  programa no pida otra). Perfiles y reglas se editan en su propia tarjeta y
+  se ordenan arrastrando o con Alt+↑/↓. Un atajo ocupado se puede reasignar.
+  Los selectores de fuente conservan su buscador.
+- 2026-12-22: con la sidebar plegada, cada proyecto del raíl muestra el estado
+  más urgente de sus agentes, con el recuento en el tooltip.
+- 2026-12-21: rediseño del panel derecho, parte global y Archivos
+  (prototipo en `docs/design/right-dock/`). Raíl con la sección abierta como
+  botón-tarjeta con borde y halo, tooltip con el atajo como tecla
+  (`key_tooltip`) y avisos visibles con el panel cerrado: Git, número de
+  cambios; Contenedores, punto si alguno del proyecto se ha caído
+  (`Container::is_failing`, con la última lectura). Ancho del panel
+  ajustable arrastrando el borde izquierdo de la tarjeta (doble clic: por
+  defecto), guardado en la sesión (`DockState::width`). Cabecera común
+  `right_dock/header.rs` (insignia, título, proyecto · Local/WSL/SSH · ruta,
+  acciones); de momento solo la usa Archivos. `EmptyState::ring()` para los
+  vacíos de los laterales. Explorador: filtro por nombre en todo el proyecto
+  (`ProjectLocation::search`, local con `ignore` y WSL con `find`, tope de
+  400) en un pozo con halo; escribir con el árbol enfocado empieza a
+  filtrar; píldora «Cambios» que deja solo lo que git marca, sin tocar el
+  disco (`Decorations::changed`). Filas nuevas (`explorer/row.rs`): guías de
+  sangría con la de la carpeta del cursor en acento, selección en tarjeta
+  con halo, letra git en píldora y, en carpetas, punto con tooltip «Contiene
+  N cambios · …» (`Decorations::summary`), acciones al pasar el ratón (nueva
+  terminal aquí, insertar ruta, menú). Menú con sección «Ruta». Pie con la
+  ruta del cursor. Escenas de Studio `dock-explorer-filter` y
+  `dock-explorer-changes`. Contenedores, Puertos y Git quedan para después.
+
 - 2026-12-21: release 0.15.0: rediseño de las notificaciones, la paleta de
   comandos, el asistente de perfiles SSH y los diálogos de carpeta WSL/SSH.
 

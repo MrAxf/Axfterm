@@ -111,6 +111,19 @@ fn chip_label(state: AgentState, count: usize) -> &'static str {
     }
 }
 
+/// «1 atención, 2 trabajando»: recuento de los estados que cuentan.
+pub(crate) fn states_summary(states: &[AgentState]) -> Option<String> {
+    let parts: Vec<String> = AgentState::BY_PRIORITY
+        .into_iter()
+        .filter(|state| counts(*state))
+        .filter_map(|state| {
+            let count = states.iter().filter(|other| **other == state).count();
+            (count > 0).then(|| format!("{count} {}", chip_label(state, count)))
+        })
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
 /// Título de un grupo de la ficha.
 fn group_title(state: AgentState) -> &'static str {
     match state {
@@ -513,7 +526,7 @@ impl StatusBarView {
 
 #[cfg(test)]
 mod tests {
-    use super::{AgentState, agents_summary, chip_label, counts};
+    use super::{AgentState, agents_summary, chip_label, counts, states_summary};
 
     #[test]
     fn agents_summary_reads_as_a_sentence() {
@@ -524,6 +537,16 @@ mod tests {
                 (AgentState::Finished, 3),
             ]),
             "Agentes: 1 necesita atención, 2 trabajando, 3 terminados. Clic para ir al siguiente."
+        );
+    }
+
+    #[test]
+    fn states_are_summarized_by_priority() {
+        use AgentState::{Finished, Idle, NeedsAttention, Working};
+        assert_eq!(states_summary(&[Idle]), None);
+        assert_eq!(
+            states_summary(&[Working, Finished, Working, NeedsAttention, Idle]).as_deref(),
+            Some("1 atención, 2 trabajando, 1 terminado")
         );
     }
 

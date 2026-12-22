@@ -1,7 +1,7 @@
 //! Opciones de arranque y estilo visual de una terminal.
 
 use crate::links::{LinkContext, LinkSettings};
-use axf_core::{GraphicsConfig, TerminalSnapshot};
+use axf_core::{CursorShape, GraphicsConfig, TerminalSnapshot};
 use axf_ui::gpui::{FontFeatures, Hsla, Pixels, SharedString};
 use axf_ui::theme::TerminalPalette;
 use std::time::Duration;
@@ -33,6 +33,8 @@ pub struct TerminalStyle {
     /// Radio de las esquinas inferiores (la vista vive al pie de una tarjeta
     /// redondeada); debe ser menor que `padding`.
     pub radius: Pixels,
+    /// Forma del cursor mientras ningún programa pida otra (`DECSCUSR`).
+    pub cursor_shape: CursorShape,
     /// Medio periodo del parpadeo del cursor; `None` lo desactiva.
     pub cursor_blink: Option<Duration>,
     /// Ancho de la scrollbar overlay en reposo y con el ratón encima.

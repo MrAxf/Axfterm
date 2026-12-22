@@ -65,7 +65,7 @@ impl Row {
     /// Clave estable (cursor y filas ocupadas).
     pub(crate) fn key(&self, status: &Status, dirs: &[DirEntry]) -> String {
         match self {
-            Self::Group { group, .. } => format!("g:{}", group.id()),
+            Self::Group { group, .. } => group_key(*group),
             Self::Dir { group, dir, .. } => {
                 dir_key(*group, dirs.get(*dir).map_or("", |dir| dir.path.as_str()))
             }
@@ -80,13 +80,18 @@ impl Row {
     }
 }
 
+/// Clave de la cabecera de un grupo.
+pub(crate) fn group_key(group: Group) -> String {
+    format!("g:{}", group.id())
+}
+
 /// Clave de una carpeta en un grupo.
 pub(crate) fn dir_key(group: Group, path: &str) -> String {
     format!("d:{}:{path}", group.id())
 }
 
-/// Carpeta padre de una ruta (`""` en la raíz). Las carpetas enteras sin
-/// seguimiento (`gen/`) cuentan como hojas.
+/// Carpeta padre de una ruta (`""` en la raíz). Los repositorios
+/// anidados (`vendor/lib/`) cuentan como hojas.
 pub(crate) fn parent_dir(path: &str) -> &str {
     path.trim_end_matches('/')
         .rsplit_once('/')
@@ -103,12 +108,12 @@ pub(crate) fn file_key(group: Group, path: &str) -> String {
 pub(crate) struct PathFilter {
     /// Rutas relativas al repo.
     pub(crate) paths: BTreeSet<String>,
-    /// Texto del chip («Claude Code»).
+    /// Texto de la píldora («Claude Code»).
     pub(crate) label: String,
 }
 
 impl PathFilter {
-    fn allows(&self, file: &FileStatus) -> bool {
+    pub(crate) fn allows(&self, file: &FileStatus) -> bool {
         self.paths.contains(file.path.trim_end_matches('/'))
             || file
                 .orig_path

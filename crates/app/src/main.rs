@@ -56,12 +56,13 @@ use axf_ui::gpui::{
 
 use actions::{
     ASKPASS_CONTEXT, CONFIRM_CLOSE_CONTEXT, CONTAINERS_CONTEXT, EXPLORER_CONTEXT,
-    FOLDER_BROWSER_CONTEXT, GIT_BRANCHES_CONTEXT, GIT_COMMIT_CONTEXT, GIT_CONTEXT,
-    GIT_GRAPH_CONTEXT, LAUNCHER_CONTEXT, NOTIFICATIONS_CONTEXT, PALETTE_CONTEXT, PORTS_CONTEXT,
-    RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, SSH_CONTEXT, SSH_WIZARD_CONTEXT,
-    WSL_CONTEXT, commit as commit_nav, containers as containers_nav, explorer as explorer_nav,
-    git as git_nav, notifications as notifications_nav, palette as palette_nav, ports as ports_nav,
-    settings as settings_nav, sidebar as nav, ssh_wizard as ssh_wizard_nav, wsl as wsl_nav,
+    FOLDER_BROWSER_CONTEXT, GIT_BRANCHES_CONTEXT, GIT_COMMIT_CONTEXT, GIT_COMMIT_INPUT_CONTEXT,
+    GIT_CONTEXT, GIT_GRAPH_CONTEXT, LAUNCHER_CONTEXT, NOTIFICATIONS_CONTEXT, PALETTE_CONTEXT,
+    PORTS_CONTEXT, RENAME_CONTEXT, SETTINGS_CONTEXT, SIDEBAR_CONTEXT, SSH_CONTEXT,
+    SSH_WIZARD_CONTEXT, WSL_CONTEXT, commit as commit_nav, containers as containers_nav,
+    explorer as explorer_nav, git as git_nav, notifications as notifications_nav,
+    palette as palette_nav, ports as ports_nav, settings as settings_nav, sidebar as nav,
+    ssh_wizard as ssh_wizard_nav, wsl as wsl_nav,
 };
 use keymap::{ActiveKeymap, Keymap};
 use model::{AppModel, Startup};
@@ -99,6 +100,31 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("enter", commit_nav::Advance, Some(GIT_COMMIT_CONTEXT)),
         KeyBinding::new("escape", commit_nav::Back, Some(GIT_COMMIT_CONTEXT)),
         KeyBinding::new("ctrl-enter", commit_nav::Confirm, Some(GIT_COMMIT_CONTEXT)),
+        KeyBinding::new("left", commit_nav::Left, Some(GIT_COMMIT_CONTEXT)),
+        KeyBinding::new("right", commit_nav::Right, Some(GIT_COMMIT_CONTEXT)),
+        KeyBinding::new("alt-right", commit_nav::NextIcon, Some(GIT_COMMIT_CONTEXT)),
+        KeyBinding::new(
+            "alt-left",
+            commit_nav::PreviousIcon,
+            Some(GIT_COMMIT_CONTEXT),
+        ),
+        KeyBinding::new("tab", commit_nav::FocusNext, Some(GIT_COMMIT_CONTEXT)),
+        KeyBinding::new(
+            "shift-tab",
+            commit_nav::FocusPrevious,
+            Some(GIT_COMMIT_CONTEXT),
+        ),
+        KeyBinding::new(
+            "ctrl-enter",
+            commit_nav::Confirm,
+            Some(GIT_COMMIT_INPUT_CONTEXT),
+        ),
+        KeyBinding::new("tab", commit_nav::FocusNext, Some(GIT_COMMIT_INPUT_CONTEXT)),
+        KeyBinding::new(
+            "shift-tab",
+            commit_nav::FocusPrevious,
+            Some(GIT_COMMIT_INPUT_CONTEXT),
+        ),
         KeyBinding::new("down", ssh_wizard_nav::Next, Some(SSH_WIZARD_CONTEXT)),
         KeyBinding::new("up", ssh_wizard_nav::Previous, Some(SSH_WIZARD_CONTEXT)),
         KeyBinding::new("tab", ssh_wizard_nav::FocusNext, Some(SSH_WIZARD_CONTEXT)),
@@ -176,6 +202,7 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("shift-tab", wsl_nav::Ascend, Some(FOLDER_BROWSER_CONTEXT)),
         KeyBinding::new("escape", settings_nav::Cancel, Some(SETTINGS_CONTEXT)),
         KeyBinding::new("ctrl-s", settings_nav::Save, Some(SETTINGS_CONTEXT)),
+        KeyBinding::new("ctrl-f", settings_nav::Search, Some(SETTINGS_CONTEXT)),
         KeyBinding::new(
             "ctrl-tab",
             settings_nav::NextSection,
@@ -273,6 +300,8 @@ pub(crate) fn internal_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("home", ports_nav::First, Some(PORTS_CONTEXT)),
         KeyBinding::new("end", ports_nav::Last, Some(PORTS_CONTEXT)),
         KeyBinding::new("enter", ports_nav::Activate, Some(PORTS_CONTEXT)),
+        KeyBinding::new("left", ports_nav::Collapse, Some(PORTS_CONTEXT)),
+        KeyBinding::new("right", ports_nav::Expand, Some(PORTS_CONTEXT)),
         KeyBinding::new("shift-f10", ports_nav::OpenMenu, Some(PORTS_CONTEXT)),
         KeyBinding::new("menu", ports_nav::OpenMenu, Some(PORTS_CONTEXT)),
         KeyBinding::new("delete", ports_nav::Kill, Some(PORTS_CONTEXT)),

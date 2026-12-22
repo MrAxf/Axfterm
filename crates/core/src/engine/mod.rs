@@ -176,6 +176,8 @@ pub struct RowUpdate {
 /// Forma del cursor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CursorShape {
+    /// Ningún programa ha pedido una (`DECSCUSR`): vale la de los ajustes.
+    Default,
     /// Bloque.
     Block,
     /// Barra vertical.

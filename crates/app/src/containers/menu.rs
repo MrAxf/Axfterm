@@ -4,13 +4,12 @@
 use axf_containers::ContainerState;
 use axf_ui::components::{MenuEntry, PopupMenuExt as _};
 use axf_ui::gpui::component::menu::PopupMenu;
-use axf_ui::gpui::{
-    App, Context, DismissEvent, Focusable as _, Pixels, Point, WeakEntity, Window, point,
-};
-use axf_ui::{icons, theme};
+use axf_ui::gpui::{Context, DismissEvent, Focusable as _, WeakEntity, Window};
+use axf_ui::icons;
 use axf_workspace::ProjectId;
 
 use super::{ContainersView, KeyboardMenu, RowAction, Target};
+use crate::right_dock::parts;
 
 /// Una entrada: `(etiqueta, atajo, icono, acción)`.
 type Entry = (String, Option<&'static str>, &'static str, RowAction);
@@ -170,11 +169,9 @@ impl ContainersView {
         let Some(target) = self.target(&row) else {
             return;
         };
-        let depth = match row {
-            axf_containers::tree::Row::Container { depth, .. } => depth,
-            axf_containers::tree::Row::Stack { .. } => 0,
+        let Some(position) = parts::row_anchor(&self.scroll, index, cx) else {
+            return;
         };
-        let position = self.row_position(index, depth, cx);
         let weak = cx.entity().downgrade();
         let project = self.project;
         let view = PopupMenu::build(window, cx, |menu, _, _| {
@@ -193,18 +190,6 @@ impl ContainersView {
             _subscription: subscription,
         });
         cx.notify();
-    }
-
-    /// Esquina inferior izquierda de una fila en coordenadas de ventana.
-    fn row_position(&self, index: usize, depth: usize, cx: &App) -> Point<Pixels> {
-        let metrics = theme::metrics(cx);
-        let state = self.scroll.0.borrow();
-        let bounds = state.base_handle.bounds();
-        let offset = state.base_handle.offset();
-        let indent = metrics.list_indent() * (depth as f32 + 1.0);
-        let y = bounds.origin.y + offset.y + metrics.row_height() * (index as f32 + 1.0);
-        let y = y.clamp(bounds.origin.y, bounds.origin.y + bounds.size.height);
-        point(bounds.origin.x + indent, y)
     }
 }
 

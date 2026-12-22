@@ -259,7 +259,10 @@ impl GitGraphView {
             self.more = false;
             self.error = None;
             self.loading = false;
+            // Una lectura anterior en curso traería el historial viejo.
+            self.load_task = None;
             self.rebuild();
+            self.hide_orphan_card(cx);
             cx.notify();
             return;
         }
@@ -317,6 +320,7 @@ impl GitGraphView {
                     }
                 }
                 this.rebuild();
+                this.hide_orphan_card(cx);
                 cx.notify();
             })
             .ok();
@@ -364,11 +368,15 @@ impl GitGraphView {
         cx.notify();
     }
 
+    /// El commit de `row` enseña sus archivos.
+    fn is_expanded(&self, row: Item) -> bool {
+        row.commit()
+            .and_then(|index| self.commits.get(index))
+            .is_some_and(|commit| self.expanded.contains(&commit.id))
+    }
+
     fn toggle_commit(&mut self, index: usize, cx: &mut Context<'_, Self>) {
-        let expanded = self
-            .commits
-            .get(index)
-            .is_some_and(|commit| self.expanded.contains(&commit.id));
+        let expanded = self.is_expanded(Item::Commit(index));
         self.set_expanded(index, !expanded, cx);
     }
 
@@ -511,12 +519,8 @@ impl GitGraphView {
 
     /// →: despliega el commit o baja a su primer archivo.
     fn expand_cursor(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some((_, Item::Commit(index))) = self.cursor_row() {
-            let expanded = self
-                .commits
-                .get(index)
-                .is_some_and(|commit| self.expanded.contains(&commit.id));
-            if expanded {
+        if let Some((_, row @ Item::Commit(index))) = self.cursor_row() {
+            if self.is_expanded(row) {
                 self.move_cursor(1, cx);
             } else {
                 self.set_expanded(index, true, cx);

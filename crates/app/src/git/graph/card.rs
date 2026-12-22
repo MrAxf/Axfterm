@@ -8,25 +8,25 @@
 //! navegador). Los detalles se leen en segundo plano al pasar por la fila;
 //! la tarjeta observa el grafo y se repinta cuando llegan.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use axf_git::ShortStat;
+use axf_git::LineStat;
 use axf_git::emoji::emojify;
-use axf_ui::components::{Icon, IconSize, Pill, SurfaceExt as _};
+use axf_ui::components::{Button, Icon, IconSize, SurfaceExt as _};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
     Anchor, AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Point, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, anchored,
-    deferred, div, point,
+    IntoElement, ParentElement as _, Pixels, Point, Render, StatefulInteractiveElement as _,
+    Styled as _, Subscription, WeakEntity, Window, anchored, deferred, div, point,
 };
 use axf_ui::{icons, theme};
 
-use super::rows::{Item, relative_time};
+use super::rows::{Item, now, relative_time};
 use super::{GitGraphView, GraphAction};
+use crate::git::parts;
 
-/// Líneas del mensaje que se enseñan como mucho.
-const MAX_MESSAGE_LINES: usize = 12;
+/// Líneas del cuerpo del mensaje que se enseñan como mucho.
+const MAX_BODY_LINES: usize = 11;
 
 /// Espera antes de mostrar la tarjeta (no parpadea al recorrer la lista).
 const SHOW_DELAY: Duration = Duration::from_millis(350);
@@ -97,11 +97,22 @@ impl GitGraphView {
     }
 
     /// Oculta la tarjeta ya.
-    pub(super) fn hide_card(&mut self, cx: &mut Context<'_, Self>) {
+    pub(in crate::git) fn hide_card(&mut self, cx: &mut Context<'_, Self>) {
         self.card_task = None;
         self.card_hovered = false;
         if self.card.take().is_some() {
             cx.notify();
+        }
+    }
+
+    /// Oculta la tarjeta si su commit ya no está en el historial.
+    pub(super) fn hide_orphan_card(&mut self, cx: &mut Context<'_, Self>) {
+        let orphan = self.card.as_ref().is_some_and(|card| {
+            let id = &card.view.read(cx).id;
+            !self.commits.iter().any(|commit| &commit.id == id)
+        });
+        if orphan {
+            self.hide_card(cx);
         }
     }
 
@@ -134,6 +145,14 @@ impl GitGraphView {
             self.card = Some(HoverCard { view, position });
         }
         cx.notify();
+    }
+
+    /// Studio: tarjeta de la primera fila, sin ratón.
+    #[cfg(feature = "studio")]
+    pub(in crate::git) fn studio_show_card(&mut self, cx: &mut Context<'_, Self>) {
+        self.hovered_row = Some(0);
+        self.request_details(0, cx);
+        self.show_card(0, 0, cx);
     }
 
     /// Superposición con la tarjeta, si hay una.
@@ -195,38 +214,28 @@ impl CommitCard {
     }
 }
 
-/// «2 archivos cambiados», «4 inserciones(+)», «1 eliminación(-)»; las
-/// partes a cero se omiten (salvo los archivos).
-fn stat_parts(stat: ShortStat) -> (String, Option<String>, Option<String>) {
-    let files = if stat.files == 1 {
+/// «2 archivos cambiados».
+fn files_text(files: u32) -> String {
+    if files == 1 {
         "1 archivo cambiado".to_owned()
     } else {
-        format!("{} archivos cambiados", stat.files)
-    };
-    let insertions = (stat.insertions > 0).then(|| {
-        if stat.insertions == 1 {
-            "1 inserción(+)".to_owned()
-        } else {
-            format!("{} inserciones(+)", stat.insertions)
-        }
-    });
-    let deletions = (stat.deletions > 0).then(|| {
-        if stat.deletions == 1 {
-            "1 eliminación(-)".to_owned()
-        } else {
-            format!("{} eliminaciones(-)", stat.deletions)
-        }
-    });
-    (files, insertions, deletions)
+        format!("{files} archivos cambiados")
+    }
 }
 
-/// Segundos Unix de ahora.
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
-        })
+/// Mensaje en asunto y cuerpo; el cuerpo, sin las líneas vacías que lo
+/// separan y con un máximo de líneas (`true` si se cortó).
+fn split_message(message: &str) -> (String, Vec<String>, bool) {
+    let mut lines = message.lines();
+    let subject = lines.next().unwrap_or_default().to_owned();
+    let body: Vec<&str> = lines.skip_while(|line| line.trim().is_empty()).collect();
+    let cut = body.len() > MAX_BODY_LINES;
+    let body = body
+        .into_iter()
+        .take(MAX_BODY_LINES)
+        .map(str::to_owned)
+        .collect();
+    (subject, body, cut)
 }
 
 impl Render for CommitCard {
@@ -240,9 +249,9 @@ impl Render for CommitCard {
             .occlude()
             .flex()
             .flex_col()
-            .gap(metrics.spacing_xs())
+            .gap(metrics.spacing_md())
             .w(metrics.dialog_width() * 0.85)
-            .p(metrics.spacing_sm())
+            .p(metrics.spacing_md())
             .overlay_surface(ui, metrics)
             .text_size(metrics.text_sm())
             .text_color(ui.text)
@@ -260,131 +269,136 @@ impl Render for CommitCard {
         };
         let details = graph.details.get(&self.id);
         let web = graph.web.as_ref().map(|web| web.label());
-        let when = match details {
-            Some(details) if !details.date.is_empty() => {
-                format!("{} ({})", relative_time(now(), commit.time), details.date)
-            }
-            _ => relative_time(now(), commit.time),
-        };
-        let message =
-            details.map_or_else(|| commit.subject.clone(), |details| details.message.clone());
-        let message = emojify(&message).into_owned();
-        let total_lines = message.lines().count();
-        let lines: Vec<String> = message
-            .lines()
-            .take(MAX_MESSAGE_LINES)
-            .map(str::to_owned)
-            .collect();
+        let mut when = relative_time(now(), commit.time);
+        if let Some(details) = details
+            && !details.date.is_empty()
+        {
+            when = format!("{when} · {}", details.date);
+        }
+        let message = details.map_or(commit.subject.as_str(), |details| details.message.as_str());
+        let (subject, body, cut) = split_message(&emojify(message));
         let stat = details.and_then(|details| details.stat);
-        let pending = details.is_none();
+        let pending = details.is_none() && graph.details_tasks.contains_key(&self.id);
+        let avatar = metrics.control_height_md();
 
-        let header = div()
+        let who = div()
             .flex()
-            .flex_wrap()
             .items_center()
-            .gap(metrics.spacing_xs())
-            .child(Icon::new(icons::USER).size(IconSize::Sm).color(ui.accent))
+            .gap(metrics.spacing_sm())
             .child(
                 div()
-                    .text_color(ui.accent)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(commit.author.clone()),
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .size(avatar)
+                    .rounded(metrics.radius_full())
+                    .bg(ui.accent_soft)
+                    .child(Icon::new(icons::USER).size(IconSize::Md).color(ui.accent)),
             )
-            .child(div().text_color(ui.subtle).child("·"))
-            .child(div().text_color(ui.muted).child(when));
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(commit.author.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(metrics.palette_meta_size())
+                            .text_color(ui.subtle)
+                            .child(when),
+                    ),
+            );
         let refs = (!commit.refs.is_empty()).then(|| {
             div()
                 .flex()
                 .flex_wrap()
-                .gap(metrics.spacing_xxs())
+                .gap(metrics.spacing_xs())
                 .children(commit.refs.iter().map(|label| {
                     let (tone, icon) = super::render::ref_style(label.kind);
-                    Pill::new(label.name.clone(), tone).icon(icon)
+                    parts::tag(label.name.clone(), Some(icon), tone, cx)
                 }))
         });
-        let body = div()
+        let message = div()
             .flex()
             .flex_col()
+            .gap(metrics.spacing_xs())
             .whitespace_normal()
-            .children(lines.into_iter().enumerate().map(|(index, line)| {
-                div()
-                    .min_h(metrics.spacing_sm())
-                    .when(index == 0, |this| this.font_weight(FontWeight::MEDIUM))
-                    .child(line)
-            }))
-            .when(total_lines > MAX_MESSAGE_LINES, |this| {
-                this.child(div().text_color(ui.subtle).child("…"))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(subject))
+            .when(!body.is_empty(), |this| {
+                this.child(
+                    div()
+                        .text_color(ui.muted)
+                        .children(
+                            body.into_iter()
+                                .map(|line| div().min_h(metrics.spacing_sm()).child(line)),
+                        )
+                        .when(cut, |this| this.child("…")),
+                )
             });
         let stats = match stat {
-            Some(stat) => {
-                let (files, insertions, deletions) = stat_parts(stat);
-                Some(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .text_color(ui.muted)
-                        .child(files)
-                        .when_some(insertions, |this, text| {
-                            this.child(", ")
-                                .child(div().text_color(ui.git_added).child(text))
-                        })
-                        .when_some(deletions, |this, text| {
-                            this.child(", ")
-                                .child(div().text_color(ui.git_deleted).child(text))
-                        }),
-                )
-            }
-            None if pending => Some(div().text_color(ui.subtle).child("Leyendo cambios…")),
+            Some(stat) => Some(
+                div()
+                    .child(files_text(stat.files))
+                    .children(parts::line_stat(
+                        LineStat {
+                            added: stat.insertions,
+                            removed: stat.deletions,
+                        },
+                        cx,
+                    )),
+            ),
+            None if pending => Some(div().child("Leyendo cambios…")),
             None => None,
-        };
-        let copy = cx.listener(|this, _, window, cx| this.run(GraphAction::CopyHash, window, cx));
-        let open = cx.listener(|this, _, window, cx| this.run(GraphAction::OpenWeb, window, cx));
-        let link = |id: &'static str, icon: &'static str, label: SharedString| {
-            div()
-                .id(id)
+        }
+        .map(|stats| {
+            stats
                 .flex()
                 .items_center()
-                .gap(metrics.spacing_xxs())
-                .px(metrics.spacing_xxs())
-                .rounded(metrics.radius_sm())
-                .cursor_pointer()
-                .text_color(ui.accent)
-                .hover(|this| this.bg(ui.ghost_hover))
-                .child(Icon::new(icon).size(IconSize::Sm).color(ui.accent))
-                .child(label)
-        };
-        let footer = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(metrics.spacing_xs())
-            .pt(metrics.spacing_xs())
-            .border_t_1()
-            .border_color(ui.divider)
+                .gap(metrics.spacing_md())
+                .px(metrics.spacing_md())
+                .py(metrics.spacing_sm())
+                .rounded(metrics.radius_md())
+                .bg(ui.background.opacity(0.55))
+                .text_size(metrics.palette_detail_size())
+                .text_color(ui.muted)
+        });
+        let hash = div()
+            .font_family(theme::state(cx).fonts.mono.clone())
             .child(
-                link(
-                    "git-card-hash",
-                    icons::GIT_COMMIT,
-                    SharedString::from(commit.short().to_owned()),
+                Button::new("git-card-hash", commit.short().to_owned())
+                    .icon(icons::DUPLICATE)
+                    .ghost()
+                    .small()
+                    .tooltip("Copiar hash")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.run(GraphAction::CopyHash, window, cx)
+                    })),
+            );
+        let open = web.map(|label| {
+            Button::new("git-card-web", label)
+                .icon(icons::EXTERNAL_LINK)
+                .ghost()
+                .small()
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.run(GraphAction::OpenWeb, window, cx)),
                 )
-                .tooltip(axf_ui::components::text_tooltip("Copiar hash"))
-                .on_click(copy),
-            )
-            .when_some(web, |this, label| {
-                this.child(div().text_color(ui.divider).child("|")).child(
-                    link(
-                        "git-card-web",
-                        icons::EXTERNAL_LINK,
-                        SharedString::from(label),
-                    )
-                    .on_click(open),
-                )
-            });
-        card.child(header)
+        });
+        card.child(who)
             .children(refs)
-            .child(body)
+            .child(message)
             .children(stats)
-            .child(footer)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(metrics.spacing_xs())
+                    .child(hash)
+                    .children(open),
+            )
     }
 }
 
@@ -393,27 +407,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stat_text_uses_singular_and_plural() {
-        let one = stat_parts(ShortStat {
-            files: 1,
-            insertions: 1,
-            deletions: 1,
-        });
-        assert_eq!(
-            one,
-            (
-                "1 archivo cambiado".to_owned(),
-                Some("1 inserción(+)".to_owned()),
-                Some("1 eliminación(-)".to_owned())
-            )
-        );
-        let many = stat_parts(ShortStat {
-            files: 2,
-            insertions: 4,
-            deletions: 0,
-        });
-        assert_eq!(many.0, "2 archivos cambiados");
-        assert_eq!(many.1.as_deref(), Some("4 inserciones(+)"));
-        assert_eq!(many.2, None);
+    fn files_use_singular_and_plural() {
+        assert_eq!(files_text(1), "1 archivo cambiado");
+        assert_eq!(files_text(2), "2 archivos cambiados");
+    }
+
+    #[test]
+    fn the_message_splits_into_subject_and_body() {
+        let (subject, body, cut) = split_message("feat: algo\n\nUno.\n\nDos.\n");
+        assert_eq!(subject, "feat: algo");
+        assert_eq!(body, ["Uno.", "", "Dos."]);
+        assert!(!cut);
+        let long = format!("asunto\n\n{}", "línea\n".repeat(MAX_BODY_LINES + 1));
+        let (_, body, cut) = split_message(&long);
+        assert_eq!(body.len(), MAX_BODY_LINES);
+        assert!(cut);
+        assert_eq!(split_message("solo").1, Vec::<String>::new());
     }
 }

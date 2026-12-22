@@ -2,6 +2,7 @@
 //! «Cargar más»; y la fecha relativa de cada commit.
 
 use std::collections::{HashMap, HashSet};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use axf_git::{Commit, CommitFile};
 
@@ -69,8 +70,17 @@ pub(crate) fn build(
     rows
 }
 
-/// Fecha relativa en español («hace 3 h»).
-pub(crate) fn relative_time(now: i64, then: i64) -> String {
+/// Segundos Unix de ahora.
+pub(crate) fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
+        })
+}
+
+/// Tiempo transcurrido, corto («3 h»); `None` si es menos de un minuto.
+fn elapsed(now: i64, then: i64) -> Option<String> {
     const MINUTE: i64 = 60;
     const HOUR: i64 = 60 * MINUTE;
     const DAY: i64 = 24 * HOUR;
@@ -79,7 +89,7 @@ pub(crate) fn relative_time(now: i64, then: i64) -> String {
     const YEAR: i64 = 365 * DAY;
     let elapsed = (now - then).max(0);
     let (amount, unit) = match elapsed {
-        e if e < MINUTE => return "ahora".to_owned(),
+        e if e < MINUTE => return None,
         e if e < HOUR => (e / MINUTE, "min"),
         e if e < DAY => (e / HOUR, "h"),
         e if e < WEEK => (e / DAY, if e / DAY == 1 { "día" } else { "días" }),
@@ -87,7 +97,17 @@ pub(crate) fn relative_time(now: i64, then: i64) -> String {
         e if e < YEAR => (e / MONTH, if e / MONTH == 1 { "mes" } else { "meses" }),
         e => (e / YEAR, if e / YEAR == 1 { "año" } else { "años" }),
     };
-    format!("hace {amount} {unit}")
+    Some(format!("{amount} {unit}"))
+}
+
+/// Fecha corta de una fila («3 h», «ahora»).
+pub(crate) fn short_time(now: i64, then: i64) -> String {
+    elapsed(now, then).unwrap_or_else(|| "ahora".to_owned())
+}
+
+/// Fecha relativa en español («hace 3 h»).
+pub(crate) fn relative_time(now: i64, then: i64) -> String {
+    elapsed(now, then).map_or_else(|| "ahora".to_owned(), |elapsed| format!("hace {elapsed}"))
 }
 
 #[cfg(test)]
@@ -150,6 +170,8 @@ mod tests {
         assert_eq!(relative_time(now, now - 14 * 86_400), "hace 2 sem");
         assert_eq!(relative_time(now, now - 60 * 86_400), "hace 2 meses");
         assert_eq!(relative_time(now, now - 400 * 86_400), "hace 1 año");
+        assert_eq!(short_time(now, now - 3 * 3600), "3 h");
+        assert_eq!(short_time(now, now - 10), "ahora");
         // Relojes desfasados: nunca en el futuro.
         assert_eq!(relative_time(now, now + 100), "ahora");
     }

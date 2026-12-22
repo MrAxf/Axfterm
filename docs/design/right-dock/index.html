@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axfterm · prototipo del panel derecho y el explorador</title>
+<style>
+/* Tokens: copiados de docs/design/palette/index.html (mismos nombres y
+   derivaciones que crates/ui/src/theme/tokens.rs y metrics.rs). */
+:root {
+  --fs: 13px;
+  --s0: calc(var(--fs) * .125);
+  --s1: calc(var(--fs) * .25);
+  --s2: calc(var(--fs) * .5);
+  --s3: calc(var(--fs) * .75);
+  --s4: var(--fs);
+  --s5: calc(var(--fs) * 1.5);
+  --r-sm: calc(var(--fs) * .375);
+  --r-md: calc(var(--fs) * .55);
+  --r-lg: calc(var(--fs) * .8);
+  --ctl-xs: calc(var(--fs) * 1.55);
+  --ctl-sm: calc(var(--fs) * 1.95);
+  --ctl-md: calc(var(--fs) * 2.4);
+  --icon: calc(var(--fs) * 1.1);
+  --sidebar-w: calc(var(--fs) * 17);
+  /* Panel derecho: 280 px en la base de 14 px → unit × 20; raíl unit × 3 */
+  --dock-w: calc(var(--fs) * 21.5);
+  --rail-w: calc(var(--fs) * 3.1);
+  --rail-btn: calc(var(--fs) * 2.3);
+  --tree-row: calc(var(--fs) * 1.85);
+  --indent: calc(var(--fs) * 1.05);
+
+  --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+}
+:root[data-dark="1"] {
+  --chrome: color-mix(in srgb, var(--bg) 70%, #000);
+  --side: color-mix(in srgb, var(--bg) 96.5%, var(--text));
+  --shadow: rgb(0 0 0 / .47);
+  --well: color-mix(in srgb, var(--bg) 82%, #000);
+}
+:root[data-dark="0"] {
+  --chrome: color-mix(in srgb, var(--bg) 92.5%, var(--muted));
+  --side: color-mix(in srgb, var(--chrome) 40%, var(--bg));
+  --shadow: rgb(0 0 0 / .14);
+  --well: color-mix(in srgb, var(--surface) 70%, var(--bg));
+}
+:root {
+  --card: color-mix(in srgb, var(--side) 95%, var(--text));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-muted: color-mix(in srgb, var(--accent) 45%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 22%, transparent);
+  --divider: color-mix(in srgb, var(--text) 7%, transparent);
+  --ghost-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --ghost-active: color-mix(in srgb, var(--text) 13%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 15%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 13%, transparent);
+  /* tokens.rs: git_* derivan de success/warning/danger */
+  --git-added: var(--success);
+  --git-modified: var(--warning);
+  --git-deleted: var(--danger);
+  --git-conflict: color-mix(in srgb, var(--danger) 65%, var(--warning));
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 400 var(--fs)/1.35 var(--ui-font);
+  color: var(--text); background: #10151b;
+  display: flex; gap: var(--s5); padding: var(--s5);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { display: block; flex-shrink: 0; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+kbd {
+  font: 500 calc(var(--fs) * .78)/1 var(--ui-font); color: var(--muted);
+  padding: var(--s0) var(--s1); border-radius: var(--r-sm);
+  background: var(--divider); border: 1px solid var(--divider); white-space: nowrap;
+}
+
+/* ---------- Ventana de referencia ---------- */
+.window {
+  position: relative; flex: 1; min-width: 0; max-width: 1320px; height: min(860px, calc(100vh - 2 * var(--s5)));
+  display: flex; flex-direction: column;
+  background: var(--chrome); border-radius: var(--r-lg);
+  box-shadow: 0 20px 60px var(--shadow), 0 0 0 1px var(--divider); overflow: hidden;
+}
+.titlebar { height: var(--ctl-md); display: flex; align-items: center; padding: 0 var(--s3); gap: var(--s2); color: var(--subtle); font-size: calc(var(--fs) * .9); flex-shrink: 0; }
+.titlebar b { color: var(--muted); font-weight: 600; }
+.body { flex: 1; min-height: 0; display: flex; gap: var(--s1); padding: 0 0 var(--s1) var(--s1); }
+.sidebar { width: var(--sidebar-w); flex-shrink: 0; background: var(--side); border-radius: var(--r-lg); padding: var(--s3) var(--s2); display: flex; flex-direction: column; gap: var(--s1); }
+.shead { padding: 0 var(--s2) var(--s2); font-weight: 600; color: var(--muted); }
+.prow { display: flex; align-items: center; gap: var(--s2); height: var(--ctl-md); padding: 0 var(--s3); border-radius: var(--r-lg); color: var(--muted); border: 1px solid transparent; }
+.prow b { font-weight: 600; color: var(--text); }
+.prow.current { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.prow.current svg { color: var(--accent); }
+.pane { flex: 1; min-width: 0; background: var(--bg); border-radius: var(--r-lg); border: 1px solid var(--divider); padding: var(--s3) var(--s4); font: 400 calc(var(--fs) * 1.02)/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); overflow: hidden; }
+.pane.focused { border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.pane .p { color: var(--accent); }
+.pane .ins { color: var(--text); background: var(--accent-soft); border-radius: 3px; }
+
+/* ---------- Panel derecho: tarjeta ---------- */
+.dock {
+  position: relative; flex-shrink: 0; width: var(--dock-w); min-width: calc(var(--fs) * 16); max-width: 35%;
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--side); border-radius: var(--r-lg);
+}
+.dock[hidden] { display: none; }
+/* Asa de ancho: invisible hasta el hover */
+.resize { position: absolute; left: -5px; top: var(--s4); bottom: var(--s4); width: 9px; cursor: col-resize; z-index: 3; display: flex; justify-content: center; }
+.resize::after { content: ""; width: 3px; border-radius: 999px; background: var(--accent); opacity: 0; transition: opacity .12s; }
+.resize:hover::after, .resize.drag::after { opacity: .9; }
+
+/* Cabecera común de sección */
+.dhead { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s2) var(--s2) var(--s3); }
+.badge-ico { flex-shrink: 0; width: var(--ctl-md); height: var(--ctl-md); border-radius: var(--r-md); display: grid; place-items: center; background: var(--accent-soft); border: 1px solid var(--accent-muted); color: var(--accent); }
+.dtitle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dtitle b { font-weight: 600; font-size: calc(var(--fs) * 1.05); }
+.dsub { display: flex; align-items: center; gap: var(--s1); min-width: 0; color: var(--subtle); font-size: calc(var(--fs) * .85); white-space: nowrap; }
+.dsub .proj { color: var(--muted); font-weight: 600; }
+.dsub .path { overflow: hidden; text-overflow: ellipsis; font: calc(var(--fs) * .8) var(--mono); }
+.loc { display: inline-flex; align-items: center; gap: 2px; padding: 0 var(--s1); border-radius: 999px; background: var(--ghost-hover); color: var(--muted); font-size: calc(var(--fs) * .75); flex-shrink: 0; }
+.dactions { display: flex; gap: 1px; flex-shrink: 0; }
+.ib { width: var(--ctl-sm); height: var(--ctl-sm); border-radius: var(--r-md); display: grid; place-items: center; color: var(--muted); }
+.ib:hover { background: var(--ghost-hover); color: var(--text); }
+.ib:active { background: var(--ghost-active); }
+.ib.on { background: var(--accent-soft); color: var(--accent); }
+
+/* Barra de filtro */
+.fbar { display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s2) var(--s2); }
+.field { flex: 1; min-width: 0; height: var(--ctl-sm); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s1) 0 var(--s2); border-radius: var(--r-md); background: var(--well); border: 1px solid var(--divider); color: var(--subtle); }
+.field.focus { border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); color: var(--muted); }
+.field input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; color: var(--text); font: inherit; }
+.field input::placeholder { color: var(--subtle); }
+.field .clear { width: calc(var(--fs) * 1.3); height: calc(var(--fs) * 1.3); border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+.field .clear:hover { background: var(--ghost-hover); color: var(--text); }
+.pill { height: var(--ctl-sm); display: inline-flex; align-items: center; gap: var(--s1); padding: 0 var(--s2); border-radius: 999px; border: 1px solid var(--divider); color: var(--muted); white-space: nowrap; font-size: calc(var(--fs) * .88); flex-shrink: 0; }
+.pill:hover { background: var(--ghost-hover); color: var(--text); }
+.pill .n { font-size: calc(var(--fs) * .78); color: var(--git-modified); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pill.on { background: var(--accent-soft); border-color: var(--accent-muted); color: var(--text); font-weight: 600; }
+
+/* Árbol */
+.tree { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s1) var(--s2) var(--s2); display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: var(--border) transparent; outline: none; }
+.row { position: relative; flex-shrink: 0; height: var(--tree-row); display: flex; align-items: center; padding-right: var(--s1); border-radius: var(--r-md); border: 1px solid transparent; color: var(--text); cursor: default; user-select: none; }
+.row:hover { background: var(--ghost-hover); }
+.row.sel { background: var(--ghost-active); }
+.tree.focus .row.sel { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 2px var(--glow); z-index: 1; }
+.row.drop { outline: 1px dashed var(--accent-muted); outline-offset: -1px; }
+.g { align-self: stretch; width: var(--indent); flex-shrink: 0; position: relative; }
+.g::before { content: ""; position: absolute; left: calc(var(--indent) / 2 + 1px); top: 0; bottom: 0; width: 1px; background: var(--divider); }
+.g.hot::before { background: var(--accent-muted); }
+.chev { width: var(--indent); height: 100%; flex-shrink: 0; display: grid; place-items: center; color: var(--subtle); }
+.chev svg { transition: transform .12s; }
+.chev.open svg { transform: rotate(90deg); }
+.row .fi { width: var(--icon); display: grid; place-items: center; margin-right: var(--s2); color: var(--muted); flex-shrink: 0; }
+.row .fi.dir { color: var(--accent); }
+.row .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .nm mark { background: var(--warning-soft); color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px var(--warning-soft); }
+.row .nm .lnk { color: var(--subtle); font-size: calc(var(--fs) * .82); margin-left: var(--s1); }
+.row.dim .nm, .row.dim .fi { opacity: .55; }
+.row.ignored .nm { color: var(--subtle); }
+.row .acts { display: none; gap: 1px; margin-left: var(--s1); }
+.row:hover .acts, .row.sel .acts { display: flex; }
+.row .acts button { width: var(--ctl-xs); height: var(--ctl-xs); border-radius: var(--r-sm); display: grid; place-items: center; color: var(--muted); }
+.row .acts button:hover { background: var(--ghost-active); color: var(--text); }
+.gb { min-width: calc(var(--fs) * 1.3); height: calc(var(--fs) * 1.3); padding: 0 3px; margin-left: var(--s1); border-radius: var(--r-sm); display: grid; place-items: center; font: 700 calc(var(--fs) * .72)/1 var(--mono); color: currentColor; background: color-mix(in srgb, currentColor 14%, transparent); flex-shrink: 0; }
+.gdot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin: 0 calc(var(--fs) * .35) 0 var(--s2); flex-shrink: 0; }
+.c-A, .c-U { color: var(--git-added); } .c-M, .c-R { color: var(--git-modified); } .c-D { color: var(--git-deleted); } .c-C { color: var(--git-conflict); }
+.row .nm.c-A, .row .nm.c-U, .row .nm.c-M, .row .nm.c-R, .row .nm.c-D, .row .nm.c-C { font-weight: 500; }
+
+/* Esqueleto de carga */
+.sk { height: var(--tree-row); display: flex; align-items: center; gap: var(--s2); padding-left: var(--s1); flex-shrink: 0; }
+.sk i { height: calc(var(--fs) * .7); border-radius: 999px; background: var(--ghost-hover); animation: shimmer 1.3s ease-in-out infinite; }
+.sk i:first-child { width: var(--icon); }
+@keyframes shimmer { 50% { opacity: .45; } }
+
+/* Vacíos */
+.empty { flex: 1; padding: var(--s5) var(--s4); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s2); text-align: center; color: var(--muted); }
+.empty .ring { width: calc(var(--ctl-md) * 1.25); height: calc(var(--ctl-md) * 1.25); border-radius: 50%; display: grid; place-items: center; background: var(--ghost-hover); color: var(--subtle); margin-bottom: var(--s1); }
+.empty .ring.danger { background: var(--danger-soft); color: var(--danger); }
+.empty b { color: var(--text); font-weight: 600; }
+.empty small { color: var(--subtle); font-size: calc(var(--fs) * .85); max-width: 26ch; }
+.empty code { font: calc(var(--fs) * .8) var(--mono); color: var(--muted); background: var(--well); padding: var(--s1) var(--s2); border-radius: var(--r-sm); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn { height: var(--ctl-sm); padding: 0 var(--s3); border-radius: var(--r-md); border: 1px solid var(--border); background: var(--raised); color: var(--text); font-weight: 600; display: inline-flex; align-items: center; gap: var(--s2); margin-top: var(--s2); }
+.btn:hover { border-color: var(--border-strong); }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Pie */
+.dfoot { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3) var(--s2); min-height: var(--ctl-sm); color: var(--subtle); font-size: calc(var(--fs) * .8); }
+.dfoot .where { flex: 1; min-width: 0; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.dfoot .hint { display: inline-flex; align-items: center; gap: var(--s1); white-space: nowrap; }
+
+/* ---------- Raíl ---------- */
+.rail { width: var(--rail-w); flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: var(--s1); padding: var(--s1) 0; }
+.rsep { width: calc(var(--rail-btn) * .55); height: 1px; background: var(--divider); margin: var(--s0) 0; }
+.rsecs { display: flex; flex-direction: column; align-items: center; gap: var(--s1); width: 100%; }
+.ritem { position: relative; display: flex; justify-content: center; width: 100%; }
+.rb { position: relative; width: var(--rail-btn); height: var(--rail-btn); border-radius: var(--r-md); display: grid; place-items: center; color: var(--muted); border: 1px solid transparent; }
+.rb:hover { background: var(--ghost-hover); color: var(--text); }
+.rb.on { background: var(--card); color: var(--accent); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.rb .rdot { position: absolute; right: 2px; top: 2px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--chrome); box-sizing: content-box; }
+.rb .rnum { position: absolute; right: -4px; top: -3px; min-width: calc(var(--fs) * 1.1); height: calc(var(--fs) * 1.1); padding: 0 3px; border-radius: 999px; display: grid; place-items: center; font: 700 calc(var(--fs) * .66)/1 var(--ui-font); color: var(--bg); background: var(--git-modified); border: 2px solid var(--chrome); box-sizing: content-box; }
+.rb.on .rdot, .rb.on .rnum { border-color: var(--chrome); }
+.ritem.dragging { opacity: .35; }
+.ritem .ins { position: absolute; left: calc(var(--s1) + 2px); right: calc(var(--s1) + 2px); height: 3px; border-radius: 999px; background: var(--accent); }
+.ritem .ins.top { top: calc(var(--s1) * -1 + -1px); }
+.ritem .ins.bot { bottom: calc(var(--s1) * -1 + -1px); }
+
+/* ---------- Tooltip y menú ---------- */
+.tip { position: absolute; z-index: 40; display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s2); border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border); box-shadow: 0 6px 18px var(--shadow); font-size: calc(var(--fs) * .88); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; }
+.tip.show { opacity: 1; }
+.menu { position: absolute; z-index: 30; min-width: calc(var(--fs) * 18); padding: var(--s1); border-radius: var(--r-lg); background: var(--raised); border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent); box-shadow: 0 16px 40px var(--shadow), 0 2px 6px var(--shadow); display: flex; flex-direction: column; gap: 1px; animation: reveal .12s ease-out; }
+@keyframes reveal { from { opacity: 0; transform: translateY(4px) scale(.99); } }
+.menu .ms { padding: var(--s2) var(--s2) var(--s1); color: var(--subtle); font-size: calc(var(--fs) * .74); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; display: flex; gap: var(--s2); align-items: center; }
+.menu .ms span { text-transform: none; letter-spacing: 0; font-weight: 500; font-family: var(--mono); }
+.menu .mi { height: var(--ctl-sm); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); border-radius: var(--r-md); text-align: left; border: 1px solid transparent; }
+.menu .mi svg { color: var(--muted); }
+.menu .mi span { flex: 1; }
+.menu .mi.sel { background: var(--accent-soft); border-color: var(--accent-muted); }
+.menu .mi.sel svg { color: var(--accent); }
+.menu .mi .def { font-style: normal; font-size: calc(var(--fs) * .72); color: var(--accent); padding: 0 var(--s1); border-radius: 999px; background: var(--accent-soft); flex: none; }
+.menu hr { border: 0; height: 1px; background: var(--divider); margin: var(--s1) var(--s1); }
+
+.toast { position: absolute; left: 50%; bottom: var(--s5); transform: translateX(-50%); padding: var(--s2) var(--s4); border-radius: 999px; background: var(--raised); border: 1px solid var(--border); box-shadow: 0 8px 24px var(--shadow); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; white-space: nowrap; }
+.toast.show { opacity: 1; }
+
+/* ---------- Notas ---------- */
+.notes { width: 300px; flex-shrink: 0; color: #c9d1d9; font-size: 13px; line-height: 1.5; overflow-y: auto; height: min(860px, calc(100vh - 48px)); }
+.notes h1 { font-size: 15px; margin: 0 0 4px; color: #fff; }
+.notes h2 { font-size: 13px; margin: 18px 0 6px; color: #fff; }
+.notes p, .notes li { color: #aab4c0; margin: 0 0 6px; }
+.notes ul { padding-left: 18px; margin: 0; }
+.notes .seg { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.notes .seg button { padding: 4px 10px; border-radius: 999px; border: 1px solid #3a4452; color: #c9d1d9; font-size: 12px; }
+.notes .seg button[aria-pressed="true"] { background: #e1efff; color: #111a24; border-color: #e1efff; }
+.notes .lbl { margin-top: 12px; color: #fff; font-weight: 600; }
+.notes kbd { color: #c9d1d9; background: #ffffff14; border-color: #ffffff1a; font-size: 11px; }
+.notes code { color: #e1efff; }
+.notes .old { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: #0b0f14; color: #7e8a97; font: 11px/1.4 var(--mono); white-space: pre; overflow-x: auto; }
+
+@media (max-width: 900px) { body { flex-direction: column; } .notes { width: auto; height: auto; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2 13.5 13.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.6-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5h-9C2.6 13 2 12.3 2 11.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 16 16"><path d="M2 11.5v-7C2 3.7 2.6 3 3.5 3h3L8 4.5h4c.8 0 1.5.7 1.5 1.5v1M2 11.5 3.6 7.6c.2-.4.6-.6 1-.6h9.2c.6 0 1 .6.8 1.1l-1.3 3.8c-.2.4-.6.7-1 .7H3c-.6 0-1-.5-1-1.1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z M9 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-file-text" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z M9 2.5v3h3M6 8.5h4M6 10.8h4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-file-code" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z M9 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M7 8.3 5.8 9.6 7 10.9M9 8.3l1.2 1.3L9 10.9" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-braces" viewBox="0 0 16 16"><path d="M6 3c-1.5 0-1.5 1-1.5 2.2S4.3 7.6 3 8c1.3.4 1.5 1.6 1.5 2.8S4.5 13 6 13M10 3c1.5 0 1.5 1 1.5 2.2s.2 2.4 1.5 2.8c-1.3.4-1.5 1.6-1.5 2.8S11.5 13 10 13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 7V5.3a2.5 2.5 0 0 1 5 0V7" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-image" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="6" cy="6.5" r="1.1" fill="currentColor"/><path d="M3 11.5l3.2-3 2.3 2 1.8-1.5 2.7 2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-file-term" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z M9 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 8.3l1.4 1.2L6 10.7M8.2 11h1.8" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-rust" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.3" fill="none" stroke="#DEA584" stroke-width="1.3" stroke-dasharray="2 1.1"/><path d="M5.8 10.5V5.6h2.6a1.4 1.4 0 0 1 0 2.8H5.8m2.6 0 1.8 2.1" fill="none" stroke="#DEA584" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pwsh-f" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="#2a5ea8"/><path d="M5 6.2 7.6 8 5 9.8M8.6 10.2h2.6" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-git" viewBox="0 0 16 16"><circle cx="5" cy="4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="12" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11" cy="6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 5.6v4.8M11 7.6c0 2-2 2.4-4.6 3.4" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-box" viewBox="0 0 16 16"><path d="M8 2 13.5 5v6L8 14 2.5 11V5zM2.5 5 8 8l5.5-3M8 8v6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pkg" viewBox="0 0 16 16"><path d="M2.5 5.5 8 3l5.5 2.5v5L8 13l-5.5-2.5zM2.5 5.5 8 8l5.5-2.5M8 8v5M5.2 4.2l5.5 2.6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 16 16"><path d="M6 2v3M10 2v3M4.5 5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11v3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-tree" viewBox="0 0 16 16"><rect x="2" y="2.5" width="4.5" height="3.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="6.5" width="5" height="3" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="11" width="5" height="3" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 6v6.5H9M4.2 8H9" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 16 16"><circle cx="3.8" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="12.2" cy="8" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-restart" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.8v2.6h2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-collapse" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 8h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-target" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-dock-hide" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10 3v10M6.5 6.3 8.2 8l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-dock-show" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10 3v10M7.8 6.3 6.1 8l1.7 1.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-term" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.8 6.5 6.8 8l-2 1.5M8.5 10h2.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-prompt" viewBox="0 0 16 16"><path d="M3 4.5 6.5 8 3 11.5M8 12h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 16 16"><path d="M9 3h4v4M13 3 7.5 8.5M11.5 9.5V12c0 .8-.7 1.5-1.5 1.5H4c-.8 0-1.5-.7-1.5-1.5V6c0-.8.7-1.5 1.5-1.5h2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 3.5v-.3c0-.6-.5-1.2-1.2-1.2H3.7c-.7 0-1.2.5-1.2 1.2v5.6c0 .7.5 1.2 1.2 1.2H4" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3.5v9l7.5-4.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-reveal" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.6-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v1.5M2 4.5v7c0 .8.6 1.5 1.5 1.5H8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="11.5" cy="11" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="m13.1 12.6 1.4 1.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 5v3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="10.8" r=".9" fill="currentColor"/></symbol>
+    <symbol id="i-loader" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 1 1-5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-server" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="11" height="4.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="4.75" r=".8" fill="currentColor"/><circle cx="5" cy="11.25" r=".8" fill="currentColor"/></symbol>
+    <symbol id="i-wsl" viewBox="0 0 16 16"><ellipse cx="8" cy="10" rx="4" ry="4.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="4.6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 14.3h2M9 14.3h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-funnel" viewBox="0 0 16 16"><path d="M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="window" id="window">
+  <div class="titlebar"><b>Axfterm</b><span>— axfterm</span></div>
+  <div class="body">
+    <aside class="sidebar" aria-label="Sidebar de referencia">
+      <div class="shead">Proyectos</div>
+      <div class="prow current" id="proj-current"><svg width="16" height="16"><use href="#i-folder"/></svg><b>axfterm</b></div>
+      <div class="prow"><svg width="16" height="16"><use href="#i-wsl"/></svg><b>SmartAgriHub</b></div>
+      <div class="prow"><svg width="16" height="16"><use href="#i-server"/></svg><b>api-pedidos</b></div>
+    </aside>
+    <main class="pane" id="pane" aria-label="Terminal de referencia"><span class="p">PS C:\Proyectos\axfterm&gt;</span> git status --short
+ M crates/app/src/right_dock/rail.rs
+ M crates/app/src/explorer/render.rs
+?? docs/design/right-dock/
+<span class="p">PS C:\Proyectos\axfterm&gt;</span> <span id="typed"></span></main>
+    <section class="dock" id="dock" aria-label="Panel derecho">
+      <div class="resize" id="resize" title="Arrastra para cambiar el ancho · doble clic: ancho por defecto"></div>
+      <div id="dock-body" style="display:contents"></div>
+    </section>
+    <nav class="rail" id="rail" aria-label="Raíl del panel derecho"></nav>
+  </div>
+  <div class="tip" id="tip"></div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<section class="notes">
+  <h1>Panel derecho · global + Archivos · propuesta 1</h1>
+  <p>Prototipo interactivo con datos simulados. Contenedores, Puertos y Git se rediseñarán después: aquí solo muestran la cabecera común.</p>
+  <div class="lbl">Tema</div>
+  <div class="seg" id="themes"></div>
+  <div class="lbl">Tamaño de fuente</div>
+  <div class="seg" id="sizes"></div>
+  <div class="lbl">Escenario</div>
+  <div class="seg" id="scenarios"></div>
+
+  <h2>Qué cambia · global</h2>
+  <ul>
+    <li><b>Raíl con tarjeta activa:</b> la sección abierta es un botón-tarjeta con borde y halo de acento (como el proyecto actual), en vez del tono + barra suelta en el borde.</li>
+    <li><b>Avisos en el raíl:</b> Git lleva el número de cambios y Contenedores un punto si alguno se ha caído; se ven con el panel cerrado.</li>
+    <li><b>Tooltip con atajo</b> en <code>kbd</code>. Se sigue reordenando arrastrando (marcador de acento).</li>
+    <li><b>Ancho ajustable</b> con un asa invisible en el borde izquierdo de la tarjeta (doble clic: por defecto).</li>
+    <li><b>Cabecera común</b> para las cuatro secciones: insignia con icono, título, subtítulo con proyecto, ubicación (Local/WSL) y ruta, y acciones fantasma. Sin franja ni borde.</li>
+  </ul>
+
+  <h2>Qué cambia · Archivos</h2>
+  <ul>
+    <li><b>Filtro en un pozo</b> con halo; basta con escribir con el árbol enfocado. Conserva las carpetas padre y resalta la coincidencia.</li>
+    <li><b>Píldora «Cambios»</b> con el número: deja solo lo que git marca, desplegado.</li>
+    <li><b>Guías de indentación</b>; la de la carpeta del cursor en acento.</li>
+    <li><b>Selección como tarjeta</b> con halo si el árbol tiene el foco; sin foco, fondo suave.</li>
+    <li><b>Git:</b> nombre coloreado + letra en píldora; carpetas con punto del color más grave.</li>
+    <li><b>Acciones al pasar el ratón:</b> «Nueva terminal aquí» (carpetas), «Insertar ruta» (archivos) y «⋯» para el menú.</li>
+    <li><b>Menú</b> con la regla de apertura como sección (su acción por defecto marcada) y las de ruta debajo.</li>
+    <li><b>Vacíos con anillo</b>; carga con esqueleto; error con «Reintentar».</li>
+    <li><b>Pie sin franja:</b> ruta relativa del cursor en mono y atajos.</li>
+  </ul>
+  <div class="old">Hoy:
+┌──────────────────────────┬──┐
+│ ARCHIVOS axfterm   ⟳  ⊟  │◧ │
+│ › 📁 crates              │──│
+│ ⌄ 📂 docs              • │▌⌸│
+│     📄 plan.md           │ ⬚│
+│     📄 progress.md     M │ ⌥│
+│   📄 Cargo.toml          │  │
+│                          │⚙ │
+└──────────────────────────┴──┘</div>
+
+  <h2>Teclado (árbol)</h2>
+  <ul>
+    <li><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Inicio</kbd> <kbd>Fin</kbd> moverse · <kbd>←</kbd> <kbd>→</kbd> plegar/desplegar o ir al padre/hijo</li>
+    <li><kbd>Enter</kbd> abrir · <kbd>Ctrl+Enter</kbd> insertar la ruta en la terminal</li>
+    <li><kbd>Ctrl+C</kbd> / <kbd>Ctrl+Shift+C</kbd> copiar ruta / relativa</li>
+    <li><kbd>Shift+F10</kbd> o <kbd>Menú</kbd> abre el menú · escribir filtra</li>
+    <li><kbd>Esc</kbd> borra el filtro; si no hay, vuelve a la terminal</li>
+  </ul>
+</section>
+
+<script>
+"use strict";
+
+/* ---------- Temas: valores de crates/ui/assets/themes/*.toml ---------- */
+const THEMES = {
+  "Cobalt2":  { dark: 1, bg: "#193549", surface: "#1f3b52", raised: "#24445e", border: "#2f5470", "border-strong": "#3f6c8c", text: "#e1efff", muted: "#a9c1d9", subtle: "#7e9bb5", accent: "#ffc600", "accent-text": "#193549", danger: "#ff628c", warning: "#ff9d00", success: "#3ad900", info: "#80ffbb", focus: "#ffc600" },
+  "One Dark": { dark: 1, bg: "#1e2127", surface: "#21242b", raised: "#282c34", border: "#3a3f4b", "border-strong": "#4b5260", text: "#abb2bf", muted: "#8d95a3", subtle: "#6b7280", accent: "#61afef", "accent-text": "#1e2127", danger: "#e06c75", warning: "#e5c07b", success: "#98c379", info: "#56b6c2", focus: "#61afef" },
+  "One Light":{ dark: 0, bg: "#fafafa", surface: "#f0f0f1", raised: "#ffffff", border: "#d0d0d3", "border-strong": "#b8b8bd", text: "#383a42", muted: "#696c77", subtle: "#8b8e99", accent: "#2f64d6", "accent-text": "#ffffff", danger: "#c7362b", warning: "#8a5d00", success: "#2f7a2e", info: "#006f8f", focus: "#2f64d6" },
+};
+
+/* ---------- Secciones del dock (PANELS en right_dock/mod.rs) ---------- */
+const PANELS = {
+  explorer:   { icon: "i-tree", label: "Archivos", tip: "Explorador de archivos", keys: "Ctrl+Alt+Shift+E" },
+  containers: { icon: "i-box",  label: "Contenedores", tip: "Contenedores", keys: "Ctrl+Alt+Shift+C", dot: "danger" },
+  ports:      { icon: "i-plug", label: "Puertos", tip: "Puertos", keys: "Ctrl+Alt+Shift+P" },
+  git:        { icon: "i-git",  label: "Git", tip: "Git", keys: "Ctrl+Alt+Shift+G", num: true },
+};
+
+/* ---------- Árbol simulado (git: M A U D R C; link; ignored) ---------- */
+const D = (name, kids, o = {}) => ({ name, kids, ...o });
+const F = (name, o = {}) => ({ name, ...o });
+const TREE = [
+  D(".github", [D("workflows", [F("ci.yml"), F("release.yml")])]),
+  D("crates", [
+    D("app", [
+      D("src", [
+        D("explorer", [F("file_icons.rs"), F("menu.rs"), F("mod.rs"), F("render.rs", { git: "M" }), F("tree.rs")]),
+        D("right_dock", [F("mod.rs", { git: "M" }), F("rail.rs", { git: "M" }), F("reorder.rs"), F("header.rs", { git: "A" })]),
+        D("sidebar", [F("mod.rs"), F("render.rs"), F("rows.rs")]),
+        F("actions.rs"), F("main.rs"), F("workspace_view.rs", { git: "M" }),
+      ]),
+      F("Cargo.toml"),
+    ]),
+    D("core", [D("src", [F("lib.rs", { git: "C" }), F("pty.rs")]), F("Cargo.toml")]),
+    D("term_view", [D("src", [F("element.rs"), F("lib.rs")]), F("Cargo.toml")]),
+    D("ui", [
+      D("assets", [D("themes", [F("cobalt2.toml"), F("one-dark.toml"), F("one-light.toml")]), F("logo.png")]),
+      D("src", [D("theme", [F("tokens.rs", { git: "M" })]), F("metrics.rs", { git: "M" }), F("icons.rs")]),
+      F("Cargo.toml"),
+    ]),
+  ]),
+  D("docs", [
+    D("design", [D("palette", [F("index.html")]), D("right-dock", [F("index.html", { git: "U" })]), D("sidebar", [F("index.html")])]),
+    F("plan.md"), F("progress.md", { git: "M" }), F("explorer-old.md", { git: "R" }),
+  ]),
+  D("scripts", [F("cargo-low.ps1"), F("check.ps1"), F("studio.ps1")]),
+  D("skills", [D("axfterm", [F("SKILL.md")])]),
+  D("target", [], { ignored: true }),
+  D("assets", [], { link: "crates/ui/assets" }),
+  F(".gitignore"), F("AGENTS.md"), F("Cargo.lock"), F("Cargo.toml"), F("LICENSE"), F("README.md"),
+  F("rust-toolchain.toml"), F("logo.png", { git: "D" }),
+];
+
+/* Índice por ruta relativa */
+const NODES = new Map();
+(function index(list, parent) {
+  for (const n of list) {
+    n.rel = parent ? `${parent}/${n.name}` : n.name;
+    n.parent = parent;
+    n.depth = parent ? parent.split("/").length : 0;
+    n.dir = !!n.kids;
+    NODES.set(n.rel, n);
+    if (n.kids) index(n.kids, n.rel);
+  }
+})(TREE, "");
+
+/* Gravedad: conflicto > borrado > modificado > añadido */
+const RANK = { C: 4, D: 3, M: 2, R: 2, A: 1, U: 1 };
+function dirBadge(n) {
+  let best = null;
+  (function walk(list) { for (const k of list) { if (k.git && (!best || RANK[k.git] > RANK[best])) best = k.git; if (k.kids) walk(k.kids); } })(n.kids);
+  return best;
+}
+const CHANGES = [...NODES.values()].filter((n) => n.git).length;
+
+/* Icono por archivo (tablas de file_icons.rs) */
+const BY_NAME = { "cargo.toml": "i-rust", "cargo.lock": "i-lock", ".gitignore": "i-git", "license": "i-file-text", "package.json": "i-pkg", "dockerfile": "i-box" };
+const BY_EXT = { rs: "i-rust", ps1: "i-pwsh-f", toml: "i-braces", yml: "i-braces", yaml: "i-braces", json: "i-braces", md: "i-file-text", txt: "i-file-text", lock: "i-lock", png: "i-image", svg: "i-image", html: "i-file-code", js: "i-file-code", ts: "i-file-code", sh: "i-file-term" };
+function fileIcon(name) {
+  const l = name.toLowerCase();
+  return BY_NAME[l] ?? BY_EXT[l.split(".").pop()] ?? "i-file";
+}
+
+/* Reglas de apertura simuladas (config [[files.rules]]) */
+const RULES = [
+  { name: "Rust", test: /\.rs$/, actions: ["Abrir en el editor", "cargo check en una terminal"] },
+  { name: "Markdown", test: /\.md$/, actions: ["Vista previa (glow)", "Abrir en el editor"] },
+  { name: "Cargo", test: /(^|\/)Cargo\.toml$/, actions: ["Abrir en el editor", "cargo build", "cargo test"] },
+  { name: "PowerShell", test: /\.ps1$/, actions: ["Ejecutar en una terminal", "Abrir en el editor"] },
+  { name: "HTML", test: /\.html$/, actions: ["Abrir en el navegador", "Abrir en el editor"] },
+];
+const ruleFor = (rel) => RULES.find((r) => r.test.test(rel));
+
+/* ---------- Estado ---------- */
+const DEFAULT_OPEN = ["crates", "crates/app", "crates/app/src", "crates/app/src/right_dock", "docs"];
+const ui = {
+  theme: "Cobalt2", fs: 13, scenario: "normal",
+  open: true, panel: "explorer", order: ["explorer", "containers", "ports", "git"],
+  state: "ready",             /* ready | loading | error | noproject | ssh | emptydir */
+  expanded: new Set(DEFAULT_OPEN),
+  cursor: "crates/app/src/right_dock/rail.rs",
+  focus: "tree",              /* tree | filter | terminal */
+  filter: "", changes: false, menu: null, width: null,
+};
+
+/* ---------- Utilidades ---------- */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const icon = (id, size = 16, cls = "") => `<svg width="${size}" height="${size}"${cls ? ` class="${cls}"` : ""}><use href="#${id}"/></svg>`;
+const kbds = (s) => s.split("+").map((p) => `<kbd>${esc(p)}</kbd>`).join("");
+
+/* ---------- Filas visibles ---------- */
+function matches(n) { return n.name.toLowerCase().includes(ui.filter.toLowerCase()); }
+function keep(n) {
+  /* Con filtro o «Cambios», una carpeta queda si algo de dentro queda */
+  const self = (!ui.filter || matches(n)) && (!ui.changes || n.git);
+  if (!n.dir) return self;
+  return (self && !ui.changes) || n.kids.some(keep);
+}
+function rows() {
+  const out = [];
+  const narrowing = ui.filter || ui.changes;
+  (function walk(list) {
+    for (const n of list) {
+      if (narrowing && !keep(n)) continue;
+      out.push(n);
+      /* Al estrechar se despliega lo que contiene coincidencias */
+      const open = narrowing ? n.dir && n.kids.some(keep) : ui.expanded.has(n.rel);
+      if (n.dir && open) walk(n.kids);
+    }
+  })(TREE);
+  return out;
+}
+function isOpen(n) { return n.dir && ((ui.filter || ui.changes) ? n.kids.some(keep) : ui.expanded.has(n.rel)); }
+
+/* ---------- Pintado: raíl ---------- */
+function renderRail() {
+  const secs = ui.order.map((id) => {
+    const p = PANELS[id], on = ui.open && ui.panel === id;
+    const mark = p.num ? `<span class="rnum">${CHANGES}</span>` : p.dot ? `<span class="rdot" style="background:var(--${p.dot})"></span>` : "";
+    return `<div class="ritem" draggable="true" data-sec="${id}">
+      <button class="rb${on ? " on" : ""}" data-act="panel" data-id="${id}" data-tip="${esc(p.tip)}" data-keys="${p.keys}" aria-label="${esc(p.tip)}" aria-pressed="${on}">${icon(p.icon, 17)}${mark}</button></div>`;
+  }).join("");
+  $("#rail").innerHTML = `
+    <button class="rb" data-act="toggle" data-tip="${ui.open ? "Ocultar panel derecho" : "Mostrar panel derecho"}" data-keys="Ctrl+Alt+B">${icon(ui.open ? "i-dock-hide" : "i-dock-show", 17)}</button>
+    <div class="rsep"></div>
+    <div class="rsecs" id="rsecs">${secs}</div>
+    <div style="flex:1"></div>
+    <button class="rb" data-act="settings" data-tip="Ajustes" data-keys="Ctrl+,">${icon("i-gear", 17)}</button>`;
+}
+
+/* ---------- Pintado: cabecera común ---------- */
+function header(id, actions) {
+  const p = PANELS[id];
+  const noProject = ui.state === "noproject";
+  const ssh = ui.state === "ssh";
+  const sub = noProject ? `<span>Sin proyecto</span>` :
+    ssh ? `<span class="proj">api-pedidos</span><span class="loc">${icon("i-server", 10)}SSH</span><span class="path">deploy@10.0.4.12</span>` :
+    `<span class="proj">axfterm</span><span class="loc">Local</span><span class="path">C:\\Proyectos\\axfterm</span>`;
+  return `<header class="dhead">
+    <div class="badge-ico">${icon(p.icon, 18)}</div>
+    <div class="dtitle"><b>${p.label}</b><div class="dsub">${sub}</div></div>
+    <div class="dactions">${actions}</div></header>`;
+}
+
+/* ---------- Pintado: explorador ---------- */
+function mark(name) {
+  if (!ui.filter) return esc(name);
+  const i = name.toLowerCase().indexOf(ui.filter.toLowerCase());
+  if (i < 0) return esc(name);
+  return esc(name.slice(0, i)) + `<mark>${esc(name.slice(i, i + ui.filter.length))}</mark>` + esc(name.slice(i + ui.filter.length));
+}
+function hotDir() {
+  const c = NODES.get(ui.cursor);
+  if (!c) return null;
+  return c.dir && isOpen(c) ? c.rel : c.parent;
+}
+function renderRow(n, hot) {
+  const sel = n.rel === ui.cursor;
+  const badge = n.dir ? (n.kids.length ? dirBadge(n) : null) : n.git;
+  const hotDepth = hot ? NODES.get(hot).depth : -1;
+  const inHot = hot && n.rel.startsWith(hot + "/");
+  const guides = Array.from({ length: n.depth }, (_, i) => `<span class="g${inHot && i === hotDepth ? " hot" : ""}"></span>`).join("");
+  const chev = n.dir && !n.link && !n.ignored ? `<span class="chev${isOpen(n) ? " open" : ""}" data-act="chev">${icon("i-chev", 12)}</span>` : `<span class="chev"></span>`;
+  const ico = n.dir ? icon(isOpen(n) ? "i-folder-open" : "i-folder", 16) : icon(fileIcon(n.name), 16);
+  const acts = n.dir
+    ? `<button data-act="newterm" title="Nueva terminal aquí">${icon("i-term", 14)}</button>`
+    : `<button data-act="insert" title="Insertar ruta en la terminal · Ctrl+Enter">${icon("i-prompt", 14)}</button>`;
+  const trail = badge ? (n.dir ? `<span class="gdot c-${badge}" title="Contiene cambios"></span>` : `<span class="gb c-${badge}" title="${GIT_LABEL[badge]}">${badge}</span>`) : "";
+  const cls = ["row", sel && "sel", (n.link || n.ignored) && "dim", n.ignored && "ignored"].filter(Boolean).join(" ");
+  return `<div class="${cls}" data-rel="${esc(n.rel)}" role="treeitem" aria-selected="${sel}"${n.dir ? ` aria-expanded="${isOpen(n)}"` : ""}>
+    ${guides}${chev}<span class="fi${n.dir ? " dir" : ""}">${ico}</span>
+    <span class="nm${badge && !n.dir ? " c-" + badge : ""}">${mark(n.name)}${n.link ? `<span class="lnk">→ ${esc(n.link)}</span>` : ""}</span>
+    <span class="acts">${acts}<button data-act="more" title="Más · Shift+F10">${icon("i-dots", 14)}</button></span>${trail}</div>`;
+}
+const GIT_LABEL = { M: "Modificado", A: "Añadido", U: "Sin seguimiento", D: "Borrado", R: "Renombrado", C: "Conflicto" };
+
+function emptyState(ring, title, small, extra = "", cls = "") {
+  return `<div class="empty"><div class="ring ${cls}">${ring}</div><b>${title}</b>${small ? `<small>${small}</small>` : ""}${extra}</div>`;
+}
+
+function renderExplorer() {
+  const actions = `
+    <button class="ib" data-act="reveal" title="Mostrar la carpeta de la terminal">${icon("i-target", 15)}</button>
+    <button class="ib" data-act="refresh" title="Refrescar">${icon("i-restart", 15)}</button>
+    <button class="ib" data-act="collapseall" title="Plegar todo">${icon("i-collapse", 15)}</button>`;
+  let body = "", bar = "", foot = "";
+  const st = ui.state;
+  if (st === "noproject") body = emptyState(icon("i-folder", 22), "Sin proyecto", "Abre una terminal en un proyecto para ver sus archivos.");
+  else if (st === "ssh") body = emptyState(icon("i-server", 22), "No disponible en proyectos SSH", "Esta sección aún no lee máquinas remotas; usa la terminal del proyecto.");
+  else if (st === "error") body = emptyState(icon("i-alert", 22), "No se pudo leer el proyecto", "", `<code>Acceso denegado (os error 5)</code><button class="btn" data-act="retry">${icon("i-restart", 14)}Reintentar</button>`, "danger");
+  else if (st === "emptydir") body = emptyState(icon("i-folder-open", 22), "Carpeta vacía", "Crea archivos desde la terminal; aparecerán aquí solos.");
+  else if (st === "loading") body = `<div class="tree">${[60, 45, 70, 52, 38, 64, 48, 30].map((w, i) => `<div class="sk" style="padding-left:calc(var(--indent) * ${[0, 0, 1, 1, 2, 1, 0, 0][i]} + var(--s1))"><i></i><i style="width:${w}%"></i></div>`).join("")}</div>`;
+  if (st === "ready") {
+    bar = `<div class="fbar">
+      <label class="field${ui.focus === "filter" ? " focus" : ""}">${icon("i-search", 14)}<input id="filter" placeholder="Filtrar archivos…" spellcheck="false" autocomplete="off" value="${esc(ui.filter)}">${ui.filter ? `<button class="clear" data-act="clearfilter" title="Borrar · Esc">${icon("i-close", 10)}</button>` : ""}</label>
+      <button class="pill${ui.changes ? " on" : ""}" data-act="changes" aria-pressed="${ui.changes}" title="Solo archivos con cambios">${icon("i-git", 13)}Cambios<span class="n">${CHANGES}</span></button></div>`;
+    const list = rows();
+    if (!list.some((n) => n.rel === ui.cursor)) ui.cursor = list[0]?.rel ?? null;
+    const hot = hotDir();
+    body = list.length
+      ? `<div class="tree${ui.focus === "tree" ? " focus" : ""}" id="tree" tabindex="0" role="tree">${list.map((n) => renderRow(n, hot)).join("")}</div>`
+      : emptyState(icon("i-search", 22), ui.filter ? `Nada coincide con «${esc(ui.filter)}»` : "Sin cambios", ui.filter ? "Busca por nombre en todo el proyecto, no solo en lo desplegado." : "El árbol de trabajo está limpio.", ui.filter ? `<button class="btn" data-act="clearfilter">Borrar el filtro</button>` : "");
+    const cur = NODES.get(ui.cursor);
+    const hint = (k, l) => `<span class="hint">${kbds(k)}${l}</span>`;
+    foot = `<footer class="dfoot"><span class="where" title="Ruta relativa">${cur ? `\u200E${esc(cur.rel)}${cur.dir ? "/" : ""}` : ""}</span>${ui.focus === "filter" ? hint("Enter", "al árbol") : hint("Shift+F10", "menú")}</footer>`;
+  }
+  return header("explorer", actions) + bar + body + foot;
+}
+
+function renderPlaceholder(id) {
+  const actions = `<button class="ib" title="Refrescar">${icon("i-restart", 15)}</button>`;
+  return header(id, actions) + emptyState(icon(PANELS[id].icon, 22), `${PANELS[id].label} se rediseña más adelante`, "Aquí solo se ve la cabecera común, que comparten las cuatro secciones.");
+}
+
+function renderDock() {
+  const dock = $("#dock");
+  dock.hidden = !ui.open;
+  if (ui.width) dock.style.width = ui.width + "px"; else dock.style.removeProperty("width");
+  const html = ui.panel === "explorer" ? renderExplorer() : renderPlaceholder(ui.panel);
+  const filterHadFocus = document.activeElement?.id === "filter";
+  const pos = filterHadFocus ? document.activeElement.selectionStart : null;
+  const scroll = $("#tree")?.scrollTop ?? 0;
+  $("#dock-body").innerHTML = html;
+  if ($("#tree")) $("#tree").scrollTop = scroll;
+  if (ui.focus === "filter" && $("#filter")) { const f = $("#filter"); f.focus(); if (pos != null) f.setSelectionRange(pos, pos); else f.setSelectionRange(f.value.length, f.value.length); }
+  else if (ui.focus === "tree" && $("#tree") && !ui.menu) $("#tree").focus({ preventScroll: true });
+  $("#tree .row.sel")?.scrollIntoView({ block: "nearest" });
+  $("#pane").classList.toggle("focused", ui.focus === "terminal");
+}
+
+function render() { renderRail(); renderDock(); renderMenu(); }
+
+/* ---------- Menú contextual ---------- */
+function menuItems(n) {
+  const items = [];
+  if (n.dir) {
+    items.push({ ico: "i-term", label: "Nueva terminal aquí", run: () => toast(`Nueva terminal en ${n.rel}/`) }, { sep: true });
+  } else {
+    const r = ruleFor(n.rel);
+    if (r) {
+      items.push({ section: r.name, note: "regla de apertura" });
+      r.actions.forEach((a, i) => items.push({ ico: "i-play", label: a, def: i === 0, keys: i === 0 ? "Enter" : "", run: () => toast(`${a} · ${n.name}`) }));
+    } else {
+      items.push({ ico: "i-ext", label: "Abrir", keys: "Enter", def: true, run: () => toast(`Abriría ${n.name} con la aplicación del sistema`) });
+    }
+    items.push({ sep: true });
+  }
+  items.push({ section: "Ruta" });
+  items.push({ ico: "i-prompt", label: "Insertar ruta en la terminal", keys: "Ctrl+Enter", run: () => insertPath(n) });
+  if (!n.dir) items.push({ ico: "i-ext", label: "Abrir con la aplicación del sistema", run: () => toast(`Abriría ${n.name} con el sistema`) });
+  items.push({ ico: "i-reveal", label: "Mostrar en el explorador del sistema", run: () => toast(`Mostraría ${n.rel} en el Explorador de Windows`) });
+  items.push({ ico: "i-copy", label: "Copiar ruta", keys: "Ctrl+C", run: () => toast(`Copiado: C:\\Proyectos\\axfterm\\${n.rel.replaceAll("/", "\\")}`) });
+  items.push({ ico: "i-copy", label: "Copiar ruta relativa", keys: "Ctrl+Shift+C", run: () => toast(`Copiado: ${n.rel}`) });
+  return items;
+}
+function openMenu(rel, x, y) {
+  const n = NODES.get(rel);
+  if (!n) return;
+  ui.cursor = rel;
+  const items = menuItems(n);
+  ui.menu = { rel, x, y, items, sel: items.findIndex((i) => i.run) };
+  render();
+}
+function renderMenu() {
+  document.querySelector(".menu")?.remove();
+  if (!ui.menu) return;
+  const m = ui.menu;
+  const el = document.createElement("div");
+  el.className = "menu"; el.setAttribute("role", "menu");
+  el.innerHTML = m.items.map((it, i) => it.sep ? "<hr>" : it.section ? `<div class="ms">${esc(it.section)}${it.note ? `<span>· ${esc(it.note)}</span>` : ""}</div>` :
+    `<button class="mi${i === m.sel ? " sel" : ""}" data-act="mi" data-i="${i}" role="menuitem">${icon(it.ico, 15)}<span>${esc(it.label)}</span>${it.def ? `<i class="def">por defecto</i>` : ""}${it.keys ? kbds(it.keys) : ""}</button>`).join("");
+  $("#window").append(el);
+  const win = $("#window").getBoundingClientRect();
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.left = Math.max(8, Math.min(m.x - win.left, win.width - w - 8)) + "px";
+  el.style.top = Math.max(8, Math.min(m.y - win.top, win.height - h - 8)) + "px";
+}
+function menuMove(d) {
+  const m = ui.menu, n = m.items.length;
+  let i = m.sel;
+  do { i = (i + d + n) % n; } while (!m.items[i].run);
+  m.sel = i; renderMenu();
+}
+function closeMenu(run) {
+  const it = ui.menu?.items[ui.menu.sel];
+  ui.menu = null; ui.focus = "tree"; render();
+  if (run && it?.run) it.run();
+}
+
+/* ---------- Acciones del árbol ---------- */
+let toastTimer;
+function toast(text) {
+  const el = $("#toast");
+  el.textContent = text; el.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+function insertPath(n) {
+  $("#typed").innerHTML = `<span class="ins">${esc(n.rel)}${n.dir ? "/" : ""}</span> `;
+  toast(`Insertada en la terminal: ${n.rel}`);
+}
+function toggleDir(n, want) {
+  if (!n?.dir || n.link || n.ignored) return;
+  if (ui.filter || ui.changes) return;
+  const open = want ?? !ui.expanded.has(n.rel);
+  if (open) ui.expanded.add(n.rel); else ui.expanded.delete(n.rel);
+}
+function activate(n) {
+  if (!n) return;
+  if (n.dir) { toggleDir(n); render(); return; }
+  const r = ruleFor(n.rel);
+  toast(r ? `${r.actions[0]} · ${n.name}` : `Abriría ${n.name} con la aplicación del sistema`);
+}
+function moveCursor(d) {
+  const list = rows();
+  if (!list.length) return;
+  let i = list.findIndex((n) => n.rel === ui.cursor);
+  if (d === -Infinity) i = 0; else if (d === Infinity) i = list.length - 1; else i = Math.max(0, Math.min(list.length - 1, i + d));
+  ui.cursor = list[i].rel; render();
+}
+function left() {
+  const n = NODES.get(ui.cursor);
+  if (n?.dir && isOpen(n) && !(ui.filter || ui.changes)) { toggleDir(n, false); render(); }
+  else if (n?.parent) { ui.cursor = n.parent; render(); }
+}
+function right() {
+  const n = NODES.get(ui.cursor);
+  if (!n?.dir) return;
+  if (!isOpen(n)) { toggleDir(n, true); render(); }
+  else { const first = rows().find((r) => r.parent === n.rel); if (first) { ui.cursor = first.rel; render(); } }
+}
+function rowAnchor(rel) {
+  const r = document.querySelector(`.row[data-rel="${CSS.escape(rel)}"]`)?.getBoundingClientRect();
+  return r ? [r.left + parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fs")) * 2, r.bottom + 2] : [0, 0];
+}
+
+/* ---------- Panel de notas ---------- */
+function seg(el, items, cur, attr) {
+  $(el).innerHTML = items.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${String(k) === String(cur)}">${l}</button>`).join("");
+}
+function applyTheme(name) {
+  ui.theme = name;
+  const t = THEMES[name];
+  const root = document.documentElement;
+  root.dataset.dark = t.dark ? "1" : "0";
+  for (const [k, v] of Object.entries(t)) if (k !== "dark") root.style.setProperty("--" + k, v);
+}
+const SCENARIOS = [["normal", "Normal"], ["filter", "Filtro «re»"], ["changes", "Solo cambios"], ["blur", "Sin foco"], ["menu", "Menú abierto"],
+  ["closed", "Panel cerrado"], ["other", "Otra sección"], ["loading", "Leyendo"], ["error", "Error"], ["noproject", "Sin proyecto"], ["ssh", "SSH"], ["nomatch", "Filtro sin resultados"]];
+function applyNotes() {
+  seg("#themes", Object.keys(THEMES).map((n) => [n, n]), ui.theme, "theme");
+  seg("#sizes", [[12, "12"], [13, "13"], [15, "15"]], ui.fs, "size");
+  seg("#scenarios", SCENARIOS, ui.scenario, "scenario");
+}
+function applyScenario(s) {
+  Object.assign(ui, { scenario: s, open: true, panel: "explorer", state: "ready", focus: "tree", filter: "", changes: false, menu: null,
+    expanded: new Set(DEFAULT_OPEN), cursor: "crates/app/src/right_dock/rail.rs" });
+  $("#typed").textContent = "";
+  ({ normal() {}, blur() { ui.focus = "terminal"; },
+     filter() { ui.filter = "re"; ui.focus = "filter"; ui.cursor = "crates/app/src/explorer/render.rs"; },
+     changes() { ui.changes = true; ui.cursor = "crates/core/src/lib.rs"; },
+     menu() { ui.cursor = "crates/app/src/right_dock/rail.rs"; },
+     closed() { ui.open = false; ui.focus = "terminal"; },
+     other() { ui.panel = "containers"; },
+     loading() { ui.state = "loading"; }, error() { ui.state = "error"; },
+     noproject() { ui.state = "noproject"; }, ssh() { ui.state = "ssh"; },
+     nomatch() { ui.filter = "zzq"; ui.focus = "filter"; } })[s]();
+  applyNotes(); render();
+  if (s === "menu") { const [x, y] = rowAnchor(ui.cursor); openMenu(ui.cursor, x, y); }
+}
+
+/* ---------- Eventos ---------- */
+document.addEventListener("click", (e) => {
+  const n = e.target.closest("[data-theme],[data-size],[data-scenario],[data-act],.row,.tree,#pane");
+  if (ui.menu && !e.target.closest(".menu")) { ui.menu = null; render(); if (!n || n.closest(".menu")) return; }
+  if (!n) return;
+  if (n.dataset.theme) { applyTheme(n.dataset.theme); applyNotes(); render(); return; }
+  if (n.dataset.size) { ui.fs = +n.dataset.size; document.documentElement.style.setProperty("--fs", ui.fs + "px"); applyNotes(); render(); return; }
+  if (n.dataset.scenario) { applyScenario(n.dataset.scenario); return; }
+  if (n.id === "pane") { ui.focus = "terminal"; render(); return; }
+  const act = n.dataset.act;
+  const row = e.target.closest(".row");
+  const node = row ? NODES.get(row.dataset.rel) : null;
+  if (act === "mi") { ui.menu.sel = +n.dataset.i; closeMenu(true); return; }
+  if (act === "panel") {
+    const id = n.dataset.id;
+    if (ui.open && ui.panel === id) { ui.open = false; ui.focus = "terminal"; }
+    else { ui.open = true; ui.panel = id; ui.focus = id === "explorer" ? "tree" : "terminal"; }
+    render(); return;
+  }
+  if (act === "toggle") { ui.open = !ui.open; if (!ui.open) ui.focus = "terminal"; render(); return; }
+  if (act === "settings") { toast("Abriría los ajustes"); return; }
+  if (act === "refresh") { ui.state = "loading"; render(); setTimeout(() => { ui.state = "ready"; render(); toast("Árbol releído"); }, 700); return; }
+  if (act === "retry") { ui.state = "loading"; render(); setTimeout(() => { ui.state = "ready"; render(); }, 700); return; }
+  if (act === "collapseall") { ui.expanded.clear(); ui.cursor = TREE[0].rel; ui.focus = "tree"; render(); return; }
+  if (act === "reveal") {
+    ["crates", "crates/app", "crates/app/src", "crates/app/src/explorer"].forEach((d) => ui.expanded.add(d));
+    ui.filter = ""; ui.changes = false; ui.cursor = "crates/app/src/explorer"; ui.focus = "tree"; render();
+    toast("Desplegado hasta el directorio de la terminal enfocada"); return;
+  }
+  if (act === "changes") { ui.changes = !ui.changes; ui.focus = "tree"; render(); return; }
+  if (act === "clearfilter") { ui.filter = ""; ui.focus = "filter"; render(); return; }
+  if (node) {
+    ui.cursor = node.rel; ui.focus = "tree";
+    if (act === "chev") { toggleDir(node); render(); return; }
+    if (act === "newterm") { render(); toast(`Nueva terminal en ${node.rel}/`); return; }
+    if (act === "insert") { render(); insertPath(node); return; }
+    if (act === "more") { const b = n.getBoundingClientRect(); openMenu(node.rel, b.left, b.bottom + 4); return; }
+    if (node.dir && e.detail === 1) toggleDir(node);
+    render();
+    if (!node.dir && e.detail === 2) activate(node);
+    return;
+  }
+  if (n.classList?.contains("tree")) { ui.focus = "tree"; render(); }
+});
+
+document.addEventListener("contextmenu", (e) => {
+  const row = e.target.closest(".row");
+  if (!row) return;
+  e.preventDefault(); ui.focus = "tree";
+  openMenu(row.dataset.rel, e.clientX, e.clientY);
+});
+
+document.addEventListener("focusin", (e) => {
+  if (e.target.id === "filter" && ui.focus !== "filter") { ui.focus = "filter"; $(".field")?.classList.add("focus"); $("#tree")?.classList.remove("focus"); }
+});
+
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "filter") return;
+  ui.filter = e.target.value; render();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest?.(".notes")) return;
+  const k = e.key;
+  if (ui.menu) {
+    e.preventDefault();
+    if (k === "ArrowDown") menuMove(1); else if (k === "ArrowUp") menuMove(-1);
+    else if (k === "Enter") closeMenu(true); else if (k === "Escape") closeMenu(false);
+    return;
+  }
+  if (ui.focus === "filter") {
+    if (k === "Escape") { e.preventDefault(); if (ui.filter) ui.filter = ""; else ui.focus = "tree"; render(); }
+    else if (k === "Enter" || k === "ArrowDown") { e.preventDefault(); ui.focus = "tree"; render(); }
+    return;
+  }
+  if (ui.focus !== "tree" || !ui.open || ui.panel !== "explorer" || ui.state !== "ready") return;
+  const n = NODES.get(ui.cursor);
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (k === "ArrowDown") { e.preventDefault(); moveCursor(1); }
+  else if (k === "ArrowUp") { e.preventDefault(); moveCursor(-1); }
+  else if (k === "Home") { e.preventDefault(); moveCursor(-Infinity); }
+  else if (k === "End") { e.preventDefault(); moveCursor(Infinity); }
+  else if (k === "ArrowLeft") { e.preventDefault(); left(); }
+  else if (k === "ArrowRight") { e.preventDefault(); right(); }
+  else if (k === "Enter" && ctrl) { e.preventDefault(); if (n) insertPath(n); }
+  else if (k === "Enter") { e.preventDefault(); activate(n); }
+  else if ((k === "c" || k === "C") && ctrl && n) { e.preventDefault(); toast(e.shiftKey ? `Copiado: ${n.rel}` : `Copiado: C:\\Proyectos\\axfterm\\${n.rel.replaceAll("/", "\\")}`); }
+  else if ((k === "F10" && e.shiftKey) || k === "ContextMenu") { e.preventDefault(); if (n) { const [x, y] = rowAnchor(n.rel); openMenu(n.rel, x, y); } }
+  else if (k === "Escape") { e.preventDefault(); if (ui.filter || ui.changes) { ui.filter = ""; ui.changes = false; } else ui.focus = "terminal"; render(); }
+  else if (k.length === 1 && !ctrl && !e.altKey && k !== " ") { e.preventDefault(); ui.filter += k; ui.focus = "filter"; render(); }
+});
+
+/* Tooltip del raíl: a la izquierda del botón */
+document.addEventListener("mouseover", (e) => {
+  const b = e.target.closest?.("[data-tip]");
+  const tip = $("#tip");
+  if (!b) { tip.classList.remove("show"); return; }
+  tip.innerHTML = `${esc(b.dataset.tip)}${b.dataset.keys ? `<span style="display:inline-flex;gap:2px">${kbds(b.dataset.keys)}</span>` : ""}`;
+  const win = $("#window").getBoundingClientRect(), r = b.getBoundingClientRect();
+  tip.style.left = (r.left - win.left - tip.offsetWidth - 8) + "px";
+  tip.style.top = (r.top - win.top + r.height / 2 - tip.offsetHeight / 2) + "px";
+  tip.classList.add("show");
+});
+
+/* Reordenar el raíl arrastrando */
+let dragSec = null;
+document.addEventListener("dragstart", (e) => {
+  const it = e.target.closest?.(".ritem");
+  if (!it) return;
+  dragSec = it.dataset.sec; it.classList.add("dragging");
+  e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragSec);
+  $("#tip").classList.remove("show");
+});
+document.addEventListener("dragover", (e) => {
+  const it = e.target.closest?.(".ritem");
+  document.querySelectorAll(".ritem .ins").forEach((x) => x.remove());
+  if (!dragSec || !it || it.dataset.sec === dragSec) return;
+  e.preventDefault();
+  const r = it.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+  it.insertAdjacentHTML("beforeend", `<i class="ins ${after ? "bot" : "top"}"></i>`);
+  it.dataset.after = after ? "1" : "0";
+});
+document.addEventListener("drop", (e) => {
+  const it = e.target.closest?.(".ritem");
+  if (!dragSec || !it) return;
+  e.preventDefault();
+  const order = ui.order.filter((x) => x !== dragSec);
+  const at = order.indexOf(it.dataset.sec) + (it.dataset.after === "1" ? 1 : 0);
+  order.splice(at, 0, dragSec); ui.order = order;
+  toast("Orden del raíl guardado en la sesión");
+});
+document.addEventListener("dragend", () => { dragSec = null; render(); });
+
+/* Ancho del panel con el asa */
+(function resizer() {
+  const h = $("#resize");
+  let start = null;
+  h.addEventListener("mousedown", (e) => { start = { x: e.clientX, w: $("#dock").offsetWidth }; h.classList.add("drag"); e.preventDefault(); });
+  h.addEventListener("dblclick", () => { ui.width = null; render(); });
+  document.addEventListener("mousemove", (e) => {
+    if (!start) return;
+    const fs = ui.fs, max = $("#window").offsetWidth * .35;
+    ui.width = Math.max(fs * 16, Math.min(max, start.w + (start.x - e.clientX)));
+    $("#dock").style.width = ui.width + "px";
+  });
+  document.addEventListener("mouseup", () => { if (start) { start = null; h.classList.remove("drag"); } });
+})();
+
+applyTheme(ui.theme);
+applyScenario("normal");
+</script>
+</body>
+</html>

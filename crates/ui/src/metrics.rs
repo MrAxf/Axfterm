@@ -191,35 +191,61 @@ impl UiMetrics {
         self.phys((self.unit() / 7.0).max(1.0))
     }
 
-    /// Ancho de las muestras de temas, hasta dos por fila si hay espacio.
+    /// Ancho de las muestras de temas: hasta tres por fila, las que quepan.
     pub fn settings_theme_card_width(self, available: Pixels) -> Pixels {
-        ((available - self.spacing_sm()) / 2.0)
-            .max(self.font_size * 12.0)
-            .min(self.font_size * 22.0)
-            .min(available.max(px(0.0)))
+        let gap = self.spacing_sm();
+        let min = self.font_size * 11.5;
+        let columns = (1..=3u8)
+            .rev()
+            .map(f32::from)
+            .find(|columns| min * *columns + gap * (*columns - 1.0) <= available)
+            .unwrap_or(1.0);
+        ((available - gap * (columns - 1.0)) / columns)
+            .floor()
+            .max(px(0.0))
     }
 
     /// Ancho del panel de ajustes, acotado al viewport.
     pub fn settings_width(self, viewport: Pixels) -> Pixels {
-        px(self.unit() * 54.0).min(viewport - self.spacing_xxl() * 2.0)
+        px(self.unit() * 58.0).min(viewport - self.spacing_xxl() * 2.0)
     }
 
     /// Alto del panel de ajustes: deja visible la barra de título y un
     /// margen inferior.
     pub fn settings_height(self, viewport: Pixels) -> Pixels {
-        px(self.unit() * 38.0)
+        px(self.unit() * 41.0)
             .min(viewport - self.titlebar_height() * 2.5 - self.spacing_xxl())
             .max(self.control_height_md() * 6.0)
     }
 
     /// Ancho del raíl de secciones del panel de ajustes.
     pub fn settings_rail_width(self) -> Pixels {
-        px(self.unit() * 11.0)
+        px(self.unit() * 12.5)
     }
 
-    /// Ancho de la columna de etiquetas de una fila de ajustes.
-    pub fn settings_label_width(self) -> Pixels {
+    /// Alto mínimo de una fila de ajuste.
+    pub fn settings_row_height(self) -> Pixels {
+        px(self.unit() * 2.9)
+    }
+
+    /// Ancho de un slider de ajuste con su valor.
+    pub fn settings_slider_width(self) -> Pixels {
+        px(self.unit() * 18.0)
+    }
+
+    /// Ancho de un selector de ajuste.
+    pub fn settings_select_width(self) -> Pixels {
         px(self.unit() * 15.0)
+    }
+
+    /// Ancho del buscador de la cabecera de ajustes.
+    pub fn settings_search_width(self) -> Pixels {
+        px(self.unit() * 18.0)
+    }
+
+    /// Ancho de la lista de cambios sin guardar.
+    pub fn settings_changes_width(self) -> Pixels {
+        px(self.unit() * 32.0)
     }
 
     /// Ancho de la paleta de comandos y búsqueda.
@@ -286,6 +312,26 @@ impl UiMetrics {
     /// Altura de una fila de la sidebar.
     pub fn row_height(self) -> Pixels {
         px(self.unit() * 1.75)
+    }
+
+    /// Altura de una fila de dos líneas del panel derecho.
+    pub fn dock_row_height(self) -> Pixels {
+        px(self.unit() * 3.0)
+    }
+
+    /// Cuadrado del icono de una fila de dos líneas del panel derecho.
+    pub fn dock_row_icon(self) -> Pixels {
+        px(self.unit() * 1.9)
+    }
+
+    /// Ancho de la pastilla con el número de un puerto (cinco cifras).
+    pub fn port_chip_width(self) -> Pixels {
+        px(self.unit() * 3.9)
+    }
+
+    /// Ancho máximo de la barra de estado de un stack.
+    pub fn stack_meter_width(self) -> Pixels {
+        px(self.unit() * 10.0)
     }
 
     /// Ancho visual de la sidebar a partir del valor guardado en sesión.

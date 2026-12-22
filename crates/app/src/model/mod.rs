@@ -34,7 +34,7 @@ use std::collections::{HashMap, HashSet};
 use axf_config::{Config, ConfigPaths, Profile};
 use axf_ui::gpui::{Context, EventEmitter};
 use axf_ui::theme::ThemeCatalog;
-use axf_workspace::{TabId, TerminalId, Workspace};
+use axf_workspace::{ProjectId, TabId, TerminalId, Workspace};
 
 use crate::history::HistoryStore;
 
@@ -94,6 +94,8 @@ pub(crate) enum ModelEvent {
     RevealPending,
     /// Abrir el panel Git con lo que tocó el agente de la pestaña.
     ShowAgentChanges(TabId),
+    /// Se ha releído el estado git del proyecto, haya cambiado o no.
+    GitRead(ProjectId),
     /// Volver a arrancar la terminal de la pestaña (botón «Reconectar»).
     RestartTab(TabId),
     /// `ssh` pide contraseña o passphrase: hay petición en `take_askpass`.

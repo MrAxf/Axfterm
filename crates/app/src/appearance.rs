@@ -1,7 +1,8 @@
 //! Apariencia: de `[ui]`/`[terminal]` y el catálogo de temas al estado
 //! global de `axf_ui` y al estilo de las terminales.
 
-use axf_config::{Config, TerminalConfig, parse_font_feature};
+use axf_config::{Config, CursorStyle, TerminalConfig, parse_font_feature};
+use axf_core::CursorShape;
 use axf_term_view::{SearchColors, TerminalStyle, terminal_font_features};
 use axf_ui::fonts;
 use axf_ui::gpui::{App, px};
@@ -76,6 +77,11 @@ pub(crate) fn terminal_style(cx: &App, terminal: &TerminalConfig) -> TerminalSty
         border: None,
         padding: state.metrics.spacing_md(),
         radius: state.metrics.radius_lg(),
+        cursor_shape: match terminal.cursor_style {
+            CursorStyle::Block => CursorShape::Block,
+            CursorStyle::Bar => CursorShape::Beam,
+            CursorStyle::Underline => CursorShape::Underline,
+        },
         cursor_blink: terminal.cursor_blink.then(|| state.metrics.cursor_blink()),
         scrollbar_width: (
             state.metrics.scrollbar_width(false),

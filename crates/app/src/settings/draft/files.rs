@@ -2,8 +2,8 @@
 
 use axf_config::FileRule;
 
+use super::form::{FormError, RuleForm};
 use super::{SettingsDraft, slugify};
-use crate::settings::rule_form::{RuleForm, parse_actions, parse_patterns};
 
 impl SettingsDraft {
     pub(crate) fn set_files_show_hidden(&mut self, show: bool) {
@@ -18,29 +18,46 @@ impl SettingsDraft {
         self.edit(|config| config.files.builtin_rules = enabled);
     }
 
-    /// Patrones de exclusión separados por comas.
-    pub(crate) fn set_files_exclude(&mut self, text: &str) {
-        let patterns = parse_patterns(text);
-        if patterns != self.config().files.exclude {
-            self.edit(|config| config.files.exclude = patterns);
+    /// Añade patrones de exclusión; los repetidos se ignoran.
+    pub(crate) fn add_files_exclude(&mut self, patterns: Vec<String>) {
+        self.edit(|config| {
+            for pattern in patterns {
+                if !config.files.exclude.contains(&pattern) {
+                    config.files.exclude.push(pattern);
+                }
+            }
+        });
+    }
+
+    pub(crate) fn remove_files_exclude(&mut self, index: usize) {
+        if index < self.config().files.exclude.len() {
+            self.edit(|config| {
+                config.files.exclude.remove(index);
+            });
         }
     }
 
-    /// Crea (`original = None`) o actualiza una regla. Devuelve su id.
+    /// Regla propia por id.
+    pub(crate) fn rule(&self, id: &str) -> Option<&FileRule> {
+        self.config().files.rules.iter().find(|rule| rule.id == id)
+    }
+
+    /// Crea (`original = None`) o actualiza una regla. Devuelve su id. Una
+    /// nueva va primera: es la más concreta y gana la primera que coincide.
     pub(crate) fn save_rule(
         &mut self,
         original: Option<&str>,
         form: &RuleForm,
-    ) -> Result<String, String> {
+    ) -> Result<String, FormError> {
+        form.check()?;
         let name = form.name.trim().to_owned();
-        if name.is_empty() {
-            return Err("Ponle un nombre a la regla.".into());
+        let mut actions = form.actions.clone();
+        let mut default_seen = false;
+        for action in &mut actions {
+            action.label = action.label.trim().to_owned();
+            action.command = action.command.trim().to_owned();
+            action.default = action.default && !std::mem::replace(&mut default_seen, true);
         }
-        let patterns = parse_patterns(&form.patterns);
-        if patterns.is_empty() {
-            return Err("Indica al menos un patrón, p. ej. docker-compose*.yml.".into());
-        }
-        let actions = parse_actions(&form.actions)?;
         let mut candidate = self.config().clone();
         let id = match original {
             Some(id) => {
@@ -51,18 +68,21 @@ impl SettingsDraft {
                     .find(|rule| rule.id == id)
                     .ok_or_else(|| format!("La regla «{id}» ya no existe."))?;
                 rule.name = name;
-                rule.patterns = patterns;
+                rule.patterns = form.patterns.clone();
                 rule.actions = actions;
                 id.to_owned()
             }
             None => {
                 let id = unique_rule_id(&candidate.files.rules, &slugify(&name));
-                candidate.files.rules.push(FileRule {
-                    id: id.clone(),
-                    name,
-                    patterns,
-                    actions,
-                });
+                candidate.files.rules.insert(
+                    0,
+                    FileRule {
+                        id: id.clone(),
+                        name,
+                        patterns: form.patterns.clone(),
+                        actions,
+                    },
+                );
                 id
             }
         };
@@ -71,33 +91,27 @@ impl SettingsDraft {
         Ok(id)
     }
 
-    /// Copia una regla (propia o integrada) al final de las reglas propias.
+    /// Copia una regla: una propia, justo debajo; una integrada, al final de
+    /// las propias.
     pub(crate) fn copy_rule(&mut self, rule: &FileRule, suffix: &str) -> Result<String, String> {
         let mut copy = rule.clone();
         copy.name = format!("{}{suffix}", rule.name);
         copy.id = unique_rule_id(&self.config().files.rules, &slugify(&copy.name));
+        let id = copy.id.clone();
         let mut candidate = self.config().clone();
-        candidate.files.rules.push(copy.clone());
+        let rules = &mut candidate.files.rules;
+        let index = rules
+            .iter()
+            .position(|own| own.id == rule.id)
+            .map_or(rules.len(), |index| index + 1);
+        rules.insert(index, copy);
         candidate.validate().map_err(|error| error.to_string())?;
         self.edit(|config| *config = candidate);
-        Ok(copy.id)
+        Ok(id)
     }
 
     pub(crate) fn delete_rule(&mut self, id: &str) {
         self.edit(|config| config.files.rules.retain(|rule| rule.id != id));
-    }
-
-    /// Mueve una regla arriba (`-1`) o abajo (`1`): el orden es la prioridad.
-    pub(crate) fn move_rule(&mut self, id: &str, delta: isize) {
-        let rules = &self.config().files.rules;
-        let Some(index) = rules.iter().position(|rule| rule.id == id) else {
-            return;
-        };
-        let target = index as isize + delta;
-        if target < 0 || target >= rules.len() as isize {
-            return;
-        }
-        self.edit(|config| config.files.rules.swap(index, target as usize));
     }
 }
 
@@ -115,18 +129,28 @@ fn unique_rule_id(rules: &[FileRule], base: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::changes::ListKind;
     use super::*;
-    use axf_config::Config;
+    use axf_config::{ActionCwd, Config, FileAction};
 
     fn draft() -> SettingsDraft {
         SettingsDraft::new(Config::default(), None)
     }
 
+    fn action(label: &str, default: bool) -> FileAction {
+        FileAction {
+            label: label.into(),
+            command: "docker compose -f {path} up -d".into(),
+            cwd: ActionCwd::FileDir,
+            default,
+        }
+    }
+
     fn form(name: &str) -> RuleForm {
         RuleForm {
             name: name.into(),
-            patterns: "docker-compose.prod.yml".into(),
-            actions: "* Levantar | docker compose -f {path} up -d".into(),
+            patterns: vec!["docker-compose.prod.yml".into()],
+            actions: vec![action("Levantar", true)],
         }
     }
 
@@ -139,17 +163,17 @@ mod tests {
             .save_rule(None, &form("Compose prod"))
             .expect("crea otra");
         assert_eq!(second, "compose-prod-2");
-        assert!(draft.is_dirty());
+        assert_eq!(draft.config().files.rules[0].id, second, "la nueva, arriba");
 
         let mut edited = form("Compose producción");
-        edited.actions = "Parar | docker compose -f {path} down".into();
+        edited.actions = vec![action("Parar", false)];
         draft.save_rule(Some(&first), &edited).expect("edita");
-        let rule = &draft.config().files.rules[0];
+        let rule = draft.rule(&first).expect("sigue");
         assert_eq!(rule.name, "Compose producción");
         assert_eq!(rule.actions[0].label, "Parar");
 
-        draft.move_rule(&second, -1);
-        assert_eq!(draft.config().files.rules[0].id, second);
+        draft.move_item(ListKind::Rules, &second, 1);
+        assert_eq!(draft.config().files.rules[1].id, second);
         draft.delete_rule(&second);
         assert_eq!(draft.config().files.rules.len(), 1);
     }
@@ -158,12 +182,22 @@ mod tests {
     fn invalid_forms_do_not_touch_the_draft() {
         let mut draft = draft();
         let mut bad = form("Mala");
-        bad.patterns = " , ".into();
+        bad.patterns.clear();
         assert!(draft.save_rule(None, &bad).is_err());
         let mut bad = form("Mala");
-        bad.actions = "sin separador".into();
+        bad.actions[0].label = "  ".into();
         assert!(draft.save_rule(None, &bad).is_err());
         assert!(!draft.is_dirty());
+    }
+
+    #[test]
+    fn only_one_action_is_the_default() {
+        let mut draft = draft();
+        let mut two = form("Dos");
+        two.actions.push(action("Parar", true));
+        let id = draft.save_rule(None, &two).expect("crea");
+        let rule = draft.rule(&id).expect("existe");
+        assert!(rule.actions[0].default && !rule.actions[1].default);
     }
 
     #[test]
@@ -178,9 +212,12 @@ mod tests {
     }
 
     #[test]
-    fn exclude_is_parsed_from_commas() {
+    fn excluded_patterns_are_added_once_and_removed() {
         let mut draft = draft();
-        draft.set_files_exclude("*.log, node_modules");
-        assert_eq!(draft.config().files.exclude, vec!["*.log", "node_modules"]);
+        draft.add_files_exclude(vec!["*.log".into(), "tmp".into(), "*.log".into()]);
+        assert_eq!(draft.config().files.exclude, vec!["*.log", "tmp"]);
+        draft.remove_files_exclude(0);
+        draft.remove_files_exclude(7);
+        assert_eq!(draft.config().files.exclude, vec!["tmp"]);
     }
 }

@@ -99,6 +99,25 @@ pub fn run_with_input(
     )
 }
 
+/// Como [`run`] o [`run_with_input`], sobre el archivo de índice `index` en
+/// lugar del del repo.
+pub fn run_with_index(
+    repo: &Repo,
+    index: &str,
+    args: &[&str],
+    input: Option<&str>,
+    timeout: Duration,
+) -> Result<Vec<u8>, GitError> {
+    let command = repo.command_with_index(args, Some(index));
+    finish(
+        repo,
+        match input {
+            Some(input) => wsl::run_with_input(command, input.as_bytes(), timeout),
+            None => wsl::run(command, timeout),
+        },
+    )
+}
+
 /// Ejecuta y devuelve stdout como texto.
 pub fn run_text(repo: &Repo, args: &[&str], timeout: Duration) -> Result<String, GitError> {
     run(repo, args, timeout).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())

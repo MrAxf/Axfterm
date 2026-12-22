@@ -1,6 +1,5 @@
 //! Pintado de la sidebar: cabecera (añadir proyecto y filtro) y filas.
 
-use axf_agents::AgentState;
 use axf_ui::components::PopupMenuExt as _;
 use axf_ui::components::{
     ControlSize, Icon, IconButton, IconSize, ListRow, SectionHeader, StatusDot, with_hand,
@@ -18,7 +17,7 @@ use axf_ui::{icons, theme};
 
 use super::SidebarView;
 use super::agent_card::AgentCard;
-use super::rows::{SidebarFilter, SidebarRow};
+use super::rows::{SidebarFilter, SidebarRow, urgent_dot};
 use super::shell_card::ShellCard;
 use crate::actions::{self, AddProject, RenameTab};
 use crate::model::CloseTarget;
@@ -202,8 +201,7 @@ impl SidebarView {
         let empty = *count == 0;
         // Plegado, solo avisa lo que pide mirar: un agente inactivo o parado
         // ya se ve al desplegar.
-        let urgent =
-            urgent.filter(|state| !matches!(state, AgentState::Idle | AgentState::Stopped));
+        let urgent = urgent_dot(*urgent);
         let trailing = match urgent.filter(|_| !*expanded) {
             Some(state) => StatusDot::new(tab_info::agent_status(state))
                 .plain()

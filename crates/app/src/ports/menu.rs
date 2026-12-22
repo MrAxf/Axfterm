@@ -3,12 +3,11 @@
 
 use axf_ui::components::{MenuEntry, PopupMenuExt as _};
 use axf_ui::gpui::component::menu::PopupMenu;
-use axf_ui::gpui::{
-    App, Context, DismissEvent, Focusable as _, Pixels, Point, WeakEntity, Window, point,
-};
-use axf_ui::{icons, theme};
+use axf_ui::gpui::{Context, DismissEvent, Focusable as _, WeakEntity, Window};
+use axf_ui::icons;
 
 use super::{KeyboardMenu, PortRow, PortsView, RowAction};
+use crate::right_dock::parts;
 
 /// Entrada del menú: `(etiqueta, atajo, icono, acción, activa)`; `None` es
 /// un separador.
@@ -37,13 +36,23 @@ fn entries(row: &PortRow) -> Vec<Entry> {
             icons::DUPLICATE,
             RowAction::CopyUrl,
         ),
-        item(
+    ];
+    if row.entry.pid != 0 {
+        list.push(item(
             "Copiar PID".to_owned(),
             None,
             icons::DUPLICATE,
             RowAction::CopyPid,
-        ),
-    ];
+        ));
+    }
+    if row.container.is_some() {
+        list.push(item(
+            "Ver logs del contenedor".to_owned(),
+            None,
+            icons::FILE_TEXT,
+            RowAction::Logs,
+        ));
+    }
     if row.owner.is_some_and(|owner| owner.tab.is_some()) {
         list.push(item(
             "Ir a la terminal".to_owned(),
@@ -53,12 +62,19 @@ fn entries(row: &PortRow) -> Vec<Entry> {
         ));
     }
     list.push(None);
-    let (kill, keys) = match row.relay {
-        Some(relay) => (
+    let (kill, keys) = match (&row.container, row.relay) {
+        (Some(container), _) => (
+            format!(
+                "Publicado por {}: detenlo desde Contenedores",
+                container.runtime
+            ),
+            None,
+        ),
+        (None, Some(relay)) => (
             format!("Reenviado por {relay}: ciérralo desde su origen"),
             None,
         ),
-        None => (format!("Cerrar «{}»…", row.name), Some("Supr")),
+        (None, None) => (format!("Cerrar «{}»…", row.name), Some("Supr")),
     };
     list.push(Some((
         kill,
@@ -100,7 +116,9 @@ impl PortsView {
         let (Some(index), Some(row)) = (self.cursor_index(), self.cursor_row()) else {
             return;
         };
-        let position = self.row_position(index, cx);
+        let Some(position) = parts::row_anchor(&self.scroll, index, cx) else {
+            return;
+        };
         let weak = cx.entity().downgrade();
         let view = PopupMenu::build(window, cx, |menu, _, _| {
             build(menu, weak.clone(), row.clone())
@@ -118,17 +136,6 @@ impl PortsView {
             _subscription: subscription,
         });
         cx.notify();
-    }
-
-    /// Esquina inferior izquierda de una fila en coordenadas de ventana.
-    fn row_position(&self, index: usize, cx: &App) -> Point<Pixels> {
-        let metrics = theme::metrics(cx);
-        let state = self.scroll.0.borrow();
-        let bounds = state.base_handle.bounds();
-        let offset = state.base_handle.offset();
-        let y = bounds.origin.y + offset.y + metrics.row_height() * (index as f32 + 1.0);
-        let y = y.clamp(bounds.origin.y, bounds.origin.y + bounds.size.height);
-        point(bounds.origin.x + metrics.list_indent(), y)
     }
 }
 
@@ -154,6 +161,9 @@ mod tests {
             }),
             relay,
             distro: None,
+            container: None,
+            tab_title: None,
+            project_name: None,
         }
     }
 

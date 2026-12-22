@@ -84,7 +84,7 @@ pub(super) fn build(
     }
     let insert = model.clone();
     let insert_rel = rel.clone();
-    menu = menu.entry(
+    menu = menu.section("Ruta").entry(
         MenuEntry::new("Insertar ruta en la terminal")
             .icon(icons::TERMINAL_PROMPT)
             .keys("Ctrl+Enter")
@@ -148,7 +148,7 @@ pub(super) fn build(
 impl ExplorerView {
     /// Abre el menú de la fila seleccionada junto a ella (Shift+F10 / Menú).
     pub(super) fn open_keyboard_menu(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let (Some(project), Some(row)) = (self.project, self.cursor_row()) else {
+        let (Some(project), Some(row)) = (self.project, self.cursor_row(cx)) else {
             return;
         };
         let model = self.model.clone();

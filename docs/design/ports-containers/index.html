@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axfterm · prototipo de Puertos y Contenedores</title>
+<style>
+/* Tokens: copiados de docs/design/right-dock/index.html (mismos nombres y
+   derivaciones que crates/ui/src/theme/tokens.rs y metrics.rs). */
+:root {
+  --fs: 13px;
+  --s0: calc(var(--fs) * .125);
+  --s1: calc(var(--fs) * .25);
+  --s2: calc(var(--fs) * .5);
+  --s3: calc(var(--fs) * .75);
+  --s4: var(--fs);
+  --s5: calc(var(--fs) * 1.5);
+  --r-sm: calc(var(--fs) * .375);
+  --r-md: calc(var(--fs) * .55);
+  --r-lg: calc(var(--fs) * .8);
+  --ctl-xs: calc(var(--fs) * 1.55);
+  --ctl-sm: calc(var(--fs) * 1.95);
+  --ctl-md: calc(var(--fs) * 2.4);
+  --icon: calc(var(--fs) * 1.1);
+  --sidebar-w: calc(var(--fs) * 17);
+  /* Panel derecho: 280 px en la base de 14 px → unit × 20; raíl unit × 3 */
+  --dock-w: calc(var(--fs) * 21.5);
+  --rail-w: calc(var(--fs) * 3.1);
+  --rail-btn: calc(var(--fs) * 2.3);
+  --tree-row: calc(var(--fs) * 1.85);
+  --indent: calc(var(--fs) * 1.05);
+
+  --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+}
+:root[data-dark="1"] {
+  --chrome: color-mix(in srgb, var(--bg) 70%, #000);
+  --side: color-mix(in srgb, var(--bg) 96.5%, var(--text));
+  --shadow: rgb(0 0 0 / .47);
+  --well: color-mix(in srgb, var(--bg) 82%, #000);
+}
+:root[data-dark="0"] {
+  --chrome: color-mix(in srgb, var(--bg) 92.5%, var(--muted));
+  --side: color-mix(in srgb, var(--chrome) 40%, var(--bg));
+  --shadow: rgb(0 0 0 / .14);
+  --well: color-mix(in srgb, var(--surface) 70%, var(--bg));
+}
+:root {
+  --card: color-mix(in srgb, var(--side) 95%, var(--text));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-muted: color-mix(in srgb, var(--accent) 45%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 22%, transparent);
+  --divider: color-mix(in srgb, var(--text) 7%, transparent);
+  --ghost-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --ghost-active: color-mix(in srgb, var(--text) 13%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 15%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 13%, transparent);
+  /* tokens.rs: git_* derivan de success/warning/danger */
+  --git-added: var(--success);
+  --git-modified: var(--warning);
+  --git-deleted: var(--danger);
+  --git-conflict: color-mix(in srgb, var(--danger) 65%, var(--warning));
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 400 var(--fs)/1.35 var(--ui-font);
+  color: var(--text); background: #10151b;
+  display: flex; gap: var(--s5); padding: var(--s5);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { display: block; flex-shrink: 0; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+kbd {
+  font: 500 calc(var(--fs) * .78)/1 var(--ui-font); color: var(--muted);
+  padding: var(--s0) var(--s1); border-radius: var(--r-sm);
+  background: var(--divider); border: 1px solid var(--divider); white-space: nowrap;
+}
+
+/* ---------- Ventana de referencia ---------- */
+.window {
+  position: relative; flex: 1; min-width: 0; max-width: 1320px; height: min(860px, calc(100vh - 2 * var(--s5)));
+  display: flex; flex-direction: column;
+  background: var(--chrome); border-radius: var(--r-lg);
+  box-shadow: 0 20px 60px var(--shadow), 0 0 0 1px var(--divider); overflow: hidden;
+}
+.titlebar { height: var(--ctl-md); display: flex; align-items: center; padding: 0 var(--s3); gap: var(--s2); color: var(--subtle); font-size: calc(var(--fs) * .9); flex-shrink: 0; }
+.titlebar b { color: var(--muted); font-weight: 600; }
+.body { flex: 1; min-height: 0; display: flex; gap: var(--s1); padding: 0 0 var(--s1) var(--s1); }
+.sidebar { width: var(--sidebar-w); flex-shrink: 0; background: var(--side); border-radius: var(--r-lg); padding: var(--s3) var(--s2); display: flex; flex-direction: column; gap: var(--s1); }
+.shead { padding: 0 var(--s2) var(--s2); font-weight: 600; color: var(--muted); }
+.prow { display: flex; align-items: center; gap: var(--s2); height: var(--ctl-md); padding: 0 var(--s3); border-radius: var(--r-lg); color: var(--muted); border: 1px solid transparent; }
+.prow b { font-weight: 600; color: var(--text); }
+.prow.current { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.prow.current svg { color: var(--accent); }
+.pane { flex: 1; min-width: 0; background: var(--bg); border-radius: var(--r-lg); border: 1px solid var(--divider); padding: var(--s3) var(--s4); font: 400 calc(var(--fs) * 1.02)/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); overflow: hidden; }
+.pane.focused { border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.pane .p { color: var(--accent); }
+.pane .ins { color: var(--text); background: var(--accent-soft); border-radius: 3px; }
+
+/* ---------- Panel derecho: tarjeta ---------- */
+.dock {
+  position: relative; flex-shrink: 0; width: var(--dock-w); min-width: calc(var(--fs) * 16); max-width: 35%;
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--side); border-radius: var(--r-lg);
+}
+.dock[hidden] { display: none; }
+/* Asa de ancho: invisible hasta el hover */
+.resize { position: absolute; left: -5px; top: var(--s4); bottom: var(--s4); width: 9px; cursor: col-resize; z-index: 3; display: flex; justify-content: center; }
+.resize::after { content: ""; width: 3px; border-radius: 999px; background: var(--accent); opacity: 0; transition: opacity .12s; }
+.resize:hover::after, .resize.drag::after { opacity: .9; }
+
+/* Cabecera común de sección */
+.dhead { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s2) var(--s2) var(--s3); }
+.badge-ico { flex-shrink: 0; width: var(--ctl-md); height: var(--ctl-md); border-radius: var(--r-md); display: grid; place-items: center; background: var(--accent-soft); border: 1px solid var(--accent-muted); color: var(--accent); }
+.dtitle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dtitle b { font-weight: 600; font-size: calc(var(--fs) * 1.05); }
+.dsub { display: flex; align-items: center; gap: var(--s1); min-width: 0; color: var(--subtle); font-size: calc(var(--fs) * .85); white-space: nowrap; }
+.dsub .proj { color: var(--muted); font-weight: 600; }
+.dsub .path { overflow: hidden; text-overflow: ellipsis; font: calc(var(--fs) * .8) var(--mono); }
+.loc { display: inline-flex; align-items: center; gap: 2px; padding: 0 var(--s1); border-radius: 999px; background: var(--ghost-hover); color: var(--muted); font-size: calc(var(--fs) * .75); flex-shrink: 0; }
+.dactions { display: flex; gap: 1px; flex-shrink: 0; }
+.ib { width: var(--ctl-sm); height: var(--ctl-sm); border-radius: var(--r-md); display: grid; place-items: center; color: var(--muted); }
+.ib:hover { background: var(--ghost-hover); color: var(--text); }
+.ib:active { background: var(--ghost-active); }
+.ib.on { background: var(--accent-soft); color: var(--accent); }
+
+/* Barra de filtro */
+.fbar { display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s2) var(--s2); }
+.field { flex: 1; min-width: 0; height: var(--ctl-sm); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s1) 0 var(--s2); border-radius: var(--r-md); background: var(--well); border: 1px solid var(--divider); color: var(--subtle); }
+.field.focus { border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); color: var(--muted); }
+.field input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; color: var(--text); font: inherit; }
+.field input::placeholder { color: var(--subtle); }
+.field .clear { width: calc(var(--fs) * 1.3); height: calc(var(--fs) * 1.3); border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+.field .clear:hover { background: var(--ghost-hover); color: var(--text); }
+.pill { height: var(--ctl-sm); display: inline-flex; align-items: center; gap: var(--s1); padding: 0 var(--s2); border-radius: 999px; border: 1px solid var(--divider); color: var(--muted); white-space: nowrap; font-size: calc(var(--fs) * .88); flex-shrink: 0; }
+.pill:hover { background: var(--ghost-hover); color: var(--text); }
+.pill .n { font-size: calc(var(--fs) * .78); color: var(--git-modified); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pill.on { background: var(--accent-soft); border-color: var(--accent-muted); color: var(--text); font-weight: 600; }
+
+/* Árbol */
+.tree { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s1) var(--s2) var(--s2); display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: var(--border) transparent; outline: none; }
+.row { position: relative; flex-shrink: 0; height: var(--tree-row); display: flex; align-items: center; padding-right: var(--s1); border-radius: var(--r-md); border: 1px solid transparent; color: var(--text); cursor: default; user-select: none; }
+.row:hover { background: var(--ghost-hover); }
+.row.sel { background: var(--ghost-active); }
+.tree.focus .row.sel { background: var(--card); border-color: var(--accent-muted); box-shadow: 0 0 0 2px var(--glow); z-index: 1; }
+.row.drop { outline: 1px dashed var(--accent-muted); outline-offset: -1px; }
+.g { align-self: stretch; width: var(--indent); flex-shrink: 0; position: relative; }
+.g::before { content: ""; position: absolute; left: calc(var(--indent) / 2 + 1px); top: 0; bottom: 0; width: 1px; background: var(--divider); }
+.g.hot::before { background: var(--accent-muted); }
+.chev { width: var(--indent); height: 100%; flex-shrink: 0; display: grid; place-items: center; color: var(--subtle); }
+.chev svg { transition: transform .12s; }
+.chev.open svg { transform: rotate(90deg); }
+.row .fi { width: var(--icon); display: grid; place-items: center; margin-right: var(--s2); color: var(--muted); flex-shrink: 0; }
+.row .fi.dir { color: var(--accent); }
+.row .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .nm mark { background: var(--warning-soft); color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px var(--warning-soft); }
+.row .nm .lnk { color: var(--subtle); font-size: calc(var(--fs) * .82); margin-left: var(--s1); }
+.row.dim .nm, .row.dim .fi { opacity: .55; }
+.row.ignored .nm { color: var(--subtle); }
+.row .acts { display: none; gap: 1px; margin-left: var(--s1); }
+.row:hover .acts, .row.sel .acts { display: flex; }
+.row .acts button { width: var(--ctl-xs); height: var(--ctl-xs); border-radius: var(--r-sm); display: grid; place-items: center; color: var(--muted); }
+.row .acts button:hover { background: var(--ghost-active); color: var(--text); }
+.gb { min-width: calc(var(--fs) * 1.3); height: calc(var(--fs) * 1.3); padding: 0 3px; margin-left: var(--s1); border-radius: var(--r-sm); display: grid; place-items: center; font: 700 calc(var(--fs) * .72)/1 var(--mono); color: currentColor; background: color-mix(in srgb, currentColor 14%, transparent); flex-shrink: 0; }
+.gdot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin: 0 calc(var(--fs) * .35) 0 var(--s2); flex-shrink: 0; }
+.c-A, .c-U { color: var(--git-added); } .c-M, .c-R { color: var(--git-modified); } .c-D { color: var(--git-deleted); } .c-C { color: var(--git-conflict); }
+.row .nm.c-A, .row .nm.c-U, .row .nm.c-M, .row .nm.c-R, .row .nm.c-D, .row .nm.c-C { font-weight: 500; }
+
+/* Esqueleto de carga */
+.sk { height: var(--tree-row); display: flex; align-items: center; gap: var(--s2); padding-left: var(--s1); flex-shrink: 0; }
+.sk i { height: calc(var(--fs) * .7); border-radius: 999px; background: var(--ghost-hover); animation: shimmer 1.3s ease-in-out infinite; }
+.sk i:first-child { width: var(--icon); }
+@keyframes shimmer { 50% { opacity: .45; } }
+
+/* Vacíos */
+.empty { flex: 1; padding: var(--s5) var(--s4); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s2); text-align: center; color: var(--muted); }
+.empty .ring { width: calc(var(--ctl-md) * 1.25); height: calc(var(--ctl-md) * 1.25); border-radius: 50%; display: grid; place-items: center; background: var(--ghost-hover); color: var(--subtle); margin-bottom: var(--s1); }
+.empty .ring.danger { background: var(--danger-soft); color: var(--danger); }
+.empty b { color: var(--text); font-weight: 600; }
+.empty small { color: var(--subtle); font-size: calc(var(--fs) * .85); max-width: 26ch; }
+.empty code { font: calc(var(--fs) * .8) var(--mono); color: var(--muted); background: var(--well); padding: var(--s1) var(--s2); border-radius: var(--r-sm); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn { height: var(--ctl-sm); padding: 0 var(--s3); border-radius: var(--r-md); border: 1px solid var(--border); background: var(--raised); color: var(--text); font-weight: 600; display: inline-flex; align-items: center; gap: var(--s2); margin-top: var(--s2); }
+.btn:hover { border-color: var(--border-strong); }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Pie */
+.dfoot { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3) var(--s2); min-height: var(--ctl-sm); color: var(--subtle); font-size: calc(var(--fs) * .8); }
+.dfoot .where { flex: 1; min-width: 0; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.dfoot .hint { display: inline-flex; align-items: center; gap: var(--s1); white-space: nowrap; }
+
+/* ---------- Raíl ---------- */
+.rail { width: var(--rail-w); flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: var(--s1); padding: var(--s1) 0; }
+.rsep { width: calc(var(--rail-btn) * .55); height: 1px; background: var(--divider); margin: var(--s0) 0; }
+.rsecs { display: flex; flex-direction: column; align-items: center; gap: var(--s1); width: 100%; }
+.ritem { position: relative; display: flex; justify-content: center; width: 100%; }
+.rb { position: relative; width: var(--rail-btn); height: var(--rail-btn); border-radius: var(--r-md); display: grid; place-items: center; color: var(--muted); border: 1px solid transparent; }
+.rb:hover { background: var(--ghost-hover); color: var(--text); }
+.rb.on { background: var(--card); color: var(--accent); border-color: var(--accent-muted); box-shadow: 0 0 0 3px var(--glow); }
+.rb .rdot { position: absolute; right: 2px; top: 2px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--chrome); box-sizing: content-box; }
+.rb .rnum { position: absolute; right: -4px; top: -3px; min-width: calc(var(--fs) * 1.1); height: calc(var(--fs) * 1.1); padding: 0 3px; border-radius: 999px; display: grid; place-items: center; font: 700 calc(var(--fs) * .66)/1 var(--ui-font); color: var(--bg); background: var(--git-modified); border: 2px solid var(--chrome); box-sizing: content-box; }
+.rb.on .rdot, .rb.on .rnum { border-color: var(--chrome); }
+.ritem.dragging { opacity: .35; }
+.ritem .ins { position: absolute; left: calc(var(--s1) + 2px); right: calc(var(--s1) + 2px); height: 3px; border-radius: 999px; background: var(--accent); }
+.ritem .ins.top { top: calc(var(--s1) * -1 + -1px); }
+.ritem .ins.bot { bottom: calc(var(--s1) * -1 + -1px); }
+
+/* ---------- Tooltip y menú ---------- */
+.tip { position: absolute; z-index: 40; display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s2); border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border); box-shadow: 0 6px 18px var(--shadow); font-size: calc(var(--fs) * .88); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; }
+.tip.show { opacity: 1; }
+.menu { position: absolute; z-index: 30; min-width: calc(var(--fs) * 18); padding: var(--s1); border-radius: var(--r-lg); background: var(--raised); border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent); box-shadow: 0 16px 40px var(--shadow), 0 2px 6px var(--shadow); display: flex; flex-direction: column; gap: 1px; animation: reveal .12s ease-out; }
+@keyframes reveal { from { opacity: 0; transform: translateY(4px) scale(.99); } }
+.menu .ms { padding: var(--s2) var(--s2) var(--s1); color: var(--subtle); font-size: calc(var(--fs) * .74); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; display: flex; gap: var(--s2); align-items: center; }
+.menu .ms span { text-transform: none; letter-spacing: 0; font-weight: 500; font-family: var(--mono); }
+.menu .mi { height: var(--ctl-sm); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); border-radius: var(--r-md); text-align: left; border: 1px solid transparent; }
+.menu .mi svg { color: var(--muted); }
+.menu .mi span { flex: 1; }
+.menu .mi.sel { background: var(--accent-soft); border-color: var(--accent-muted); }
+.menu .mi.sel svg { color: var(--accent); }
+.menu .mi .def { font-style: normal; font-size: calc(var(--fs) * .72); color: var(--accent); padding: 0 var(--s1); border-radius: 999px; background: var(--accent-soft); flex: none; }
+.menu hr { border: 0; height: 1px; background: var(--divider); margin: var(--s1) var(--s1); }
+
+.toast { position: absolute; left: 50%; bottom: var(--s5); transform: translateX(-50%); padding: var(--s2) var(--s4); border-radius: 999px; background: var(--raised); border: 1px solid var(--border); box-shadow: 0 8px 24px var(--shadow); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; white-space: nowrap; }
+.toast.show { opacity: 1; }
+
+/* ---------- Notas ---------- */
+.notes { width: 300px; flex-shrink: 0; color: #c9d1d9; font-size: 13px; line-height: 1.5; overflow-y: auto; height: min(860px, calc(100vh - 48px)); }
+.notes h1 { font-size: 15px; margin: 0 0 4px; color: #fff; }
+.notes h2 { font-size: 13px; margin: 18px 0 6px; color: #fff; }
+.notes p, .notes li { color: #aab4c0; margin: 0 0 6px; }
+.notes ul { padding-left: 18px; margin: 0; }
+.notes .seg { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.notes .seg button { padding: 4px 10px; border-radius: 999px; border: 1px solid #3a4452; color: #c9d1d9; font-size: 12px; }
+.notes .seg button[aria-pressed="true"] { background: #e1efff; color: #111a24; border-color: #e1efff; }
+.notes .lbl { margin-top: 12px; color: #fff; font-weight: 600; }
+.notes kbd { color: #c9d1d9; background: #ffffff14; border-color: #ffffff1a; font-size: 11px; }
+.notes code { color: #e1efff; }
+.notes .old { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: #0b0f14; color: #7e8a97; font: 11px/1.4 var(--mono); white-space: pre; overflow-x: auto; }
+
+@media (max-width: 900px) { body { flex-direction: column; } .notes { width: auto; height: auto; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Piezas comunes (de git-panel) */
+:root {
+  --veil: rgb(0 0 0 / .45);
+  --danger-muted: color-mix(in srgb, var(--danger) 40%, transparent);
+  --danger-glow: color-mix(in srgb, var(--danger) 20%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 13%, transparent);
+  --info-soft: color-mix(in srgb, var(--info) 13%, transparent);
+  --dlg-w: calc(var(--fs) * 42);
+}
+:root[data-dark="0"] { --veil: rgb(20 24 30 / .28); }
+.notes { width: 320px; }
+.spin { animation: spin 1s linear infinite; }
+.btn { margin: 0; justify-content: center; white-space: nowrap; flex-shrink: 0; font-weight: 500; border-color: transparent; background: var(--ghost-hover); }
+.btn:hover { background: var(--ghost-active); border-color: transparent; }
+.btn.ghost { background: none; color: var(--muted); }
+.btn.ghost:hover { background: var(--ghost-hover); color: var(--text); }
+.btn.primary { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.primary kbd { color: inherit; background: color-mix(in srgb, var(--accent-text) 14%, transparent); border-color: transparent; }
+.btn.danger { background: var(--danger); color: var(--bg); font-weight: 600; }
+.btn[disabled] { opacity: .45; cursor: default; filter: none; }
+.empty .btn { margin-top: var(--s2); }
+.btn .n { min-width: calc(var(--fs) * 1.3); padding: 1px var(--s1); border-radius: 999px; font-size: calc(var(--fs) * .78); line-height: 1.3; text-align: center; background: color-mix(in srgb, currentColor 16%, transparent); font-variant-numeric: tabular-nums; }
+
+
+/* ==================== Puertos y Contenedores ==================== */
+:root { --row2: calc(var(--fs) * 3.15); --chip-w: calc(var(--fs) * 4.1); }
+.tag { display: inline-flex; align-items: center; gap: 3px; padding: 1px var(--s2); border-radius: 999px; font-size: calc(var(--fs) * .76); font-weight: 600; line-height: 1.35; background: var(--ghost-hover); color: var(--muted); white-space: nowrap; flex-shrink: 0; }
+.tag > span { overflow: hidden; text-overflow: ellipsis; }
+.tag.shrink { flex-shrink: 1; min-width: calc(var(--fs) * 2.6); max-width: calc(var(--fs) * 9); }
+.tag.info { background: var(--info-soft); color: var(--info); }
+.tag.warning { background: var(--warning-soft); color: var(--warning); }
+.tag.danger { background: var(--danger-soft); color: var(--danger); }
+.tag.mono { font-family: var(--mono); font-weight: 500; }
+.cnt { min-width: calc(var(--fs) * 1.4); padding: 1px var(--s1); border-radius: 999px; background: var(--ghost-hover); color: var(--muted); font-size: calc(var(--fs) * .78); font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+.dsub { overflow: hidden; }
+
+/* Filtro y alcance: en una línea si caben, en dos si no */
+.fbar { flex-wrap: wrap; flex-shrink: 0; }
+.fbar .field { flex: 1 1 calc(var(--fs) * 11); }
+.scope { flex: 1 0 auto; height: var(--ctl-sm); display: flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--well); border: 1px solid var(--divider); }
+.scope button { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--s1); padding: 0 var(--s2); border-radius: var(--r-sm); color: var(--muted); font-size: calc(var(--fs) * .88); }
+.scope button:hover { color: var(--text); background: var(--ghost-hover); }
+.scope button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent-muted); }
+.scope i { font-style: normal; font-size: calc(var(--fs) * .78); color: var(--subtle); font-variant-numeric: tabular-nums; }
+.scope [aria-pressed="true"] i { color: var(--accent); }
+
+/* Filas de dos líneas */
+.tree { padding-top: 3px; gap: 1px; }
+.row.two { height: var(--row2); gap: var(--s2); padding: 0 var(--s2) 0 var(--s1); }
+.row .body2 { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.row .l1, .row .l2 { display: flex; align-items: center; gap: var(--s1); min-width: 0; white-space: nowrap; }
+.row .l1 b { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.row.ours .l1 b { font-weight: 600; }
+.row .l2 { color: var(--subtle); font-size: calc(var(--fs) * .84); }
+.row .l2 .m { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.row .l2 .img { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: .95em; }
+.row .l2 .dot { flex-shrink: 0; }
+.row mark { background: var(--warning-soft); color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px var(--warning-soft); }
+.row.dim .l1 b, .row.dim .ibox, .row.dim .chip { opacity: .6; }
+.row .acts { margin-left: 0; flex-shrink: 0; }
+.row.sel:not(:hover) .acts { display: none; }
+.row:hover .tags { display: none; }
+.tags { display: flex; align-items: center; gap: var(--s1); min-width: 0; flex: 0 1 auto; }
+.link { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); border-radius: var(--r-sm); padding: 0 2px; }
+.link span { overflow: hidden; text-overflow: ellipsis; }
+.link:hover { color: var(--accent); background: var(--accent-soft); }
+
+/* Puerto como dato principal */
+.chip { width: var(--chip-w); height: calc(var(--fs) * 1.95); flex-shrink: 0; display: grid; place-items: center; border-radius: var(--r-md); background: var(--well); border: 1px solid var(--divider); font: 600 calc(var(--fs) * .98)/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.row.ours .chip { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+
+/* Contenedor: icono con el estado en la esquina */
+.ibox { position: relative; width: calc(var(--fs) * 1.95); height: calc(var(--fs) * 1.95); flex-shrink: 0; display: grid; place-items: center; border-radius: var(--r-md); background: var(--well); border: 1px solid var(--divider); color: var(--muted); }
+.ibox::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--c); border: 2px solid var(--side); box-sizing: content-box; }
+.ibox.busy::after { display: none; }
+.s-run { --c: var(--success); } .s-pause { --c: var(--warning); } .s-fail { --c: var(--danger); } .s-off { --c: var(--subtle); } .s-busy { --c: var(--accent); }
+.state { color: var(--c); flex-shrink: 0; } .s-run .state, .s-off .state { color: var(--muted); }
+.row .g { margin: -1px calc(var(--s1) * -1) -1px 0; }
+.row .g::before { top: -1px; bottom: -1px; }
+
+/* Grupos y stacks */
+.row.grp { height: var(--ctl-md); gap: var(--s1); padding-right: var(--s2); margin-top: var(--s0); }
+.row.grp > svg { color: var(--muted); }
+.row.grp .nm { flex: 0 1 auto; font-weight: 600; } .row.grp .sp { flex: 1; }
+.row.grp.plain .nm { color: var(--muted); font-size: calc(var(--fs) * .92); }
+.chev { width: calc(var(--fs) * 1.15); }
+
+/* Tarjeta de Compose */
+.compose { margin: 0 var(--s2) var(--s2); padding: var(--s2) var(--s2) var(--s2) var(--s3); display: flex; align-items: center; gap: var(--s2); border-radius: var(--r-lg); background: var(--card); border: 1px solid var(--divider); flex-shrink: 0; }
+.compose > svg { color: var(--accent); }
+.compose .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.compose b { font: 600 calc(var(--fs) * .94)/1.3 var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.compose small { color: var(--subtle); font-size: calc(var(--fs) * .84); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meter { display: flex; gap: 2px; max-width: calc(var(--fs) * 10); } .meter i { flex: 1; height: 3px; border-radius: 999px; background: var(--c); } .meter .s-off { opacity: .45; }
+
+/* Confirmación */
+.confirm { margin: 0 var(--s2) var(--s2); padding: var(--s3); border-radius: var(--r-lg); background: var(--danger-soft); border: 1px solid var(--danger-muted); display: flex; flex-direction: column; gap: var(--s3); flex-shrink: 0; font-size: calc(var(--fs) * .92); }
+.confirm p { margin: 0; display: flex; gap: var(--s2); } .confirm p svg { color: var(--danger); margin-top: 1px; }
+.confirm code { display: block; margin-top: 2px; font: calc(var(--fs) * .88) var(--mono); overflow-wrap: anywhere; }
+.confirm small { display: block; color: var(--muted); font-size: calc(var(--fs) * .88); margin-top: 3px; }
+.confirm .line { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s1); }
+.sk.two { height: var(--row2); } .sk.two i:first-child { width: var(--chip-w); height: calc(var(--fs) * 1.95); border-radius: var(--r-md); }
+.menu .mi[disabled] { opacity: .5; cursor: default; } .menu .mi span { white-space: nowrap; }
+.empty small { overflow-wrap: anywhere; } .empty .btn { max-width: 100%; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2 13.5 13.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.6-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v5.5c0 .8-.7 1.5-1.5 1.5h-9C2.6 13 2 12.3 2 11.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 16 16"><path d="M2 11.5v-7C2 3.7 2.6 3 3.5 3h3L8 4.5h4c.8 0 1.5.7 1.5 1.5v1M2 11.5 3.6 7.6c.2-.4.6-.6 1-.6h9.2c.6 0 1 .6.8 1.1l-1.3 3.8c-.2.4-.6.7-1 .7H3c-.6 0-1-.5-1-1.1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z M9 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-file-text" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z M9 2.5v3h3M6 8.5h4M6 10.8h4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-file-code" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z M9 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M7 8.3 5.8 9.6 7 10.9M9 8.3l1.2 1.3L9 10.9" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-braces" viewBox="0 0 16 16"><path d="M6 3c-1.5 0-1.5 1-1.5 2.2S4.3 7.6 3 8c1.3.4 1.5 1.6 1.5 2.8S4.5 13 6 13M10 3c1.5 0 1.5 1 1.5 2.2s.2 2.4 1.5 2.8c-1.3.4-1.5 1.6-1.5 2.8S11.5 13 10 13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 7V5.3a2.5 2.5 0 0 1 5 0V7" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-image" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="6" cy="6.5" r="1.1" fill="currentColor"/><path d="M3 11.5l3.2-3 2.3 2 1.8-1.5 2.7 2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-file-term" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z M9 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 8.3l1.4 1.2L6 10.7M8.2 11h1.8" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-rust" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.3" fill="none" stroke="#DEA584" stroke-width="1.3" stroke-dasharray="2 1.1"/><path d="M5.8 10.5V5.6h2.6a1.4 1.4 0 0 1 0 2.8H5.8m2.6 0 1.8 2.1" fill="none" stroke="#DEA584" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pwsh-f" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="#2a5ea8"/><path d="M5 6.2 7.6 8 5 9.8M8.6 10.2h2.6" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-git" viewBox="0 0 16 16"><circle cx="5" cy="4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="12" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11" cy="6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 5.6v4.8M11 7.6c0 2-2 2.4-4.6 3.4" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-box" viewBox="0 0 16 16"><path d="M8 2 13.5 5v6L8 14 2.5 11V5zM2.5 5 8 8l5.5-3M8 8v6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pkg" viewBox="0 0 16 16"><path d="M2.5 5.5 8 3l5.5 2.5v5L8 13l-5.5-2.5zM2.5 5.5 8 8l5.5-2.5M8 8v5M5.2 4.2l5.5 2.6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 16 16"><path d="M6 2v3M10 2v3M4.5 5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11v3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-tree" viewBox="0 0 16 16"><rect x="2" y="2.5" width="4.5" height="3.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="6.5" width="5" height="3" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="11" width="5" height="3" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 6v6.5H9M4.2 8H9" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 16 16"><circle cx="3.8" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="12.2" cy="8" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-restart" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.8v2.6h2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-collapse" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 8h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-target" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-dock-hide" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10 3v10M6.5 6.3 8.2 8l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-dock-show" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10 3v10M7.8 6.3 6.1 8l1.7 1.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-term" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.8 6.5 6.8 8l-2 1.5M8.5 10h2.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-prompt" viewBox="0 0 16 16"><path d="M3 4.5 6.5 8 3 11.5M8 12h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 16 16"><path d="M9 3h4v4M13 3 7.5 8.5M11.5 9.5V12c0 .8-.7 1.5-1.5 1.5H4c-.8 0-1.5-.7-1.5-1.5V6c0-.8.7-1.5 1.5-1.5h2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 3.5v-.3c0-.6-.5-1.2-1.2-1.2H3.7c-.7 0-1.2.5-1.2 1.2v5.6c0 .7.5 1.2 1.2 1.2H4" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3.5v9l7.5-4.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-reveal" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.6-1.5 1.5-1.5h3l1.5 1.5h4.5c.8 0 1.5.7 1.5 1.5v1.5M2 4.5v7c0 .8.6 1.5 1.5 1.5H8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="11.5" cy="11" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="m13.1 12.6 1.4 1.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 5v3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="10.8" r=".9" fill="currentColor"/></symbol>
+    <symbol id="i-loader" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 1 1-5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-server" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="11" height="4.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="4.75" r=".8" fill="currentColor"/><circle cx="5" cy="11.25" r=".8" fill="currentColor"/></symbol>
+    <symbol id="i-wsl" viewBox="0 0 16 16"><ellipse cx="8" cy="10" rx="4" ry="4.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="4.6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 14.3h2M9 14.3h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-funnel" viewBox="0 0 16 16"><path d="M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-user" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.7" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 13.5c.6-2.4 2.6-3.8 5-3.8s4.4 1.4 5 3.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 16 16"><path d="M10.5 3 13 5.5 6 12.5H3.5V10z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 16 16"><path d="M2.5 3.5v4l6 6 5-5-6-6h-4c-.6 0-1 .4-1 1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="5.5" cy="5.5" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="12" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11.5" cy="4.5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 2.5v7.8M11.5 6.2c0 3-2.4 4.8-5.3 5.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-branch-plus" viewBox="0 0 16 16"><circle cx="4.5" cy="12" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11.5" cy="4.5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 2.5v7.8M11.5 6.2c0 2-1 3.2-2.6 4M12 10v4M10 12h4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-commit" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M1.5 8h3.9M10.6 8h3.9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 16 16"><path d="M2.8 7A5.3 5.3 0 0 1 12.5 5M13 2.5V5.3h-2.8M13.2 9A5.3 5.3 0 0 1 3.5 11M3 13.5v-2.8h2.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-up" viewBox="0 0 16 16"><path d="M8 13V5.5M4.8 8.5 8 5.3l3.2 3.2M4 2.8h8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 3v7.5M4.8 7.5 8 10.7l3.2-3.2M4 13.2h8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5.5 3 2.8 5.7l2.7 2.7M3 5.7h6.2a3.6 3.6 0 0 1 0 7.2H6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-diff" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4zM8 5.8v3.4M6.3 7.5h3.4M6.3 11.2h3.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-list" viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h10M3 11.5h10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-stack" viewBox="0 0 16 16"><path d="M8 2.5 14 5.5 8 8.5 2 5.5zM2.5 8.5 8 11.2l5.5-2.7M2.5 11 8 13.7l5.5-2.7" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-robot" viewBox="0 0 16 16"><rect x="3" y="5.5" width="10" height="7.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 3v2.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="6" cy="9" r=".9" fill="currentColor"/><circle cx="10" cy="9" r=".9" fill="currentColor"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.5 4v8M10.5 4v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.3 4.5l.6 8.5h6.2l.6-8.5M6.8 7v3.7M9.2 7v3.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-kill" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m6 6 4 4M10 6l-4 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-net" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.5 8h11M8 2.4c3.2 3.4 3.2 7.8 0 11.2M8 2.4c-3.2 3.4-3.2 7.8 0 11.2" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
+  </defs>
+</svg>
+
+<div class="window" id="window">
+  <div class="titlebar"><b>Axfterm</b><span id="tproj"></span></div>
+  <div class="body">
+    <aside class="sidebar" id="sidebar" aria-label="Sidebar de referencia"></aside>
+    <main class="pane" id="pane" aria-label="Terminal de referencia"></main>
+    <section class="dock" id="dock" aria-label="Panel derecho">
+      <div class="resize" id="resize" title="Arrastra para cambiar el ancho · doble clic: ancho por defecto"></div>
+      <div id="dock-body" style="display:contents"></div>
+    </section>
+    <nav class="rail" id="rail" aria-label="Raíl del panel derecho"></nav>
+  </div>
+  <div class="tip" id="tip"></div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<section class="notes">
+  <h1>Puertos y Contenedores · propuesta 1</h1>
+  <p>Prototipo interactivo con datos simulados. Cambia de panel desde el raíl o eligiendo un escenario.</p>
+  <div class="lbl">Tema</div><div class="seg" id="themes"></div>
+  <div class="lbl">Tamaño de fuente</div><div class="seg" id="sizes"></div>
+  <div class="lbl">Ancho del panel</div><div class="seg" id="widths"></div>
+  <div class="lbl">Escenario · Puertos</div><div class="seg" id="sc-ports"></div>
+  <div class="lbl">Escenario · Contenedores</div><div class="seg" id="sc-containers"></div>
+  <h2>Qué cambia en los dos</h2>
+  <ul>
+    <li><b>Cabecera común</b> del panel derecho, con refrescar y «⋯».</li>
+    <li><b>Proyecto / Todos</b> a la vista y con recuento, en lugar del embudo.</li>
+    <li><b>Filas de dos líneas:</b> qué es arriba, detalle debajo. Al pasar el ratón, las acciones ocupan el sitio de las píldoras.</li>
+    <li><b>Confirmación</b> en tarjeta roja, con la consecuencia aparte.</li>
+  </ul>
+  <h2>Puertos</h2>
+  <ul>
+    <li>El número manda; en acento si es de este proyecto.</li>
+    <li>Los relés de Docker y WSL van atenuados y no se pueden cerrar.</li>
+  </ul>
+  <h2>Contenedores</h2>
+  <ul>
+    <li>El estado se lee en texto y los caídos van en rojo, también en su stack.</li>
+    <li>Los stacks tienen acciones al pasar el ratón (hoy, solo en el menú).</li>
+    <li>«Abrir puerto» entre las acciones de la fila; con varios, el resto está en «⋯».</li>
+  </ul>
+  <h2>Nuevo (hoy no existe): por decidir</h2>
+  <ul>
+    <li><b>Filtro de texto:</b> puerto, proceso, PID, servicio o imagen. Escribir con la lista enfocada empieza a filtrar.</li>
+    <li><b>«Red» o «Local»:</b> si el puerto acepta conexiones de fuera de esta máquina.</li>
+    <li><b>Grupos en «Todos»</b> los puertos: este proyecto, otros y sin proyecto.</li>
+    <li><b>Terminal de origen</b> en la fila del puerto; al pulsarla, va a ella.</li>
+    <li><b>Tarjeta de Compose:</b> un segmento por contenedor y un solo botón, «Levantar» si falta alguno o «Bajar…» si están todos. Las dos órdenes siguen en «⋯».</li>
+  </ul>
+  <h2>Teclado</h2>
+  <ul>
+    <li><b>Los dos:</b> <kbd>↑</kbd><kbd>↓</kbd> moverse · <kbd>←</kbd><kbd>→</kbd> plegar · <kbd>Shift+F10</kbd> menú · <kbd>Esc</kbd> terminal</li>
+    <li><b>Puertos:</b> <kbd>Enter</kbd> abrir · <kbd>Ctrl+C</kbd> copiar URL · <kbd>Ctrl+T</kbd> terminal · <kbd>Supr</kbd> cerrar</li>
+    <li><b>Contenedores:</b> <kbd>Enter</kbd> logs · <kbd>Ctrl+Enter</kbd> shell · <kbd>Espacio</kbd> arrancar o detener · <kbd>Ctrl+R</kbd> reiniciar · <kbd>Ctrl+O</kbd> puerto · <kbd>Ctrl+C</kbd> copiar ID · <kbd>Supr</kbd> eliminar o bajar</li>
+  </ul>
+  <div class="old">Hoy:
+┌────────────────────────────┐
+│ PUERTOS axfterm       ▽  ⟳ │
+│ ⏚ :3000 node.exe · PID 12… │
+│ ⏚ :5173 node.exe · PID 98… │
+└────────────────────────────┘
+┌────────────────────────────┐
+│ CONTENEDORES axf… ⤒ ⤓ ▽ ⟳ │
+│ ⌄ ≣ axfterm  3/4         ● │
+│   ▢ web  nginx…  8080→80 ● │
+│   ▢ db   postgres:16     ● │
+└────────────────────────────┘</div>
+</section>
+
+<script>
+"use strict";
+
+/* ---------- Temas: valores de crates/ui/assets/themes/*.toml ---------- */
+const THEMES = {
+  "Cobalt2":  { dark: 1, bg: "#193549", surface: "#1f3b52", raised: "#24445e", border: "#2f5470", "border-strong": "#3f6c8c", text: "#e1efff", muted: "#a9c1d9", subtle: "#7e9bb5", accent: "#ffc600", "accent-text": "#193549", danger: "#ff628c", warning: "#ff9d00", success: "#3ad900", info: "#80ffbb", focus: "#ffc600" },
+  "One Dark": { dark: 1, bg: "#1e2127", surface: "#21242b", raised: "#282c34", border: "#3a3f4b", "border-strong": "#4b5260", text: "#abb2bf", muted: "#8d95a3", subtle: "#6b7280", accent: "#61afef", "accent-text": "#1e2127", danger: "#e06c75", warning: "#e5c07b", success: "#98c379", info: "#56b6c2", focus: "#61afef" },
+  "One Light":{ dark: 0, bg: "#fafafa", surface: "#f0f0f1", raised: "#ffffff", border: "#d0d0d3", "border-strong": "#b8b8bd", text: "#383a42", muted: "#696c77", subtle: "#8b8e99", accent: "#2f64d6", "accent-text": "#ffffff", danger: "#c7362b", warning: "#8a5d00", success: "#2f7a2e", info: "#006f8f", focus: "#2f64d6" },
+};
+
+
+/* ---------- Datos simulados ---------- */
+const PANELS = {
+  explorer: { icon: "i-tree", tip: "Explorador de archivos", keys: "Ctrl+Alt+Shift+E" },
+  containers: { icon: "i-box", tip: "Contenedores", keys: "Ctrl+Alt+Shift+C" },
+  ports: { icon: "i-plug", tip: "Puertos", keys: "Ctrl+Alt+Shift+P" },
+  git: { icon: "i-git", tip: "Git", keys: "Ctrl+Alt+Shift+G" },
+};
+const PROJECTS = {
+  axfterm: { ico: "i-folder", host: "Local", path: "C:\\Proyectos\\axfterm" },
+  SmartAgriHub: { ico: "i-wsl", host: "Ubuntu", hico: "i-wsl", path: "/home/dev/smartagrihub" },
+  "api-pedidos": { ico: "i-server", host: "SSH", hico: "i-server", path: "/srv/api-pedidos" },
+};
+const ANY = "*", LO = "127.0.0.1";
+const pt = (port, name, pid, addr, proj, o = {}) => ({ port, name, pid, addr, proj, ...o, key: `${o.distro ? `wsl/${o.distro}/` : ""}${pid}:${port}` });
+const basePorts = () => [
+  pt(3000, "node.exe", 18244, ANY, "axfterm", { tab: "web · dev" }),
+  pt(5173, "node.exe", 9812, LO, "axfterm", { tab: "vite" }),
+  pt(7878, "axf-preview.exe", 22310, LO, "axfterm"),
+  pt(9229, "node.exe", 18244, LO, "axfterm", { tab: "web · dev" }),
+  pt(8000, "python3", 4127, ANY, "SmartAgriHub", { distro: "Ubuntu" }),
+  pt(8888, "jupyter-lab", 4390, "127.0.0.1, ::1", "SmartAgriHub", { distro: "Ubuntu" }),
+  pt(5432, "com.docker.backend.exe", 6420, ANY, null, { relay: "Docker" }),
+  pt(8080, "com.docker.backend.exe", 6420, ANY, null, { relay: "Docker" }),
+  pt(6010, "wslrelay.exe", 15120, LO, null, { relay: "WSL" }),
+  pt(11434, "ollama.exe", 7716, LO, null),
+  pt(27036, "steam.exe", 13008, "192.168.1.40", null),
+];
+const ct = (id, name, image, state, proj, o = {}) => ({ key: id, id, name, image, state, proj, ports: [], ...o });
+const baseContainers = () => [
+  ct("9f2c41d07ab3", "web", "nginx:1.27-alpine", "running", "axfterm", { stack: "axfterm", ports: ["8080→80", "8443→443"] }),
+  ct("41be90c2e6f8", "api", "axfterm-api:dev", "running", "axfterm", { stack: "axfterm", health: "healthy", ports: ["4000→4000"] }),
+  ct("c07d5518ab90", "db", "postgres:16", "running", "axfterm", { stack: "axfterm", health: "healthy", ports: ["5432→5432"] }),
+  ct("77aa03f1bd2e", "worker", "axfterm-api:dev", "running", "axfterm", { stack: "axfterm" }),
+  ct("e5b8126f9c04", "registry-local", "registry:2", "exited", "axfterm", { code: 0 }),
+  ct("1c9ed4470b6a", "mosquitto", "eclipse-mosquitto:2", "running", "SmartAgriHub", { stack: "smartagrihub", ports: ["1883→1883"] }),
+  ct("b3370fe1a85d", "timescale", "timescale/timescaledb:2.17-pg16", "paused", "SmartAgriHub", { stack: "smartagrihub", ports: ["5433→5432"] }),
+  ct("d81f6602ce37", "redis-pruebas", "redis:7-alpine", "exited", null, { code: 0 }),
+];
+const LABEL = { running: "en marcha", paused: "en pausa", restarting: "reiniciando", created: "creado", exited: "detenido", dead: "muerto" };
+const active = (c) => ["running", "paused", "restarting"].includes(c.state);
+const failing = (c) => ["dead", "restarting"].includes(c.state) || (c.state === "exited" && ![0, 130, 137, 143].includes(c.code)) || c.health === "unhealthy";
+const tone = (c) => failing(c) ? "s-fail" : c.state === "running" ? "s-run" : c.state === "paused" ? "s-pause" : "s-off";
+const statusText = (c) => LABEL[c.state] + (c.state === "exited" ? ` (${c.code})` : "") + (c.health && active(c) ? ` · ${c.health}` : "");
+
+/* ---------- Estado ---------- */
+const G = { theme: "Cobalt2", fs: 13, width: "def", scen: "p-proj" };
+let S = {}, epoch = 0;
+function reset(panel) {
+  epoch++;
+  S = { panel, open: true, state: "ready", proj: "axfterm", all: false, q: "", cursor: null, focus: "list", shut: new Set(), busy: new Set(), confirm: null, menu: null, compose: "compose.yaml", ports: basePorts(), cts: baseContainers() };
+}
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const icon = (id, size = 16, cls = "") => `<svg width="${size}" height="${size}"${cls ? ` class="${cls}"` : ""}><use href="#${id}"/></svg>`;
+const kbds = (s) => s.split("+").map((p) => `<kbd>${esc(p)}</kbd>`).join("");
+const tag = (text, cls = "", ico = "", title = "") => `<span class="tag ${cls}"${title ? ` title="${esc(title)}"` : ""}>${ico ? icon(ico, 11) : ""}<span>${esc(text)}</span></span>`;
+function hl(text) { const q = S.q.trim(), i = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1; return i < 0 ? esc(text) : `${esc(text.slice(0, i))}<mark>${esc(text.slice(i, i + q.length))}</mark>${esc(text.slice(i + q.length))}`; }
+let toastTimer;
+function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 1800); }
+const WIDTHS = { min: 16, def: 21.5, wide: 32 };
+const dockWidth = () => typeof G.width === "number" ? G.width : G.fs * WIDTHS[G.width];
+const ems = () => dockWidth() / G.fs;
+const isPorts = () => S.panel === "ports";
+
+/* ---------- Filas visibles ---------- */
+const hay = (x) => (isPorts() ? [`:${x.port}`, x.name, `pid ${x.pid}`, x.tab, x.distro, x.relay] : [x.name, x.image, x.stack, statusText(x)]).concat(S.all ? x.proj : []).filter(Boolean).join("\n").toLowerCase();
+function matches(all) { const q = S.q.trim().toLowerCase(); return (isPorts() ? S.ports : S.cts).filter((x) => (all || x.proj === S.proj) && (!q || hay(x).includes(q))); }
+const stackOf = (name) => S.cts.filter((c) => c.stack === name);
+function rows() {
+  const items = matches(S.all), out = [], open = (k) => !!S.q || !S.shut.has(k);
+  if (isPorts()) {
+    items.sort((a, b) => a.port - b.port);
+    if (!S.all) return items.map((x) => ({ kind: "item", key: x.key, x, depth: 0 }));
+    for (const [id, label, f] of [["own", S.proj, (x) => x.proj === S.proj], ["other", "Otros proyectos", (x) => x.proj && x.proj !== S.proj], ["none", "Sin proyecto", (x) => !x.proj]]) {
+      const part = items.filter(f), key = `group:${id}`; if (!part.length) continue;
+      out.push({ kind: "group", key, label, n: part.length, open: open(key), depth: 0 });
+      if (open(key)) out.push(...part.map((x) => ({ kind: "item", key: x.key, x, depth: 0, parent: key })));
+    }
+    return out;
+  }
+  for (const name of new Set(items.filter((c) => c.stack).map((c) => c.stack))) {
+    const key = `stack:${name}`; out.push({ kind: "stack", key, name, open: open(key), depth: 0 });
+    if (open(key)) out.push(...items.filter((c) => c.stack === name).map((x) => ({ kind: "item", key: x.key, x, depth: 1, parent: key })));
+  }
+  return out.concat(items.filter((c) => !c.stack).map((x) => ({ kind: "item", key: x.key, x, depth: 0 })));
+}
+const curRow = () => rows().find((r) => r.key === S.cursor);
+
+const act = (a, ico, title) => `<button data-act="${a}" title="${title}" aria-label="${title}">${icon(ico, 14)}</button>`;
+const spin = () => icon("i-loader", 14, "spin");
+const attrs = (r, cls) => `class="row ${cls}${r.key === S.cursor ? " sel" : ""}" data-key="${esc(r.key)}" role="treeitem" aria-selected="${r.key === S.cursor}"`;
+function renderRow(r) {
+  if (r.kind === "group") return `<div ${attrs(r, "grp plain")} aria-expanded="${r.open}"><span class="chev${r.open ? " open" : ""}">${icon("i-chev", 12)}</span><span class="nm">${esc(r.label)}</span><span class="cnt">${r.n}</span></div>`;
+  if (r.kind === "stack") {
+    const all = stackOf(r.name), on = all.filter(active).length, bad = all.filter(failing).length, busy = S.busy.has(r.key), owner = all[0].proj;
+    const tags = busy ? spin() : (bad ? tag(bad === 1 ? "1 caído" : `${bad} caídos`, "danger") : "") + (S.all && owner !== S.proj ? tag(owner ?? "sin proyecto", "shrink") : "");
+    return `<div ${attrs(r, `grp${on ? "" : " dim"}`)} aria-expanded="${r.open}"><span class="chev${r.open ? " open" : ""}">${icon("i-chev", 12)}</span>${icon("i-stack", 15)}<span class="nm">${hl(r.name)}</span><span class="cnt" title="${on} de ${all.length} en marcha">${on}/${all.length}</span><span class="sp"></span><span class="tags">${tags}</span><span class="acts">${act("logs", "i-file-text", "Ver logs del stack")}${act("restart", "i-restart", "Reiniciar el stack")}${on ? act("stop", "i-stop", "Detener el stack") : ""}${act("more", "i-dots", "Más acciones")}</span></div>`;
+  }
+  return isPorts() ? portRow(r) : ctRow(r);
+}
+function portRow(r) {
+  const x = r.x, busy = S.busy.has(r.key), net = !x.addr.split(", ").every((a) => a === LO || a === "::1"), slim = ems() < 19;
+  const tags = busy ? spin() : (x.relay ? tag(x.relay, "", "", `${x.relay} reenvía este puerto`) : x.distro && x.proj !== S.proj ? "" : x.distro ? tag(slim ? "WSL" : x.distro, "info shrink", "i-wsl", `WSL · ${x.distro}`) : "")
+    + (!slim && S.all && x.proj && x.proj !== S.proj ? tag(x.proj, "shrink", x.distro ? "i-wsl" : "", x.distro ? `${x.proj} · WSL ${x.distro}` : x.proj) : "")
+    + (net ? tag(slim ? "" : "Red", "warning", "i-net", x.addr === ANY ? "Escucha en todas las interfaces: accesible desde la red" : `Escucha en ${x.addr}: accesible desde la red`) : slim ? "" : tag("Local", "", "", "Solo accesible desde esta máquina"));
+  const away = slim && S.all && x.proj && x.proj !== S.proj;
+  const origin = away ? `<span class="dot">·</span><span class="m">${esc(x.proj)}</span>` : x.tab ? `<span class="dot">·</span><button class="link" data-act="term" title="Ir a la terminal «${esc(x.tab)}»">${icon("i-term", 12)}<span>${hl(x.tab)}</span></button>` : `<span class="dot">·</span><span class="m" title="${esc(x.addr === ANY ? "Todas las interfaces" : x.addr)}">${x.addr === ANY ? "todas las interfaces" : esc(x.addr)}</span>`;
+  return `<div ${attrs(r, `two${x.proj === S.proj ? " ours" : ""}${x.relay ? " dim" : ""}`)}><span class="chip">${hl(`:${x.port}`).replace(/^:/, "")}</span><div class="body2"><div class="l1"><b title="${esc(x.name)}">${hl(x.name)}</b><span class="tags">${tags}</span></div><div class="l2"><span style="flex-shrink:0">PID ${x.pid}</span>${origin}</div></div><span class="acts">${act("open", "i-ext", "Abrir en el navegador")}${slim ? "" : act("copy", "i-copy", "Copiar URL")}${x.relay ? "" : act("kill", "i-kill", "Cerrar el proceso…")}${act("more", "i-dots", "Más acciones")}</span></div>`;
+}
+function ctRow(r) {
+  const x = r.x, busy = S.busy.has(r.key) || S.busy.has(r.parent), max = ems() < 19 ? 0 : ems() < 28 ? 1 : 2, on = active(x);
+  const extra = x.ports.length - max;
+  const pills = x.ports.slice(0, max).map((p) => `<span class="tag mono">${p}</span>`).join("") + (extra > 0 ? `<span class="tag" title="${x.ports.join(" · ")}">${max ? `+${extra}` : `${icon("i-plug", 11)}${extra}`}</span>` : "");
+  const owner = S.all && !x.stack && x.proj !== S.proj ? tag(x.proj ?? "sin proyecto", "shrink") : "";
+  return `<div ${attrs(r, `two ${busy ? "s-busy" : tone(x)}${on || failing(x) ? "" : " dim"}`)}>${r.depth ? '<span class="g"></span>' : ""}<span class="ibox${busy ? " busy" : ""}">${busy ? spin() : icon("i-box", 15)}</span><div class="body2"><div class="l1"><b title="${esc(x.name)}">${hl(x.name)}</b><span class="tags">${owner}${pills}</span></div><div class="l2"><span class="state">${busy ? "aplicando…" : esc(statusText(x))}</span><span class="dot">·</span><span class="img" title="${esc(x.image)}">${hl(x.image)}</span></div></div><span class="acts">${x.state === "running" && x.ports.length ? act("port", "i-ext", `Abrir http://localhost:${x.ports[0].split("→")[0]}`) : ""}${act("logs", "i-file-text", "Ver logs")}${x.state === "running" && max ? act("shell", "i-prompt", "Abrir shell") : ""}${on ? act("toggle", "i-stop", "Detener") : act("toggle", "i-play", "Arrancar")}${act("more", "i-dots", "Más acciones")}</span></div>`;
+}
+
+/* ---------- Panel ---------- */
+const NAMES = { ports: "Puertos", containers: "Contenedores" };
+function empty(ico, title, small, extra = "", cls = "") { return `<div class="empty"><div class="ring ${cls}">${icon(ico, 22)}</div><b>${title}</b>${small ? `<small>${small}</small>` : ""}${extra}</div>`; }
+const btn = (a, label, ico = "", cls = "") => `<button class="btn ${cls}" data-act="${a}">${ico ? icon(ico, 14) : ""}${label}</button>`;
+function header() {
+  const p = PROJECTS[S.proj];
+  return `<header class="dhead"><div class="badge-ico">${icon(PANELS[S.panel].icon, 18)}</div><div class="dtitle"><b>${NAMES[S.panel]}</b><div class="dsub"><span class="proj">${S.proj}</span><span class="loc">${p.hico ? icon(p.hico, 10) : ""}${p.host}</span><span class="path">${esc(p.path)}</span></div></div><div class="dactions">${S.state === "disabled" ? "" : `<button class="ib" data-act="refresh" title="Refrescar" aria-label="Refrescar">${icon("i-restart", 15)}</button>`}<button class="ib" data-act="hmenu" title="Más opciones" aria-label="Más opciones">${icon("i-dots", 15)}</button></div></header>`;
+}
+function filterBar() {
+  const ph = isPorts() ? "Filtrar puertos" : "Filtrar contenedores";
+  return `<div class="fbar"><div class="field${S.focus === "filter" ? " focus" : ""}">${icon("i-search", 14)}<input id="q" value="${esc(S.q)}" placeholder="${ph}" aria-label="${ph}" spellcheck="false" autocomplete="off">${S.q ? `<button class="clear" data-act="clear" title="Limpiar el filtro" aria-label="Limpiar el filtro">${icon("i-close", 12)}</button>` : ""}</div>
+    <div class="scope" role="group" aria-label="Alcance">${[[false, "Proyecto"], [true, "Todos"]].map(([v, l]) => `<button data-act="scope" data-v="${v ? 1 : ""}" aria-pressed="${S.all === v}">${l} <i>${matches(v).length}</i></button>`).join("")}</div></div>`;
+}
+function composeCard() {
+  if (!S.compose || S.all) return "";
+  const all = S.cts.filter((c) => c.proj === S.proj && c.stack), on = all.filter(active).length, busy = S.busy.has("compose") || (all[0] && S.busy.has(`stack:${all[0].stack}`));
+  const down = all.length && on === all.length, slim = ems() < 19;
+  return `<div class="compose">${slim ? "" : icon("i-stack", 17)}<div class="t"><b>${S.compose}</b><small>${all.length ? (slim ? `${on}/${all.length} en marcha` : `${on} de ${all.length} en marcha`) : "Sin levantar"}</small>${all.length ? `<div class="meter">${all.map((c) => `<i class="${tone(c)}" title="${esc(c.name)}: ${esc(statusText(c))}"></i>`).join("")}</div>` : ""}</div>${busy ? `<button class="btn" disabled>${spin()}Aplicando</button>` : down ? btn("down", "Bajar…", slim ? "" : "i-down") : btn("up", "Levantar", slim ? "" : "i-up", "primary")}</div>`;
+}
+const CONFIRM = {
+  kill: (c) => ["¿Cerrar este proceso?", `:${c.x.port} · ${c.x.name} (PID ${c.x.pid})`, "Se fuerza su cierre y el de sus hijos; lo que no haya guardado se pierde.", "Cerrar proceso"],
+  remove: (c) => ["¿Eliminar este contenedor?", c.x.name, active(c.x) ? "Está en marcha: se detiene antes de eliminarlo." : "Ya está detenido.", "Eliminar"],
+  down: (c) => [c.stack ? "¿Bajar este stack?" : "¿Bajar el Compose del proyecto?", c.stack ?? S.compose, "Se borran sus contenedores y redes.", "Bajar"],
+};
+function renderConfirm() {
+  if (!S.confirm) return ""; const [q, what, why, verb] = CONFIRM[S.confirm.kind](S.confirm);
+  return `<div class="confirm" role="alertdialog" aria-label="${q}"><p>${icon("i-alert", 15)}<span>${q} <code>${esc(what)}</code><small>${why}</small></span></p><div class="line">${btn("cancel", "Cancelar", "", "ghost")}${btn("accept", verb, "", "danger")}</div></div>`;
+}
+function renderBody() {
+  const st = S.state, p = isPorts(), ico = PANELS[S.panel].icon, retry = btn("refresh", "Reintentar", "i-restart");
+  if (st === "disabled") return header() + empty(ico, `${NAMES[S.panel]} está desactivado`, p ? "Actívalo para ver los servidores que escuchan en este proyecto." : "Actívalo para ver los contenedores de este proyecto.", btn("settings", "Activar en Ajustes", "i-gear"));
+  if (st === "loading") return header() + `<div class="tree" aria-label="Leyendo…">${[62, 48, 70, 55, 40].map((w) => `<div class="sk two"><i></i><i style="width:${w}%"></i></div>`).join("")}</div>`;
+  const ERR = { error: ["No se pudieron leer los puertos", "Acceso denegado. Reintento automático en 6 s."], down: ["Docker no está en marcha", "Cannot connect to the Docker daemon. Reintento automático en 6 s."], missing: ["Docker no está instalado", "Instala Docker o ajusta <code>containers.cli</code> (ahora «docker»)."] };
+  if (ERR[st]) return header() + empty("i-alert", ...ERR[st], retry, "danger");
+  if (S.proj === "api-pedidos" && !p) return header() + empty("i-server", "No disponible en proyectos SSH", "Esta sección aún no lee máquinas remotas; usa la terminal del proyecto.");
+  const list = rows(), top = header() + filterBar();
+  if (S.proj === "api-pedidos" && !S.all) return top + empty("i-server", "No disponible en proyectos SSH", "Los puertos de la máquina remota no se leen; «Todos» muestra los locales.", btn("all", "Ver todos"));
+  if (!list.length) {
+    if (S.q) { const n = matches(true).length; return top + empty("i-search", "Sin coincidencias", `Nada coincide con «${esc(S.q)}»${S.all ? "." : " en este proyecto."}`, !S.all && n ? btn("all", `Ver ${n} en Todos`) : btn("clear", "Limpiar el filtro")); }
+    if (S.all) return top + (p ? empty(ico, "Sin puertos en escucha", "Ningún proceso escucha en un puerto TCP.") : empty(ico, "Sin contenedores", "El motor de contenedores no tiene ninguno."));
+    return top + (p ? "" : composeCard()) + (p ? empty(ico, "Sin puertos en este proyecto", "Aparecen los que abran los procesos lanzados desde sus terminales o que trabajen en su carpeta.", btn("all", "Ver todos")) : empty(ico, "Sin contenedores en este proyecto", "Aparecen los que lances desde sus terminales, con Compose en su carpeta o con montajes dentro de ella.", btn("all", "Ver todos")));
+  }
+  return `${top}${p ? "" : composeCard()}${renderConfirm()}<div class="tree${S.focus === "list" ? " focus" : ""}" id="list" tabindex="0" role="tree" aria-label="${NAMES[S.panel]}">${list.map(renderRow).join("")}</div>`;
+}
+function renderRail() {
+  const bad = S.cts.some((c) => c.proj === S.proj && failing(c)) && !["disabled", "down", "missing", "loading"].includes(S.state);
+  $("#rail").innerHTML = `<button class="rb" data-act="dock" data-tip="${S.open ? "Ocultar" : "Mostrar"} panel derecho" data-keys="Ctrl+Alt+B">${icon(S.open ? "i-dock-hide" : "i-dock-show", 17)}</button><div class="rsep"></div><div class="rsecs">${Object.entries(PANELS).map(([id, p]) => `<div class="ritem"><button class="rb${S.open && id === S.panel ? " on" : ""}" data-act="panel" data-id="${id}" data-tip="${p.tip}" data-keys="${p.keys}" aria-label="${p.tip}">${icon(p.icon, 17)}${id === "containers" && bad ? '<span class="rdot" style="background:var(--danger)"></span>' : ""}</button></div>`).join("")}</div><div style="flex:1"></div><button class="rb" data-act="settings" data-tip="Ajustes" data-keys="Ctrl+,">${icon("i-gear", 17)}</button>`;
+}
+function renderFrame() {
+  $("#tproj").textContent = `— ${S.proj}`;
+  $("#sidebar").innerHTML = `<div class="shead">Proyectos</div>${Object.entries(PROJECTS).map(([n, p]) => `<div class="prow${n === S.proj ? " current" : ""}">${icon(p.ico)}<b>${n}</b></div>`).join("")}`;
+  const prompt = S.proj === "axfterm" ? "PS C:\\Proyectos\\axfterm&gt;" : S.proj === "SmartAgriHub" ? "dev@ubuntu:~/smartagrihub$" : "deploy@api:/srv/api-pedidos$";
+  $("#pane").innerHTML = `<span class="p">${prompt}</span> ${isPorts() ? "npm run dev\n\n  ➜  Local:   http://localhost:3000/\n  ➜  Network: http://192.168.1.40:3000/" : "docker compose ps"}\n`;
+}
+
+/* ---------- Menús ---------- */
+const mi = (ico, label, run, keys, off) => ({ ico, label, run: off ? null : run, keys, off });
+const SEP = { sep: true };
+function rowMenu(r) {
+  const run = (a) => () => RUN[a](r), x = r.x;
+  if (r.kind === "stack") return [mi("i-file-text", "Ver logs del stack", run("logs")), mi("i-restart", "Reiniciar el stack", run("restart")), mi("i-stop", "Detener el stack", run("stop")), SEP, mi("i-trash", "Bajar el stack…", run("remove"), "Supr")];
+  if (r.kind === "group") return [mi("i-chev", r.open ? "Plegar" : "Desplegar", () => toggle(r), r.open ? "←" : "→")];
+  if (isPorts()) return [mi("i-ext", `Abrir ${url(x)}`, run("open"), "Enter"), mi("i-ext", "Abrir con https", () => toast(`Abre ${url(x, "https")}`)), SEP, mi("i-copy", "Copiar URL", run("copy"), "Ctrl+C"), mi("i-copy", "Copiar PID", () => toast(`Copiado: ${x.pid}`)), ...(x.tab ? [mi("i-term", "Ir a la terminal", run("term"), "Ctrl+T")] : []), SEP, x.relay ? mi("i-close", `Reenviado por ${x.relay}: ciérralo desde su origen`, null, "", true) : mi("i-close", `Cerrar «${x.name}»…`, run("kill"), "Supr")];
+  return [mi("i-file-text", "Ver logs", run("logs"), "Enter"), ...(x.state === "running" ? [mi("i-term", "Abrir shell", run("shell"), "Ctrl+Enter")] : []), active(x) ? mi("i-stop", "Detener", run("toggle"), "Espacio") : mi("i-play", "Arrancar", run("toggle"), "Espacio"), ...(x.state === "running" ? [mi("i-pause", "Pausar", () => apply(r.key, () => { x.state = "paused"; }))] : x.state === "paused" ? [mi("i-play", "Reanudar", () => apply(r.key, () => { x.state = "running"; }))] : []), mi("i-restart", "Reiniciar", run("restart"), "Ctrl+R"),
+    ...(x.ports.length ? [SEP, ...x.ports.map((p, i) => mi("i-ext", `Abrir http://localhost:${p.split("→")[0]}`, () => openPort(p), i ? "" : "Ctrl+O"))] : []), SEP, mi("i-copy", "Copiar ID", run("copy"), "Ctrl+C"), mi("i-search", "Inspeccionar", () => toast(`docker inspect ${x.name} en una pestaña`)), ...(x.proj !== S.proj ? [mi("i-folder", "Asignar a este proyecto", () => { x.proj = S.proj; })] : []), SEP, mi("i-trash", "Eliminar…", run("remove"), "Supr")];
+}
+function headMenu() {
+  const cfg = mi("i-gear", `Ajustes de ${NAMES[S.panel]}…`, () => toast(`Abre Ajustes › ${NAMES[S.panel]}`));
+  return isPorts() || !S.compose || S.state !== "ready" ? [cfg] : [mi("i-up", "Levantar Compose", () => ACTS.up()), mi("i-down", "Bajar Compose…", () => ACTS.down()), SEP, cfg];
+}
+function openMenu(items, x, y) { S.menu = { items, x, y, sel: items.findIndex((i) => i.run) }; render(); }
+function renderMenu() {
+  $(".menu")?.remove(); if (!S.menu) return;
+  const m = S.menu, el = document.createElement("div"); el.className = "menu"; el.setAttribute("role", "menu");
+  el.innerHTML = m.items.map((it, i) => it.sep ? "<hr>" : `<button class="mi${i === m.sel ? " sel" : ""}" data-act="mi" data-i="${i}" role="menuitem"${it.off ? " disabled" : ""}>${icon(it.ico, 15)}<span>${esc(it.label)}</span>${it.keys ? kbds(it.keys) : ""}</button>`).join("");
+  $("#window").append(el);
+  const w = $("#window").getBoundingClientRect();
+  el.style.left = Math.max(8, Math.min(m.x - w.left, w.width - el.offsetWidth - 8)) + "px"; el.style.top = Math.max(8, Math.min(m.y - w.top, w.height - el.offsetHeight - 8)) + "px";
+}
+function closeMenu(run) { const it = S.menu.items[S.menu.sel]; S.menu = null; if (run) it?.run?.(); render(); }
+
+/* ---------- Acciones ---------- */
+const url = (x, s = "http") => `${s}://${/^192/.test(x.addr) ? x.addr : "localhost"}:${x.port}`;
+const openPort = (p) => toast(`Abre http://localhost:${p.split("→")[0]}`);
+/* Orden en segundo plano: la fila queda ocupada y luego cambia. */
+function apply(key, done, ms = 1100) { const at = epoch; S.busy.add(key); setTimeout(() => { if (at !== epoch) return; S.busy.delete(key); done(); render(); }, ms); render(); }
+const start = (c) => { c.state = "running"; if (c.health) c.health = "healthy"; delete c.code; }, stop = (c) => { c.state = "exited"; c.code = 0; };
+function toggle(r, want) { if (r.kind === "item" || S.q) return; if (want ?? S.shut.has(r.key)) S.shut.delete(r.key); else S.shut.add(r.key); }
+const RUN = {
+  open: (r) => toast(`Abre ${url(r.x)}`),
+  copy: (r) => r.x && toast(`Copiado: ${isPorts() ? url(r.x) : r.x.id}`),
+  term: (r) => r.x?.tab && toast(`Va a la terminal «${r.x.tab}»`),
+  kill: (r) => { if (r.kind !== "item") return; if (r.x.relay) toast(`Lo reenvía ${r.x.relay}: ciérralo desde su origen`); else S.confirm = { kind: "kill", x: r.x }; },
+  logs: (r) => toast(`Logs de ${r.x?.name ?? r.name} en una pestaña`),
+  port: (r) => r.x?.ports[0] && openPort(r.x.ports[0]),
+  shell: (r) => r.x?.state === "running" && toast(`Shell en ${r.x.name}`),
+  toggle: (r) => r.x && apply(r.key, () => (active(r.x) ? stop : start)(r.x)),
+  restart: (r) => apply(r.key, () => (r.x ? [r.x] : stackOf(r.name)).forEach(start)),
+  stop: (r) => apply(r.key, () => stackOf(r.name).forEach(stop)),
+  remove: (r) => { S.confirm = r.kind === "stack" ? { kind: "down", stack: r.name } : { kind: "remove", x: r.x }; },
+};
+const ACTS = {
+  refresh() { S.state = "ready"; toast("Actualizado"); }, clear() { S.q = ""; S.focus = "list"; }, all() { S.all = true; S.focus = "list"; },
+  scope(n) { S.all = !!n.dataset.v; }, settings() { toast(`Abre Ajustes › ${NAMES[S.panel]}`); },
+  dock() { S.open = !S.open; }, panel(n) { if (n.dataset.id === S.panel) S.open = !S.open; else if (NAMES[n.dataset.id]) { scenario(n.dataset.id === "ports" ? "p-proj" : "c-up"); } else toast(`${PANELS[n.dataset.id].tip}: ya rediseñado`); },
+  hmenu(n) { const b = n.getBoundingClientRect(); openMenu(headMenu(), b.left, b.bottom + 4); },
+  up() { apply("compose", () => { for (const c of baseContainers()) if (c.proj === S.proj && c.stack && !S.cts.some((y) => y.id === c.id)) S.cts.push(c); S.cts.filter((c) => c.proj === S.proj && c.stack).forEach(start); }, 1500); },
+  down() { S.confirm = { kind: "down" }; }, cancel() { S.confirm = null; S.focus = "list"; },
+  accept() {
+    const c = S.confirm; S.confirm = null; S.focus = "list"; if (!c) return;
+    if (c.kind === "kill") apply(c.x.key, () => { S.ports = S.ports.filter((y) => y.pid !== c.x.pid || y.distro !== c.x.distro); });
+    else if (c.kind === "remove") apply(c.x.key, () => { S.cts = S.cts.filter((y) => y !== c.x); });
+    else { const gone = S.cts.filter((y) => y.stack && (c.stack ? y.stack === c.stack : y.proj === S.proj)); apply(gone[0] ? `stack:${gone[0].stack}` : "compose", () => { S.cts = S.cts.filter((y) => !gone.includes(y)); }); }
+  },
+};
+
+function render() {
+  const el0 = document.activeElement, pos = el0?.id === "q" ? el0.selectionStart : null, sc = $("#list")?.scrollTop ?? 0;
+  renderRail(); renderFrame(); $("#dock").hidden = !S.open; Object.assign($("#dock").style, { width: dockWidth() + "px", minWidth: 0, maxWidth: "50%" });
+  const list = rows(); if (!list.some((r) => r.key === S.cursor)) S.cursor = list[0]?.key ?? null;
+  $("#dock-body").innerHTML = S.open ? renderBody() : "";
+  if ($("#list")) $("#list").scrollTop = sc;
+  $("#pane").classList.toggle("focused", S.focus === "terminal"); renderMenu();
+  if (S.focus === "filter" && $("#q")) { $("#q").focus(); const p = pos ?? S.q.length; $("#q").setSelectionRange(p, p); }
+  if (S.focus === "list" && $("#list")) { $("#list").focus({ preventScroll: true }); $("#list .sel")?.scrollIntoView({ block: "nearest" }); }
+}
+
+/* ---------- Escenarios ---------- */
+const byName = (n) => S.cts.find((c) => c.name === n);
+const wsl = () => { S.proj = "SmartAgriHub"; }, crash = () => { Object.assign(byName("worker"), { state: "exited", code: 1 }); byName("api").health = "unhealthy"; S.cursor = byName("worker").key; };
+const SCEN = {
+  "p-proj": ["Proyecto"], "p-all": ["Todos", () => { S.all = true; }], "p-wsl": ["WSL y relés", () => { wsl(); S.all = true; }], "p-filter": ["Filtro", () => { S.q = "node"; S.focus = "filter"; }],
+  "p-kill": ["Cerrar proceso", () => { S.cursor = S.ports[0].key; S.confirm = { kind: "kill", x: S.ports[0] }; }], "p-empty": ["Sin puertos", () => { S.ports = S.ports.filter((x) => x.proj !== S.proj); }],
+  "p-loading": ["Cargando", () => { S.state = "loading"; }], "p-error": ["Error", () => { S.state = "error"; }], "p-ssh": ["SSH", () => { S.proj = "api-pedidos"; }], "p-off": ["Desactivado", () => { S.state = "disabled"; }],
+  "c-up": ["Compose en marcha"], "c-crash": ["Caídos", crash], "c-stopped": ["Stack parado", () => stackOf("axfterm").forEach(stop)], "c-all": ["Todos", () => { crash(); S.all = true; S.cursor = null; }],
+  "c-busy": ["Orden en curso", () => { S.busy.add(byName("api").key); }], "c-rm": ["Eliminar", () => { const x = byName("registry-local"); S.cursor = x.key; S.confirm = { kind: "remove", x }; }], "c-down": ["Bajar stack", () => { S.cursor = "stack:axfterm"; S.confirm = { kind: "down", stack: "axfterm" }; }],
+  "c-empty": ["Sin contenedores", () => { S.cts = S.cts.filter((x) => x.proj !== S.proj); S.compose = null; }], "c-fresh": ["Compose sin levantar", () => { S.cts = S.cts.filter((x) => x.proj !== S.proj); }],
+  "c-loading": ["Cargando", () => { S.state = "loading"; }], "c-daemon": ["Docker apagado", () => { S.state = "down"; }], "c-missing": ["Sin Docker", () => { S.state = "missing"; }], "c-ssh": ["SSH", () => { S.proj = "api-pedidos"; }], "c-off": ["Desactivado", () => { S.state = "disabled"; }],
+};
+const seg = (el, items, cur, attr) => { $(el).innerHTML = items.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${String(k) === String(cur)}">${l}</button>`).join(""); };
+function notes() {
+  seg("#themes", Object.keys(THEMES).map((n) => [n, n]), G.theme, "theme"); seg("#sizes", [12, 13, 15].map((n) => [n, n]), G.fs, "size"); seg("#widths", [["min", "Mínimo"], ["def", "Por defecto"], ["wide", "Ancho"]], G.width, "width");
+  for (const [el, p] of [["#sc-ports", "p-"], ["#sc-containers", "c-"]]) seg(el, Object.entries(SCEN).filter(([k]) => k.startsWith(p)).map(([k, v]) => [k, v[0]]), G.scen, "scen");
+}
+function applyTheme(name) { G.theme = name; const t = THEMES[name], root = document.documentElement; root.dataset.dark = t.dark ? "1" : "0"; for (const [k, v] of Object.entries(t)) if (k !== "dark") root.style.setProperty("--" + k, v); }
+function scenario(k) { reset(k.startsWith("p-") ? "ports" : "containers"); G.scen = k; $("#toast").classList.remove("show"); SCEN[k][1]?.(); notes(); render(); }
+
+/* ---------- Eventos ---------- */
+document.addEventListener("click", (e) => {
+  if (S.menu && !e.target.closest(".menu")) { S.menu = null; render(); return; }
+  const n = e.target.closest("[data-theme],[data-size],[data-width],[data-scen],[data-act],.row,#pane,#list,#q"); if (!n) return;
+  const D = n.dataset;
+  if (D.scen) return scenario(D.scen);
+  if (D.theme || D.size || D.width) { if (D.theme) applyTheme(D.theme); if (D.size) { G.fs = +D.size; document.documentElement.style.setProperty("--fs", G.fs + "px"); } if (D.width) G.width = D.width; notes(); return render(); }
+  if (D.act === "mi") { S.menu.sel = +D.i; return closeMenu(true); }
+  const el = e.target.closest(".row");
+  if (el) {
+    const r = rows().find((y) => y.key === el.dataset.key); S.cursor = r.key; S.focus = "list";
+    if (D.act === "more") { const b = n.getBoundingClientRect(); return openMenu(rowMenu(r), b.left, b.bottom + 4); }
+    if (D.act) RUN[D.act](r); else if (r.kind !== "item") toggle(r); else if (e.detail === 2) RUN[isPorts() ? "open" : "logs"](r);
+    return render();
+  }
+  if (n.id === "q") return; if (n.id === "pane") S.focus = "terminal"; if (n.id === "list") S.focus = "list";
+  ACTS[D.act]?.(n); render();
+});
+document.addEventListener("contextmenu", (e) => { const el = e.target.closest(".row"); if (!el) return; e.preventDefault(); S.cursor = el.dataset.key; S.focus = "list"; openMenu(rowMenu(curRow()), e.clientX, e.clientY); });
+document.addEventListener("focusin", (e) => { const k = { q: "filter", list: "list" }[e.target.id]; if (!k || k === S.focus) return; S.focus = k; $(".field")?.classList.toggle("focus", k === "filter"); $("#list")?.classList.toggle("focus", k === "list"); });
+document.addEventListener("input", (e) => { if (e.target.id === "q") { S.q = e.target.value; S.focus = "filter"; render(); } });
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest?.(".notes")) return;
+  const k = e.key, ctrl = e.ctrlKey || e.metaKey, halt = () => e.preventDefault();
+  if (S.menu) { halt(); const m = S.menu, L = m.items.length; if (k === "ArrowDown" || k === "ArrowUp") { do m.sel = (m.sel + (k === "ArrowDown" ? 1 : L - 1)) % L; while (!m.items[m.sel].run); renderMenu(); } else if (k === "Enter") closeMenu(true); else if (k === "Escape") closeMenu(false); return; }
+  if (S.confirm && k === "Escape") { halt(); ACTS.cancel(); return render(); }
+  if (e.target.id === "q") { if (k === "Escape") { halt(); if (S.q) S.q = ""; else S.focus = "list"; render(); } else if (k === "ArrowDown" || k === "Enter") { halt(); S.focus = "list"; render(); } return; }
+  if (e.target.id !== "list") return;
+  const all = rows(), i = all.findIndex((r) => r.key === S.cursor), r = all[i], p = isPorts(); if (!r) return;
+  const move = (j) => { S.cursor = all[Math.max(0, Math.min(all.length - 1, j))].key; };
+  if (S.confirm && k === "Enter") ACTS.accept();
+  else if (k === "ArrowDown") move(i + 1); else if (k === "ArrowUp") move(i - 1); else if (k === "Home") move(0); else if (k === "End") move(all.length - 1);
+  else if (k === "ArrowLeft") { if (r.open) toggle(r, false); else if (r.parent) S.cursor = r.parent; }
+  else if (k === "ArrowRight") { if (r.open) move(i + 1); else toggle(r, true); }
+  else if ((k === "F10" && e.shiftKey) || k === "ContextMenu") { halt(); const b = $("#list .sel").getBoundingClientRect(); return openMenu(rowMenu(r), b.left + G.fs * 2, b.bottom + 2); }
+  else if (k === "Enter") { if (r.kind !== "item") toggle(r); else if (ctrl && !p) RUN.shell(r); else RUN[p ? "open" : "logs"](r); }
+  else if (k === " " && !p) RUN.toggle(r); else if (k === "Delete") RUN[p ? "kill" : "remove"](r);
+  else if (ctrl && k === "c") RUN.copy(r); else if (ctrl && k === "t" && p) RUN.term(r); else if (ctrl && k === "r" && !p) RUN.restart(r); else if (ctrl && k === "o" && !p) RUN.port(r);
+  else if (k === "Escape") { S.focus = "terminal"; e.target.blur(); }
+  else if (k.length === 1 && k !== " " && !ctrl && !e.altKey) { S.q += k; S.focus = "filter"; }
+  else return;
+  halt(); render();
+});
+document.addEventListener("mouseover", (e) => {
+  const b = e.target.closest?.("[data-tip]"), tip = $("#tip"); if (!b) return tip.classList.remove("show");
+  tip.innerHTML = `${esc(b.dataset.tip)}<span style="display:inline-flex;gap:2px">${kbds(b.dataset.keys)}</span>`;
+  const w = $("#window").getBoundingClientRect(), q = b.getBoundingClientRect(); tip.style.left = q.left - w.left - tip.offsetWidth - 8 + "px"; tip.style.top = q.top - w.top + q.height / 2 - tip.offsetHeight / 2 + "px"; tip.classList.add("show");
+});
+let drag = null;
+document.addEventListener("mousedown", (e) => { if (e.target.id !== "resize") return; drag = { x: e.clientX, w: dockWidth() }; e.preventDefault(); });
+document.addEventListener("mousemove", (e) => { if (!drag) return; G.width = Math.max(G.fs * 16, Math.min($("#window").offsetWidth * .5, drag.w + drag.x - e.clientX)); notes(); render(); });
+document.addEventListener("mouseup", () => { drag = null; });
+document.addEventListener("dblclick", (e) => { if (e.target.id === "resize") { G.width = "def"; notes(); render(); } });
+
+applyTheme(G.theme);
+scenario(SCEN[location.hash.slice(1)] ? location.hash.slice(1) : "p-proj");
+</script>
+</body>
+</html>

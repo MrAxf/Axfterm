@@ -7,13 +7,17 @@
 //! abren con las reglas de `[files]`.
 //!
 //! - `tree`: modelo puro de carpetas y filas visibles.
+//! - `filter`: filtro por nombre en todo el proyecto y modo «Cambios».
 //! - `file_icons`: icono por nombre o extensión.
 //! - `menu`: menú contextual (clic derecho y teclado).
-//! - `render`: cabecera, filas y estados vacíos.
+//! - `render`: cabecera, filtro, filas, estados vacíos y pie.
+//! - `row`: una fila del árbol (guías, git, acciones al pasar el ratón).
 
 pub(crate) mod file_icons;
+mod filter;
 mod menu;
 mod render;
+mod row;
 pub(crate) mod tree;
 
 use std::collections::BTreeSet;
@@ -27,6 +31,7 @@ use axf_ui::gpui::{
 use axf_workspace::ProjectId;
 
 use crate::model::AppModel;
+use filter::Filter;
 use tree::{DirState, Row, RowKind, Tree};
 
 /// Eventos hacia la ventana.
@@ -66,6 +71,8 @@ pub(crate) struct ExplorerView {
     /// Revisión del estado git y decoraciones activas del último pintado:
     /// si cambian, se repinta.
     git_mark: Option<(u64, bool)>,
+    /// Filtro por nombre y «Cambios».
+    filter: Filter,
 }
 
 impl std::fmt::Debug for ExplorerView {
@@ -103,6 +110,7 @@ impl ExplorerView {
             watcher: None,
             menu: None,
             git_mark: None,
+            filter: Filter::default(),
         };
         view.sync(cx);
         view
@@ -110,10 +118,9 @@ impl ExplorerView {
 
     /// Enfoca el árbol para navegar con el teclado.
     pub(crate) fn focus_tree(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.cursor.is_none() {
+        if self.cursor_row(cx).is_none() {
             self.cursor = self
-                .tree
-                .rows()
+                .visible_rows(cx)
                 .into_iter()
                 .find(Row::is_entry)
                 .map(|row| row.rel);
@@ -129,16 +136,32 @@ impl ExplorerView {
         }
     }
 
-    /// Despliega hasta `rel` y lo selecciona.
+    /// Despliega hasta la carpeta `rel` (la de una terminal), la despliega
+    /// también y la selecciona.
     pub(crate) fn reveal(&mut self, project: ProjectId, rel: &str, cx: &mut Context<'_, Self>) {
+        self.reveal_path(project, rel, true, cx);
+    }
+
+    /// Despliega hasta `rel` y lo selecciona; `expand` despliega también
+    /// `rel` (solo para carpetas).
+    fn reveal_path(
+        &mut self,
+        project: ProjectId,
+        rel: &str,
+        expand: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
         if self.project != Some(project) {
             return;
+        }
+        if self.narrowing() {
+            // La terminal pide el árbol normal.
+            self.reset_filter();
         }
         for dir in self.tree.reveal(rel) {
             self.load(&dir, false, cx);
         }
-        if !rel.is_empty() {
-            // La carpeta de la terminal se despliega también.
+        if expand && !rel.is_empty() {
             self.tree.set_expanded(rel, true);
             self.load(rel, false, cx);
         }
@@ -191,6 +214,7 @@ impl ExplorerView {
         self.options = options;
         self.cursor = None;
         self.menu = None;
+        self.reset_filter();
         self.tree = Tree::with_expanded(expanded);
         self.start_watch(cx);
         self.reload_all(cx);
@@ -303,6 +327,10 @@ impl ExplorerView {
     }
 
     fn set_expanded(&mut self, rel: &str, expanded: bool, cx: &mut Context<'_, Self>) {
+        // Con filtro el árbol es una lista fija: todo desplegado.
+        if self.narrowing() {
+            return;
+        }
         if self.tree.set_expanded(rel, expanded) {
             if expanded {
                 self.load(rel, false, cx);
@@ -317,7 +345,10 @@ impl ExplorerView {
         self.set_expanded(rel, !expanded, cx);
     }
 
-    fn collapse_all(&mut self, cx: &mut Context<'_, Self>) {
+    fn collapse_all(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.narrowing() {
+            self.clear_filter(window, cx);
+        }
         if self.tree.collapse_all() {
             self.cursor = None;
             self.persist_expanded(cx);
@@ -331,16 +362,19 @@ impl ExplorerView {
     }
 
     /// Fila seleccionada (solo entradas reales).
-    fn cursor_row(&self) -> Option<Row> {
+    fn cursor_row(&self, cx: &App) -> Option<Row> {
         let cursor = self.cursor.as_deref()?;
-        self.tree
-            .rows()
+        self.visible_rows(cx)
             .into_iter()
             .find(|row| row.is_entry() && row.rel == cursor)
     }
 
     fn move_cursor(&mut self, delta: isize, cx: &mut Context<'_, Self>) {
-        let rows: Vec<Row> = self.tree.rows().into_iter().filter(Row::is_entry).collect();
+        let rows: Vec<Row> = self
+            .visible_rows(cx)
+            .into_iter()
+            .filter(Row::is_entry)
+            .collect();
         if rows.is_empty() {
             return;
         }
@@ -363,6 +397,11 @@ impl ExplorerView {
 
     fn activate(&mut self, row: &Row, window: &mut Window, cx: &mut Context<'_, Self>) {
         match row.kind {
+            // Con filtro, una carpeta lleva al árbol normal desplegado ahí.
+            RowKind::Dir { .. } if self.narrowing() => {
+                let rel = row.rel.clone();
+                self.reveal_from_filter(&rel, true, window, cx);
+            }
             RowKind::Dir { .. } => self.toggle(&row.rel, cx),
             RowKind::File => {
                 let Some(project) = self.project else {
@@ -377,17 +416,17 @@ impl ExplorerView {
     }
 
     fn activate_cursor(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if let Some(row) = self.cursor_row() {
+        if let Some(row) = self.cursor_row(cx) {
             self.activate(&row, window, cx);
         }
     }
 
     /// ←: pliega la carpeta o sube a la carpeta padre.
     fn collapse_cursor(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(row) = self.cursor_row() else {
+        let Some(row) = self.cursor_row(cx) else {
             return;
         };
-        if matches!(row.kind, RowKind::Dir { expanded: true }) {
+        if matches!(row.kind, RowKind::Dir { expanded: true }) && !self.narrowing() {
             self.set_expanded(&row.rel, false, cx);
         } else {
             let parent = parent_rel(&row.rel).to_owned();
@@ -399,13 +438,25 @@ impl ExplorerView {
 
     /// →: despliega la carpeta o baja a su primer hijo.
     fn expand_cursor(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(row) = self.cursor_row() else {
+        let Some(row) = self.cursor_row(cx) else {
             return;
         };
         match row.kind {
-            RowKind::Dir { expanded: false } => self.set_expanded(&row.rel, true, cx),
+            RowKind::Dir { expanded: false } if !self.narrowing() => {
+                self.set_expanded(&row.rel, true, cx);
+            }
             RowKind::Dir { expanded: true } => self.move_cursor(1, cx),
             _ => {}
+        }
+    }
+
+    /// Esc: quita el filtro; sin filtro, devuelve el foco a la terminal.
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.narrowing() {
+            self.clear_filter(window, cx);
+            self.focus_tree(window, cx);
+        } else {
+            cx.emit(ExplorerEvent::Dismiss);
         }
     }
 

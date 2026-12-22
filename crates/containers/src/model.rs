@@ -144,7 +144,23 @@ pub struct Container {
     pub compose: Option<ComposeInfo>,
 }
 
+/// Códigos de salida de una parada pedida (`docker stop`, Ctrl+C), que no
+/// cuentan como caída.
+const STOP_EXIT_CODES: &[i64] = &[0, 130, 137, 143];
+
 impl Container {
+    /// ¿Se ha caído? Muerto, en bucle de reinicio, con el healthcheck en
+    /// rojo o detenido con un código de error.
+    pub fn is_failing(&self) -> bool {
+        match self.state {
+            ContainerState::Dead | ContainerState::Restarting => true,
+            ContainerState::Exited => self
+                .exit_code
+                .is_some_and(|code| !STOP_EXIT_CODES.contains(&code)),
+            _ => self.health.as_deref() == Some("unhealthy"),
+        }
+    }
+
     /// Id corto (12 caracteres), como en `docker ps`.
     pub fn short_id(&self) -> &str {
         self.id.get(..12).unwrap_or(&self.id)
@@ -177,6 +193,36 @@ impl Container {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failing_means_dead_looping_unhealthy_or_error_exit() {
+        let base = Container {
+            id: "abc".into(),
+            name: "web".into(),
+            image: "nginx".into(),
+            state: ContainerState::Running,
+            exit_code: None,
+            health: None,
+            created: None,
+            ports: Vec::new(),
+            binds: Vec::new(),
+            compose: None,
+        };
+        let with = |state, exit_code: Option<i64>, health: Option<&str>| Container {
+            state,
+            exit_code,
+            health: health.map(str::to_owned),
+            ..base.clone()
+        };
+        assert!(!base.is_failing());
+        assert!(with(ContainerState::Running, None, Some("unhealthy")).is_failing());
+        assert!(with(ContainerState::Dead, None, None).is_failing());
+        assert!(with(ContainerState::Restarting, None, None).is_failing());
+        assert!(with(ContainerState::Exited, Some(1), None).is_failing());
+        assert!(!with(ContainerState::Exited, Some(0), None).is_failing());
+        assert!(!with(ContainerState::Exited, Some(137), None).is_failing());
+        assert!(!with(ContainerState::Created, None, None).is_failing());
+    }
 
     #[test]
     fn states_come_from_table() {

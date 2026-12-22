@@ -14,7 +14,7 @@ fn draft() -> SettingsDraft {
     SettingsDraft::new(config(), Some("texto".into()))
 }
 
-fn form(name: &str, command: &str) -> ProfileForm {
+fn profile_form(name: &str, command: &str) -> ProfileForm {
     ProfileForm {
         name: name.into(),
         command: command.into(),
@@ -86,11 +86,11 @@ fn dirty_tracks_differences_with_the_base() {
 fn new_profiles_get_a_unique_slug() {
     let mut draft = draft();
     let id = draft
-        .save_profile(None, &form("PowerShell", "pwsh"))
+        .save_profile(None, &profile_form("PowerShell", "pwsh"))
         .expect("perfil válido");
     assert_eq!(id.as_str(), "powershell");
     let again = draft
-        .save_profile(None, &form("PowerShell", "pwsh"))
+        .save_profile(None, &profile_form("PowerShell", "pwsh"))
         .expect("perfil válido");
     assert_eq!(again.as_str(), "powershell-2");
     assert_eq!(slugify("Git Bash (MSYS)"), "git-bash-msys");
@@ -101,10 +101,14 @@ fn new_profiles_get_a_unique_slug() {
 fn invalid_profiles_are_rejected_without_touching_the_draft() {
     let mut draft = draft();
     let error = draft
-        .save_profile(None, &form("", "pwsh"))
+        .save_profile(None, &profile_form("", "pwsh"))
         .expect_err("debe fallar");
-    assert!(error.contains("name"), "{error}");
-    assert!(draft.save_profile(None, &form("Vacío", "  ")).is_err());
+    assert_eq!(error.field, Some(form::FormField::Name));
+    assert!(
+        draft
+            .save_profile(None, &profile_form("Vacío", "  "))
+            .is_err()
+    );
     assert!(!draft.is_dirty());
 }
 
@@ -112,7 +116,7 @@ fn invalid_profiles_are_rejected_without_touching_the_draft() {
 fn editing_a_profile_keeps_its_id_and_position() {
     let mut draft = draft();
     let id = ProfileId::new("cmd");
-    let mut edited = form("CMD", "cmd /K");
+    let mut edited = profile_form("CMD", "cmd /K");
     edited.icon = Some("ui/terminal".into());
     draft.save_profile(Some(&id), &edited).expect("válido");
     let profile = &draft.config().profiles[1];
@@ -127,9 +131,9 @@ fn duplicate_move_and_delete_follow_the_rules() {
     let pwsh = ProfileId::new("pwsh");
     let copy = draft.duplicate_profile(&pwsh).expect("duplica");
     assert_eq!(draft.config().profiles[1].id, copy);
-    draft.move_profile(&copy, 1);
+    draft.move_item(ListKind::Profiles, copy.as_str(), 2);
     assert_eq!(draft.config().profiles[2].id, copy);
-    draft.move_profile(&copy, 1);
+    draft.move_item(ListKind::Profiles, copy.as_str(), 3);
     assert_eq!(draft.config().profiles[2].id, copy, "no sale del final");
 
     assert!(draft.delete_profile(&pwsh).is_err(), "es el predeterminado");
@@ -177,8 +181,26 @@ fn a_shortcut_of_another_action_is_explained() {
     let error = draft
         .set_binding("tab.new", "ctrl-shift-w")
         .expect_err("debe fallar");
-    assert!(error.contains("Cerrar terminal"), "{error}");
+    assert!(error.message.contains("Cerrar terminal"), "{error:?}");
+    assert_eq!(error.taken.as_deref(), Some("ctrl-shift-w"));
     assert!(!draft.is_dirty());
+}
+
+#[test]
+fn reassigning_only_takes_that_shortcut() {
+    let mut draft = draft();
+    // «Siguiente terminal» tiene dos: conserva el otro.
+    draft.reassign("tab.new", "ctrl-tab").expect("reasigna");
+    let keymap = draft.keymap();
+    assert_eq!(keymap.chords_for("tab.new"), vec!["ctrl-tab"]);
+    assert_eq!(keymap.chords_for("tab.next"), vec!["ctrl-pagedown"]);
+    assert!(draft.validate(), "{:?}", draft.errors);
+
+    draft
+        .reassign("tab.rename", "ctrl-shift-w")
+        .expect("reasigna");
+    assert!(draft.keymap().chords_for("tab.close").is_empty());
+    assert!(draft.validate(), "{:?}", draft.errors);
 }
 
 #[test]
@@ -297,7 +319,7 @@ fn edits_survive_a_write_and_reload() {
     draft.set_agents_enabled(false);
     draft.set_scan_interval(2_000.0);
     let cmd = draft
-        .save_profile(None, &form("CMD", "cmd /Q"))
+        .save_profile(None, &profile_form("CMD", "cmd /Q"))
         .expect("perfil válido");
     draft.set_default_profile(&cmd);
     draft.set_binding("tab.new", "ctrl-alt-n").expect("atajo");

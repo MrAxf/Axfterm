@@ -48,7 +48,9 @@ pub use ops::Remote;
 pub use remote_web::WebRemote;
 pub use repo::Repo;
 pub use snapshot::{Baseline, Touched};
-pub use status::{Badge, Branch, Change, Decorations, FileStatus, Group, Status, StatusKind};
+pub use status::{
+    Badge, Branch, Change, ChangeSummary, Decorations, FileStatus, Group, Status, StatusKind,
+};
 pub use sync::{SyncError, SyncOutcome, SyncStep};
 pub use watch::{GitWatcher, WatchError};
 pub use worktree::Worktree;

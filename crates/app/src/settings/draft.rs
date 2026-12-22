@@ -6,12 +6,17 @@
 
 use std::ops::RangeInclusive;
 
-use axf_config::{Config, KeyChords, Profile, ProfileId, ranges};
+use axf_config::{Config, CursorStyle, KeyChords, Profile, ProfileId, ranges};
 
 use crate::actions;
 use crate::keymap::{self, Keymap};
 
+pub(crate) mod changes;
 mod files;
+pub(crate) mod form;
+
+use changes::ListKind;
+use form::{FormError, ProfileForm};
 
 /// Paso de los sliders de escala e interlineado.
 pub(crate) const FINE_STEP: f32 = 0.05;
@@ -75,23 +80,29 @@ impl SettingsSection {
         }
     }
 
+    /// Posición en el raíl.
+    pub(crate) fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|section| *section == self)
+            .unwrap_or(0)
+    }
+
     /// Sección vecina, cíclica.
     pub(crate) fn next(self, delta: isize) -> Self {
         let len = Self::ALL.len() as isize;
-        let index = Self::ALL
-            .iter()
-            .position(|section| *section == self)
-            .unwrap_or(0) as isize;
+        let index = self.index() as isize;
         Self::ALL[(index + delta).rem_euclid(len) as usize]
     }
 }
 
-/// Datos de un perfil en edición.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ProfileForm {
-    pub(crate) name: String,
-    pub(crate) command: String,
-    pub(crate) icon: Option<String>,
+/// Por qué no se puede asignar un atajo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BindingError {
+    pub(crate) message: String,
+    /// Atajo pedido, si es válido y solo choca con otra acción: se puede
+    /// quitar a su dueña con [`SettingsDraft::reassign`].
+    pub(crate) taken: Option<String>,
 }
 
 /// Archivo cambiado por fuera mientras el borrador tenía cambios.
@@ -222,6 +233,10 @@ impl SettingsDraft {
         self.edit(|config| config.terminal.font_ligatures = enabled);
     }
 
+    pub(crate) fn set_cursor_style(&mut self, style: CursorStyle) {
+        self.edit(|config| config.terminal.cursor_style = style);
+    }
+
     pub(crate) fn set_cursor_blink(&mut self, blink: bool) {
         self.edit(|config| config.terminal.cursor_blink = blink);
     }
@@ -317,7 +332,8 @@ impl SettingsDraft {
         &mut self,
         original: Option<&ProfileId>,
         form: &ProfileForm,
-    ) -> Result<ProfileId, String> {
+    ) -> Result<ProfileId, FormError> {
+        form.check()?;
         let mut candidate = self.draft.clone();
         let icon = form
             .icon
@@ -388,16 +404,24 @@ impl SettingsDraft {
         Ok(())
     }
 
-    /// Mueve un perfil arriba (`-1`) o abajo (`1`) en el menú.
-    pub(crate) fn move_profile(&mut self, id: &ProfileId, delta: isize) {
-        let Ok(index) = self.profile_index(id) else {
-            return;
-        };
-        let target = index as isize + delta;
-        if target < 0 || target >= self.draft.profiles.len() as isize {
-            return;
+    /// Lleva un perfil o una regla a la posición `target` de su lista.
+    pub(crate) fn move_item(&mut self, kind: ListKind, id: &str, target: usize) {
+        fn shift<T>(list: &mut Vec<T>, from: Option<usize>, to: usize) {
+            if let Some(from) = from.filter(|_| to < list.len()) {
+                let item = list.remove(from);
+                list.insert(to, item);
+            }
         }
-        self.edit(|config| config.profiles.swap(index, target as usize));
+        self.edit(|config| match kind {
+            ListKind::Profiles => {
+                let from = config.profiles.iter().position(|p| p.id.as_str() == id);
+                shift(&mut config.profiles, from, target);
+            }
+            ListKind::Rules => {
+                let from = config.files.rules.iter().position(|rule| rule.id == id);
+                shift(&mut config.files.rules, from, target);
+            }
+        });
     }
 
     fn profile_index(&self, id: &ProfileId) -> Result<usize, String> {
@@ -422,18 +446,23 @@ impl SettingsDraft {
     }
 
     /// Asigna un único atajo a una acción.
-    pub(crate) fn set_binding(&mut self, id: &str, chord: &str) -> Result<(), String> {
+    pub(crate) fn set_binding(&mut self, id: &str, chord: &str) -> Result<(), BindingError> {
         let chord = chord.trim().to_ascii_lowercase();
-        keymap::validate_chord(&chord)
-            .map_err(|reason| format!("«{}» {reason}.", keymap::format_chord(&chord)))?;
+        keymap::validate_chord(&chord).map_err(|reason| BindingError {
+            message: format!("«{}» {reason}.", keymap::format_chord(&chord)),
+            taken: None,
+        })?;
         if let Some(owner) = self.keymap().owner_of(&chord)
             && owner.id != id
         {
-            return Err(format!(
-                "«{}» ya está asignado a «{}».",
-                keymap::format_chord(&chord),
-                owner.label
-            ));
+            return Err(BindingError {
+                message: format!(
+                    "«{}» ya está asignado a «{}».",
+                    keymap::format_chord(&chord),
+                    owner.label
+                ),
+                taken: Some(chord),
+            });
         }
         self.edit(|config| {
             let keymap = &mut config.keymap;
@@ -450,6 +479,32 @@ impl SettingsDraft {
             }
         });
         Ok(())
+    }
+
+    /// Como [`Self::set_binding`], pero quita antes el atajo a la acción que
+    /// lo tenga; esta conserva los demás que tuviera.
+    pub(crate) fn reassign(&mut self, id: &str, chord: &str) -> Result<(), BindingError> {
+        let chord = chord.trim().to_ascii_lowercase();
+        let keymap = self.keymap();
+        if let Some(owner) = keymap.owner_of(&chord).filter(|owner| owner.id != id) {
+            let rest: Vec<String> = keymap
+                .chords_for(owner.id)
+                .into_iter()
+                .filter(|other| *other != chord)
+                .map(str::to_owned)
+                .collect();
+            if rest.is_empty() {
+                self.unbind_action(owner.id);
+            } else {
+                self.edit(|config| {
+                    config
+                        .keymap
+                        .bindings
+                        .insert(owner.id.to_owned(), KeyChords(rest));
+                });
+            }
+        }
+        self.set_binding(id, &chord)
     }
 
     /// Deja una acción sin atajo.

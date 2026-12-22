@@ -82,7 +82,7 @@ impl AppModel {
                     Ok(outcome) => model.notify_success(outcome.summary(), None, cx),
                     Err(error) => model.notify_warning(sync_warning(&error), cx),
                 }
-                model.refresh_git(project, cx);
+                model.refresh_git_history(project, cx);
             })
             .ok();
         }))
@@ -126,7 +126,7 @@ impl AppModel {
                         false
                     }
                 };
-                model.refresh_git(project, cx);
+                model.refresh_git_history(project, cx);
                 ok
             })
             .unwrap_or(false)

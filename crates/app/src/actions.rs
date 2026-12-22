@@ -119,7 +119,10 @@ pub(crate) mod settings {
     use axf_ui::gpui;
     use axf_ui::gpui::actions;
 
-    actions!(settings, [Cancel, Save, NextSection, PreviousSection]);
+    actions!(
+        settings,
+        [Cancel, Save, Search, NextSection, PreviousSection]
+    );
 }
 
 /// Acciones internas del popover de notificaciones.
@@ -231,7 +234,22 @@ pub(crate) mod commit {
     use axf_ui::gpui;
     use axf_ui::gpui::actions;
 
-    actions!(commit, [Next, Previous, Advance, Back, Confirm]);
+    actions!(
+        commit,
+        [
+            Next,
+            Previous,
+            Left,
+            Right,
+            NextIcon,
+            PreviousIcon,
+            FocusNext,
+            FocusPrevious,
+            Advance,
+            Back,
+            Confirm
+        ]
+    );
 }
 
 /// Acciones internas del asistente de perfiles SSH.
@@ -266,6 +284,8 @@ pub(crate) mod ports {
             First,
             Last,
             Activate,
+            Collapse,
+            Expand,
             OpenMenu,
             Kill,
             CopyUrl,
@@ -296,6 +316,9 @@ pub(crate) const GIT_BRANCHES_CONTEXT: &str = "GitBranches";
 pub(crate) const LAUNCHER_CONTEXT: &str = "Launcher";
 /// Contexto del asistente de commit de Git.
 pub(crate) const GIT_COMMIT_CONTEXT: &str = "GitCommit";
+/// Campos del asistente de commit: Tab y Ctrl+Enter ganan a los del campo
+/// de varias líneas (sangrar y salto de línea).
+pub(crate) const GIT_COMMIT_INPUT_CONTEXT: &str = "GitCommit > Input";
 /// Contexto de la paleta de comandos.
 pub(crate) const PALETTE_CONTEXT: &str = "Palette";
 /// Contexto del diálogo de proyecto WSL.

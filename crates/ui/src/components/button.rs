@@ -60,6 +60,7 @@ pub struct Button {
     size: ControlSize,
     focused: bool,
     shortcut: Option<SharedString>,
+    badge: Option<SharedString>,
     full_width: bool,
     align_start: bool,
     padding_x: Option<crate::gpui::Pixels>,
@@ -81,6 +82,7 @@ impl Button {
             size: ControlSize::Sm,
             focused: false,
             shortcut: None,
+            badge: None,
             full_width: false,
             align_start: false,
             padding_x: None,
@@ -163,6 +165,12 @@ impl Button {
     /// Atajo mostrado al final del botón.
     pub fn shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
         self.shortcut = Some(shortcut.into());
+        self
+    }
+
+    /// Contador en píldora tras la etiqueta («Commit… 3»).
+    pub fn badge(mut self, badge: impl Into<SharedString>) -> Self {
+        self.badge = Some(badge.into());
         self
     }
 
@@ -261,7 +269,19 @@ impl RenderOnce for Button {
                     .spin(self.spinning),
             );
         }
-        leading = leading.child(label);
+        leading = leading
+            .child(label)
+            .when_some(self.badge.clone(), |this, badge| {
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .px(metrics.spacing_xs())
+                        .rounded(metrics.radius_full())
+                        .bg(foreground.opacity(0.16))
+                        .text_size(metrics.palette_meta_size())
+                        .child(badge),
+                )
+            });
 
         let border_color = if self.focused {
             ui.focus

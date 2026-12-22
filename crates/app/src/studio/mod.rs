@@ -15,9 +15,13 @@ use std::time::Duration;
 
 use axf_ui::gpui::{Action, AnyWindowHandle, App, AsyncApp, Context, Entity, Window};
 
-use crate::actions::{FocusContainers, FocusExplorer, FocusGit, FocusPorts, OpenPalette};
+use crate::actions::{FocusExplorer, OpenPalette};
+use crate::containers::StudioContainers;
+use crate::git::{StudioGit, StudioStep};
 use crate::model::Startup;
+use crate::ports::StudioPorts;
 use crate::settings::draft::SettingsSection;
+use crate::settings::studio::StudioState;
 use crate::workspace_view::WorkspaceView;
 
 pub(crate) use fixture::{SSH_CONFIG_HOSTS, Seed, SeededAgent, started_at};
@@ -52,9 +56,19 @@ enum Scene {
     Action(fn() -> Box<dyn Action>),
     /// Panel de ajustes abierto en una sección.
     Settings(SettingsSection),
+    /// Panel de ajustes con otro tema y tamaño base de fuente.
+    SettingsLook(&'static str, f32, SettingsSection),
+    /// Panel de ajustes en un estado concreto.
+    SettingsState(StudioState),
     /// Workspace vacío: pantalla de bienvenida con un tamaño base de fuente
     /// (uno grande comprueba que el contenido hace scroll y no se corta).
     Welcome(f32),
+    /// Sección Git con un tema y un tamaño base de fuente.
+    Git(&'static str, f32, StudioGit),
+    /// Sección Puertos con tema, tamaño base de fuente y ancho del panel.
+    Ports(&'static str, f32, Option<u16>, StudioPorts),
+    /// Sección Contenedores, igual.
+    Containers(&'static str, f32, Option<u16>, StudioContainers),
     /// One Dark tras un gancho de la vista raíz.
     Hook(fn(&mut WorkspaceView, &mut Window, &mut Context<'_, WorkspaceView>)),
 }
@@ -78,13 +92,132 @@ const SCENES: &[(&str, Scene)] = &[
         "project-empty",
         Scene::Hook(WorkspaceView::studio_empty_project),
     ),
+    ("dock-git", Scene::Git("One Dark", 14.0, StudioGit::List)),
+    (
+        "dock-git-tree",
+        Scene::Git("Cobalt2", 14.0, StudioGit::Tree),
+    ),
+    (
+        "dock-git-light",
+        Scene::Git("One Light", 14.0, StudioGit::Tree),
+    ),
+    (
+        "dock-git-font-17",
+        Scene::Git("One Dark", 17.0, StudioGit::List),
+    ),
+    (
+        "dock-git-branches",
+        Scene::Git("One Dark", 14.0, StudioGit::Branches),
+    ),
+    (
+        "dock-git-discard",
+        Scene::Git("One Dark", 14.0, StudioGit::Discard),
+    ),
+    (
+        "dock-git-filter",
+        Scene::Git("One Dark", 14.0, StudioGit::Filter),
+    ),
+    (
+        "dock-git-card",
+        Scene::Git("One Dark", 14.0, StudioGit::Card),
+    ),
+    (
+        "commit-type",
+        Scene::Git("One Dark", 14.0, StudioGit::Commit(StudioStep::Type)),
+    ),
+    (
+        "commit-message",
+        Scene::Git("One Light", 14.0, StudioGit::Commit(StudioStep::Message)),
+    ),
+    (
+        "commit-error",
+        Scene::Git("Cobalt2", 12.0, StudioGit::Commit(StudioStep::MessageError)),
+    ),
+    (
+        "commit-details",
+        Scene::Git("One Dark", 17.0, StudioGit::Commit(StudioStep::Details)),
+    ),
+    (
+        "dock-ports",
+        Scene::Ports("One Dark", 14.0, None, StudioPorts::Project),
+    ),
+    (
+        "dock-ports-all",
+        Scene::Ports("Cobalt2", 14.0, Some(400), StudioPorts::All),
+    ),
+    (
+        "dock-ports-light",
+        Scene::Ports("One Light", 14.0, None, StudioPorts::All),
+    ),
+    (
+        "dock-ports-narrow",
+        Scene::Ports("One Dark", 12.0, Some(224), StudioPorts::All),
+    ),
+    (
+        "dock-ports-font-17",
+        Scene::Ports("One Dark", 17.0, None, StudioPorts::Project),
+    ),
+    (
+        "dock-ports-kill",
+        Scene::Ports("One Dark", 14.0, None, StudioPorts::Kill),
+    ),
+    (
+        "dock-ports-filter",
+        Scene::Ports("One Dark", 14.0, None, StudioPorts::Filter),
+    ),
+    (
+        "dock-ports-no-matches",
+        Scene::Ports("One Dark", 14.0, None, StudioPorts::NoMatches),
+    ),
+    (
+        "dock-ports-loading",
+        Scene::Ports("One Dark", 14.0, None, StudioPorts::Loading),
+    ),
     (
         "dock-containers",
-        Scene::Action(|| Box::new(FocusContainers)),
+        Scene::Containers("One Dark", 14.0, None, StudioContainers::Project),
     ),
-    ("dock-ports", Scene::Action(|| Box::new(FocusPorts))),
-    ("dock-git", Scene::Action(|| Box::new(FocusGit))),
+    (
+        "dock-containers-all",
+        Scene::Containers("Cobalt2", 14.0, Some(400), StudioContainers::All),
+    ),
+    (
+        "dock-containers-light",
+        Scene::Containers("One Light", 14.0, None, StudioContainers::All),
+    ),
+    (
+        "dock-containers-narrow",
+        Scene::Containers("One Dark", 12.0, Some(224), StudioContainers::Project),
+    ),
+    (
+        "dock-containers-font-17",
+        Scene::Containers("One Dark", 17.0, None, StudioContainers::Project),
+    ),
+    (
+        "dock-containers-running",
+        Scene::Containers("One Dark", 14.0, None, StudioContainers::Running),
+    ),
+    (
+        "dock-containers-remove",
+        Scene::Containers("One Dark", 14.0, None, StudioContainers::Remove),
+    ),
+    (
+        "dock-containers-filter",
+        Scene::Containers("One Dark", 14.0, None, StudioContainers::Filter),
+    ),
+    (
+        "dock-containers-down",
+        Scene::Containers("One Dark", 14.0, None, StudioContainers::Down),
+    ),
     ("dock-explorer", Scene::Action(|| Box::new(FocusExplorer))),
+    (
+        "dock-explorer-filter",
+        Scene::Hook(WorkspaceView::studio_explorer_filter),
+    ),
+    (
+        "dock-explorer-changes",
+        Scene::Hook(WorkspaceView::studio_explorer_changes),
+    ),
     ("settings", Scene::Settings(SettingsSection::Appearance)),
     (
         "settings-terminal",
@@ -99,6 +232,59 @@ const SCENES: &[(&str, Scene)] = &[
         Scene::Settings(SettingsSection::Shortcuts),
     ),
     ("settings-agents", Scene::Settings(SettingsSection::Agents)),
+    ("settings-files", Scene::Settings(SettingsSection::Files)),
+    (
+        "settings-containers",
+        Scene::Settings(SettingsSection::Containers),
+    ),
+    ("settings-ports", Scene::Settings(SettingsSection::Ports)),
+    ("settings-git", Scene::Settings(SettingsSection::Git)),
+    (
+        "settings-changes",
+        Scene::SettingsState(StudioState::Changes),
+    ),
+    (
+        "settings-font-picker",
+        Scene::SettingsState(StudioState::FontPicker),
+    ),
+    (
+        "settings-light",
+        Scene::SettingsLook("One Light", 14.0, SettingsSection::Terminal),
+    ),
+    (
+        "settings-font-12",
+        Scene::SettingsLook("One Dark", 12.0, SettingsSection::Appearance),
+    ),
+    (
+        "settings-font-17",
+        Scene::SettingsLook("Cobalt2", 17.0, SettingsSection::Shortcuts),
+    ),
+    (
+        "settings-font-17-look",
+        Scene::SettingsLook("Cobalt2", 17.0, SettingsSection::Appearance),
+    ),
+    ("settings-search", Scene::SettingsState(StudioState::Search)),
+    (
+        "settings-search-empty",
+        Scene::SettingsState(StudioState::SearchEmpty),
+    ),
+    (
+        "settings-profile-editor",
+        Scene::SettingsState(StudioState::ProfileEditor),
+    ),
+    (
+        "settings-rule-editor",
+        Scene::SettingsState(StudioState::RuleEditor),
+    ),
+    (
+        "settings-shortcut-clash",
+        Scene::SettingsState(StudioState::ShortcutClash),
+    ),
+    (
+        "settings-confirm",
+        Scene::SettingsState(StudioState::Confirm),
+    ),
+    ("settings-reveal", Scene::SettingsState(StudioState::Reveal)),
     ("welcome", Scene::Welcome(14.0)),
     ("welcome-font-17", Scene::Welcome(17.0)),
     ("welcome-font-20", Scene::Welcome(20.0)),
@@ -276,9 +462,36 @@ pub(crate) async fn run(
                     view.studio_appearance("One Dark", 14.0, cx);
                     view.studio_settings_section(*section, window, cx);
                 }
+                Scene::SettingsLook(theme, size, section) => {
+                    view.studio_reset(window, cx);
+                    view.studio_appearance(theme, *size, cx);
+                    view.studio_settings_section(*section, window, cx);
+                }
+                Scene::SettingsState(state) => {
+                    view.studio_reset(window, cx);
+                    view.studio_appearance("One Dark", 14.0, cx);
+                    view.studio_settings_state(*state, window, cx);
+                }
                 Scene::Welcome(size) => {
                     view.studio_appearance("One Dark", *size, cx);
                     view.studio_close_all(window, cx);
+                }
+                Scene::Git(theme, size, state) => {
+                    view.studio_reset(window, cx);
+                    view.studio_appearance(theme, *size, cx);
+                    view.studio_git(*state, window, cx);
+                }
+                Scene::Ports(theme, size, width, state) => {
+                    view.studio_reset(window, cx);
+                    view.studio_appearance(theme, *size, cx);
+                    view.studio_dock_width(*width, cx);
+                    view.studio_ports(*state, window, cx);
+                }
+                Scene::Containers(theme, size, width, state) => {
+                    view.studio_reset(window, cx);
+                    view.studio_appearance(theme, *size, cx);
+                    view.studio_dock_width(*width, cx);
+                    view.studio_containers(*state, window, cx);
                 }
                 Scene::Hook(hook) => {
                     view.studio_appearance("One Dark", 14.0, cx);

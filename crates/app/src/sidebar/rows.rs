@@ -221,6 +221,15 @@ pub(crate) fn build_rows(
     rows
 }
 
+/// Estado de agente que merece un punto en un proyecto plegado (o en el raíl):
+/// el más urgente, salvo los inactivos y detenidos, que se ven al desplegar.
+pub(crate) fn urgent_dot(states: impl IntoIterator<Item = AgentState>) -> Option<AgentState> {
+    states
+        .into_iter()
+        .filter(|state| !matches!(state, AgentState::Idle | AgentState::Stopped))
+        .max_by_key(|state| state.priority())
+}
+
 /// Índice del bloque de proyecto que contiene la fila `key`: la lista pinta
 /// un hijo por proyecto, con sus terminales dentro.
 pub(crate) fn block_index(rows: &[SidebarRow], key: RowKey) -> Option<usize> {
@@ -321,6 +330,18 @@ mod tests {
                 cwd: None,
             }
         }
+    }
+
+    #[test]
+    fn the_dot_shows_the_most_urgent_state_that_matters() {
+        use AgentState::{Finished, Idle, NeedsAttention, Stopped, Working};
+        assert_eq!(urgent_dot([]), None);
+        assert_eq!(urgent_dot([Idle, Stopped]), None);
+        assert_eq!(urgent_dot([Idle, Finished]), Some(Finished));
+        assert_eq!(
+            urgent_dot([Working, NeedsAttention, Finished]),
+            Some(NeedsAttention)
+        );
     }
 
     fn tabs(rows: &[SidebarRow]) -> Vec<TabId> {

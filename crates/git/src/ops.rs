@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::Repo;
 use crate::cli::{self, ACTION_TIMEOUT, GitError};
 use crate::discover::RepoInfo;
-use crate::status::{FileStatus, Group, StatusKind};
+use crate::status::{Change, FileStatus, Group, StatusKind};
 
 /// Pathspec literal relativo a la raíz del repo.
 pub fn pathspec(path: &str) -> String {
@@ -19,6 +19,46 @@ fn with_paths(base: &[&str], paths: &[String]) -> Vec<String> {
         .map(|arg| (*arg).to_owned())
         .chain(std::iter::once("--".to_owned()))
         .chain(paths.iter().map(|path| pathspec(path)))
+        .collect()
+}
+
+/// Tope de caracteres de rutas por orden: Windows no admite líneas de más
+/// de 32 767.
+const MAX_BATCH_CHARS: usize = 16_000;
+
+/// Parte `paths` en tandas que caben en una línea de órdenes.
+pub fn batches(paths: &[String]) -> Vec<&[String]> {
+    let mut batches = Vec::new();
+    let mut start = 0;
+    let mut chars = 0;
+    for (index, path) in paths.iter().enumerate() {
+        // El pathspec y las comillas suman algo por ruta.
+        let len = pathspec(path).len() + 3;
+        if index > start && chars + len > MAX_BATCH_CHARS {
+            batches.push(&paths[start..index]);
+            start = index;
+            chars = 0;
+        }
+        chars += len;
+    }
+    if start < paths.len() {
+        batches.push(&paths[start..]);
+    }
+    batches
+}
+
+/// Rutas de `files` que hay que nombrar para quitarlos del índice: en un
+/// renombrado, también la de origen (si no, su borrado se queda preparado).
+pub fn index_paths<'a>(files: impl IntoIterator<Item = &'a FileStatus>) -> Vec<String> {
+    files
+        .into_iter()
+        .flat_map(|file| {
+            let orig = file
+                .orig_path
+                .clone()
+                .filter(|_| file.index == Change::Renamed);
+            orig.into_iter().chain(std::iter::once(file.path.clone()))
+        })
         .collect()
 }
 
@@ -40,6 +80,22 @@ pub fn unstage(paths: &[String], initial: bool) -> Vec<String> {
 /// Descarta los cambios sin preparar de archivos con seguimiento.
 pub fn discard_tracked(paths: &[String]) -> Vec<String> {
     with_paths(&["restore", "--worktree"], paths)
+}
+
+/// Tras borrar `paths` sin seguimiento, quita las carpetas que se quedaron
+/// vacías, como hace git con las suyas. Nunca borra una con contenido.
+pub fn prune_empty_dirs(repo: &Repo, info: &RepoInfo, paths: &[String]) {
+    for path in paths {
+        let mut dir = path.trim_end_matches('/');
+        while let Some((parent, _)) = dir.rsplit_once('/') {
+            // `remove_dir` falla si queda algo dentro (o si ya no está).
+            let native = info.native_path(repo, parent);
+            if native.exists() && std::fs::remove_dir(&native).is_err() {
+                break;
+            }
+            dir = parent;
+        }
+    }
 }
 
 /// Borra archivos (y carpetas) sin seguimiento.
@@ -186,7 +242,33 @@ mod tests {
             index: Change::Modified,
             worktree: Change::Unmodified,
             kind,
+            submodule: false,
         }
+    }
+
+    #[test]
+    fn long_path_lists_are_split() {
+        let paths: Vec<String> = (0..1000)
+            .map(|index| format!("carpeta/con/nombre/largo/archivo-{index:04}.rs"))
+            .collect();
+        let split = batches(&paths);
+        assert!(split.len() > 1);
+        assert_eq!(split.iter().map(|batch| batch.len()).sum::<usize>(), 1000);
+        for batch in split {
+            assert!(batch.iter().map(|path| pathspec(path).len()).sum::<usize>() <= 16_000);
+        }
+        assert!(batches(&[]).is_empty());
+    }
+
+    #[test]
+    fn unstaging_a_rename_names_both_paths() {
+        let mut renamed = file("b.rs", StatusKind::Renamed);
+        renamed.index = Change::Renamed;
+        renamed.orig_path = Some("a.rs".into());
+        let mut copied = file("d.rs", StatusKind::Renamed);
+        copied.index = Change::Copied;
+        copied.orig_path = Some("c.rs".into());
+        assert_eq!(index_paths([&renamed, &copied]), ["a.rs", "b.rs", "d.rs"]);
     }
 
     fn info(prefix: &str) -> RepoInfo {

@@ -9,8 +9,8 @@ use std::time::{Duration, SystemTime};
 
 use axf_agents::ProcessTree;
 use axf_containers::correlate::{self, Invocation};
-use axf_containers::ownership::Root;
-use axf_containers::{CliError, Engine, cli};
+use axf_containers::ownership::{self, OwnerSource, Root};
+use axf_containers::{CliError, Container, Engine, cli};
 use axf_ui::gpui::{ClipboardItem, Context, Window};
 use axf_workspace::{ProjectId, TabId};
 
@@ -137,6 +137,42 @@ impl AppModel {
     /// Invocaciones del CLI observadas, para atribuir contenedores nuevos.
     pub(crate) fn container_invocations(&self) -> Vec<Invocation<ProjectId>> {
         self.container_cli.invocations()
+    }
+
+    /// Tras leer los contenedores de `engine`: poda las asignaciones de los
+    /// desaparecidos y atribuye los nuevos sin Compose al proyecto de la
+    /// pestaña que lanzó su CLI.
+    pub(crate) fn attribute_containers(
+        &mut self,
+        engine: &Engine,
+        containers: &[Container],
+        cx: &mut Context<'_, Self>,
+    ) {
+        let live: BTreeSet<String> = containers
+            .iter()
+            .map(|container| container.id.clone())
+            .collect();
+        let roots = self.container_roots();
+        let unowned: Vec<&Container> = containers
+            .iter()
+            .filter(|container| self.container_owner(&container.id).is_none())
+            .filter(|container| {
+                !matches!(
+                    ownership::resolve(container, &roots, None),
+                    Some((_, OwnerSource::Compose))
+                )
+            })
+            .collect();
+        let invocations = self.container_invocations();
+        let found = if unowned.is_empty() || invocations.is_empty() {
+            Vec::new()
+        } else {
+            correlate::attribute(unowned, &invocations)
+        };
+        self.prune_container_owners(engine, &live, cx);
+        if !found.is_empty() {
+            self.assign_containers(&found, cx);
+        }
     }
 
     /// Guarda asignaciones `contenedor → proyecto`.

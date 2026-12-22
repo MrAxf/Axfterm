@@ -121,6 +121,31 @@ fn decorations_rebase_to_a_subfolder_project() {
 }
 
 #[test]
+fn decorations_count_changes_under_a_folder() {
+    let decorations = parse(MIXED).decorations();
+    assert_eq!(decorations.changed_count(), 9);
+    let docs = decorations.summary("docs");
+    assert_eq!(docs.total(), 2);
+    assert_eq!(docs.by_badge, vec![(Badge::Modified, 2)]);
+    let root = decorations.summary("");
+    assert_eq!(root.total(), 9);
+    assert_eq!(root.worst(), Some(Badge::Conflict));
+    // «docs» no cuenta lo de «docs-extra» ni el propio prefijo suelto.
+    assert_eq!(decorations.summary("doc").total(), 0);
+    let untracked: Vec<_> = decorations
+        .changed()
+        .filter(|(_, _, dir)| *dir)
+        .map(|(path, ..)| path)
+        .collect();
+    assert_eq!(untracked, ["target-extra"]);
+    let app = decorations.rebase("crates/app");
+    assert_eq!(
+        app.changed().map(|(path, ..)| path).collect::<Vec<_>>(),
+        ["src/main.rs"]
+    );
+}
+
+#[test]
 fn detached_and_initial_heads() {
     let detached = parse("# branch.oid 0123456789abcdef\0# branch.head (detached)\0");
     assert_eq!(detached.branch.head, None);
@@ -147,4 +172,33 @@ fn names_and_dirs() {
     assert_eq!(status.files[0].dir(), "crates/app/src");
     assert_eq!(status.files[3].dir(), "");
     assert_eq!(status.files[8].name(), "target-extra");
+}
+
+#[test]
+fn submodules_and_nested_repos_cannot_be_discarded() {
+    let status = parse(concat!(
+        "1 .M S.M. 160000 160000 160000 a b vendor/lib\0",
+        "1 .M N... 100644 100644 100644 a b src/a.rs\0",
+        "? otro-repo/\0",
+        "? gen/out.rs\0",
+    ));
+    let flags: Vec<(bool, bool, bool)> = status
+        .files
+        .iter()
+        .map(|file| (file.submodule, file.is_nested_repo(), file.can_discard()))
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            (true, false, false),
+            (false, false, true),
+            (false, true, false),
+            (false, false, true)
+        ]
+    );
+}
+
+#[test]
+fn new_folders_are_listed_file_by_file() {
+    assert!(ARGS.contains(&"--untracked-files=all"));
 }

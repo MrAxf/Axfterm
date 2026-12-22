@@ -9,7 +9,7 @@
 //! está a la vista.
 //!
 //! - `poll`: bucle de lectura y watcher de cada proyecto.
-//! - `agent`: «¿qué ha tocado el agente?» (foto al empezar y diferencia).
+//! - `agent`: «¿qué ha tocado el agente?» (foto en reposo y diferencia).
 //! - `commands`: órdenes en pestaña y en segundo plano.
 //! - `sync`: sincronización con el remoto y cambio de rama.
 
@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axf_git::{Badge, Decorations, GitError, Repo, RepoInfo, Status};
+use axf_git::{Decorations, GitError, Repo, RepoInfo, Status};
 use axf_ui::gpui::{Context, Task};
 use axf_workspace::ProjectId;
 
@@ -55,7 +55,7 @@ pub(crate) struct ProjectGit {
     pub(crate) status: Option<Arc<Status>>,
     /// Decoraciones relativas a la raíz del proyecto.
     decorations: Arc<Decorations>,
-    /// Sube con cada cambio de estado: el panel relee `numstat` al verlo.
+    /// Sube con cada cambio de estado: el grafo relee el historial al verlo.
     pub(crate) revision: u64,
     /// Invalida lecturas en curso.
     generation: u64,
@@ -135,13 +135,16 @@ impl AppModel {
         Some(status.branch.display())
     }
 
-    /// Decoración de `rel` (relativa a la raíz del proyecto) en el
-    /// explorador.
-    pub(crate) fn git_badge(&self, project: ProjectId, rel: &str) -> Option<Badge> {
-        if !self.config.git.explorer_decorations {
-            return None;
-        }
-        self.git(project)?.decorations.get(rel)
+    /// Decoraciones del proyecto (rutas relativas a su raíz), aunque el
+    /// explorador no las pinte: la píldora «Cambios» y el raíl las usan.
+    pub(crate) fn git_decorations(&self, project: ProjectId) -> Option<Arc<Decorations>> {
+        let state = self.git(project)?;
+        (state.load == GitLoad::Ready).then(|| state.decorations.clone())
+    }
+
+    /// ¿Pinta el explorador las decoraciones git?
+    pub(crate) fn explorer_git_decorations(&self) -> bool {
+        self.config.git.explorer_decorations
     }
 
     /// Relee ya el estado del proyecto.
@@ -151,6 +154,16 @@ impl AppModel {
             state.info = None;
         }
         self.start_git_poll(project, cx);
+    }
+
+    /// Puede haber commits o ramas nuevas aunque el estado se lea igual: el
+    /// grafo relee el historial.
+    pub(crate) fn refresh_git_history(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
+        if let Some(state) = self.git.projects.get_mut(&project) {
+            state.revision = state.revision.wrapping_add(1);
+            cx.notify();
+        }
+        self.refresh_git(project, cx);
     }
 
     /// Arranca el supervisor: ajusta cada segundo qué proyectos se vigilan
@@ -198,7 +211,7 @@ impl AppModel {
                 self.start_git_poll(id, cx);
             }
         }
-        self.prune_agent_git();
+        self.prune_agent_git(cx);
         if changed {
             cx.notify();
         }

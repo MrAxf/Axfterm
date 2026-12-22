@@ -2,7 +2,7 @@
 //! plano (preparar, quitar, descartar, commit).
 
 use axf_core::DropPathStyle;
-use axf_git::{FileStatus, GitError, Group, Remote, ops};
+use axf_git::{FileStatus, GitError, Group, Remote, Repo, RepoInfo, ops};
 use axf_ui::gpui::{Context, Task, Window};
 use axf_workspace::{ProjectId, TabId};
 
@@ -87,20 +87,67 @@ impl AppModel {
         );
     }
 
-    /// Orden rápida en segundo plano (`args` de `axf_git::ops`). Al acabar
-    /// relee el estado; si falla, avisa con `what` y el motivo.
-    pub(crate) fn run_git_op(
+    /// Órdenes rápidas en segundo plano, una tras otra (argv de
+    /// `axf_git::ops`): a la vez se pelearían por `index.lock`. Se para en
+    /// la primera que falle y avisa con `what` y el motivo. Al acabar relee
+    /// el estado.
+    pub(crate) fn run_git_ops(
         &mut self,
         project: ProjectId,
-        args: Vec<String>,
+        steps: Vec<Vec<String>>,
+        what: String,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Task<()>> {
+        self.run_git_work(
+            project,
+            move |repo, _| steps.iter().try_for_each(|args| ops::run(repo, args)),
+            what,
+            cx,
+        )
+    }
+
+    /// Descarta los cambios sin preparar de `tracked` y borra `untracked`,
+    /// con las carpetas que se queden vacías.
+    pub(crate) fn git_discard(
+        &mut self,
+        project: ProjectId,
+        tracked: Vec<String>,
+        untracked: Vec<String>,
+        what: String,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Task<()>> {
+        self.run_git_work(
+            project,
+            move |repo, info| {
+                for paths in ops::batches(&tracked) {
+                    ops::run(repo, &ops::discard_tracked(paths))?;
+                }
+                for paths in ops::batches(&untracked) {
+                    ops::run(repo, &ops::discard_untracked(paths))?;
+                }
+                if let Some(info) = info {
+                    ops::prune_empty_dirs(repo, info, &untracked);
+                }
+                Ok(())
+            },
+            what,
+            cx,
+        )
+    }
+
+    fn run_git_work(
+        &mut self,
+        project: ProjectId,
+        work: impl FnOnce(&Repo, Option<&RepoInfo>) -> Result<(), GitError> + Send + 'static,
         what: String,
         cx: &mut Context<'_, Self>,
     ) -> Option<Task<()>> {
         let repo = self.git_repo(project)?;
+        let info = self.git(project).and_then(|state| state.info.clone());
         Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { ops::run(&repo, &args) })
+                .spawn(async move { work(&repo, info.as_ref()) })
                 .await;
             this.update(cx, |model, cx| {
                 if let Err(error) = result {
@@ -136,7 +183,7 @@ impl AppModel {
                         false
                     }
                 };
-                model.refresh_git(project, cx);
+                model.refresh_git_history(project, cx);
                 ok
             })
             .unwrap_or(false)

@@ -3,27 +3,37 @@
 //! panel, una entrada por sección de [`DockPanel`] y los ajustes al pie.
 //! Cerrado, solo queda el raíl. Pulsar la sección activa cierra el panel;
 //! otra, la muestra. La sección, la visibilidad y el orden del raíl
-//! (`reorder`) se guardan en la sesión.
+//! (`reorder`) se guardan en la sesión, igual que el ancho, que se cambia
+//! arrastrando el borde izquierdo de la tarjeta (doble clic: por defecto).
+//! `header` es la cabecera común de las secciones, `filter` el filtro y el
+//! alcance de las que listan (Contenedores y Puertos) y `parts` las piezas
+//! que comparten sus filas.
 
+pub(crate) mod filter;
+pub(crate) mod header;
+pub(crate) mod parts;
 mod rail;
 mod reorder;
 
 pub(crate) use reorder::normalize_order;
 
 use axf_ui::components::SurfaceExt as _;
+use axf_ui::gpui::AnyElement;
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Pixels,
-    Render, Styled as _, Subscription, Window, div,
+    AppContext as _, ClickEvent, Context, DragMoveEvent, Entity, EventEmitter,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
+    Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
 };
 use axf_ui::metrics::UiMetrics;
 use axf_ui::{icons, theme};
-use axf_workspace::ProjectId;
+use axf_workspace::{ProjectId, TabId};
 
 use crate::containers::{ContainersEvent, ContainersView};
 use crate::explorer::{ExplorerEvent, ExplorerView};
 use crate::git::{CommitWizard, GitEvent, GitView};
 use crate::model::AppModel;
+use crate::panes::drag::DragGhost;
 use crate::ports::{PortsEvent, PortsView};
 
 /// Estado de una sección del dock en un proyecto SSH: sus archivos, git,
@@ -35,7 +45,7 @@ pub(crate) fn ssh_unavailable(icon: &'static str) -> axf_ui::gpui::AnyElement {
         "No disponible en proyectos SSH",
         "Esta sección aún no lee máquinas remotas; usa la terminal del proyecto.",
     )
-    .compact()
+    .ring()
     .into_any_element()
 }
 
@@ -46,12 +56,43 @@ pub(crate) fn is_ssh(model: &AppModel, project: Option<ProjectId>) -> bool {
 
 /// Ancho del panel en la base de 14 px (se escala con la fuente).
 const PANEL_BASE_WIDTH: f32 = 280.0;
+/// Ancho mínimo del panel, en unidades de fuente.
+const PANEL_MIN_UNITS: f32 = 16.0;
+/// Fracción máxima de la ventana que ocupa el panel.
+const PANEL_MAX_FRACTION: f32 = 0.35;
 
-/// Ancho del contenido del panel (sin el raíl).
-fn dock_width(metrics: UiMetrics, window: &Window) -> Pixels {
+/// Ancho del contenido del panel (sin el raíl) con el valor guardado.
+fn dock_width(metrics: UiMetrics, window: &Window, stored: Option<u16>) -> Pixels {
+    let base = stored.map_or(PANEL_BASE_WIDTH, f32::from);
     metrics
-        .sidebar_width(PANEL_BASE_WIDTH)
-        .min(window.viewport_size().width * 0.35)
+        .sidebar_width(base)
+        .min(window.viewport_size().width * PANEL_MAX_FRACTION)
+        .max(metrics.font_size * PANEL_MIN_UNITS)
+}
+
+/// `true` si la ventana deja elegir ancho: en una estrecha, el máximo no
+/// llega al mínimo y el panel mide siempre lo mismo.
+fn can_resize(metrics: UiMetrics, viewport: Pixels) -> bool {
+    viewport * PANEL_MAX_FRACTION > metrics.font_size * PANEL_MIN_UNITS
+}
+
+/// Ancho en píxeles → valor guardado (base de 14 px).
+fn stored_width(metrics: UiMetrics, width: Pixels) -> u16 {
+    let unit = f32::from(metrics.font_size).max(1.0);
+    (f32::from(width) * 14.0 / unit)
+        .round()
+        .clamp(0.0, f32::from(u16::MAX)) as u16
+}
+
+/// Arrastre del borde izquierdo de la tarjeta.
+#[derive(Clone, Copy, Debug)]
+struct DockResize;
+
+/// Inicio de un arrastre de ancho: posición del puntero y ancho.
+#[derive(Clone, Copy, Debug)]
+struct ResizeStart {
+    x: Pixels,
+    width: Pixels,
 }
 
 /// Secciones del panel derecho.
@@ -141,6 +182,10 @@ pub(crate) struct RightDockView {
     git: Entity<GitView>,
     /// Destino de la sección del raíl que se arrastra.
     rail_drop: Option<reorder::RailDrop>,
+    /// Dónde se pulsó el asa de ancho.
+    resize: Option<ResizeStart>,
+    /// El asa se está arrastrando (y se resalta).
+    resizing: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -160,6 +205,8 @@ impl RightDockView {
         let git = cx.new(|cx| GitView::new(model.clone(), cx));
         let subscriptions = vec![
             cx.observe(&model, |_, _, cx| cx.notify()),
+            // El aviso de contenedores caídos del raíl.
+            cx.observe(&containers, |_, _, cx| cx.notify()),
             cx.subscribe(&explorer, |_, _, event, cx| match event {
                 ExplorerEvent::Dismiss => cx.emit(RightDockEvent::Dismiss),
             }),
@@ -183,6 +230,8 @@ impl RightDockView {
             ports,
             git,
             rail_drop: None,
+            resize: None,
+            resizing: false,
             _subscriptions: subscriptions,
         }
     }
@@ -323,17 +372,16 @@ impl RightDockView {
             .update(cx, |git, cx| git.open_branches(create, window, cx));
     }
 
-    /// Abre Git filtrado a las rutas que tocó un agente.
-    pub(crate) fn show_git_filtered(
+    /// Abre Git filtrado a lo que tocó el agente de `tab`.
+    pub(crate) fn show_agent_changes(
         &mut self,
-        project: ProjectId,
-        paths: std::collections::BTreeSet<String>,
+        tab: TabId,
         label: String,
         cx: &mut Context<'_, Self>,
     ) {
         self.show(DockPanel::Git, cx);
         self.git
-            .update(cx, |git, cx| git.set_filter(project, paths, label, cx));
+            .update(cx, |git, cx| git.show_agent(tab, label, cx));
     }
 
     /// Abre el panel (si estaba cerrado) en la sección `panel`.
@@ -375,6 +423,126 @@ impl RightDockView {
             .update(cx, |explorer, cx| explorer.reveal(project, rel, cx));
     }
 
+    /// Asa de ancho pegada al borde izquierdo de la tarjeta.
+    fn render_resize_handle(&self, width: Pixels, cx: &mut Context<'_, Self>) -> AnyElement {
+        let metrics = theme::metrics(cx);
+        let ui = theme::tokens(cx);
+        let dragging = self.resizing;
+        let hit = metrics.splitter_hit() * 2.0;
+        div()
+            .id("dock-resize")
+            .group("dock-resize")
+            .absolute()
+            .top(metrics.spacing_lg())
+            .bottom(metrics.spacing_lg())
+            .left(-hit / 2.0)
+            .w(hit)
+            .flex()
+            .justify_center()
+            .cursor_col_resize()
+            .child(
+                div()
+                    .h_full()
+                    .w(metrics.splitter())
+                    .rounded(metrics.radius_full())
+                    .when(dragging, |this| this.bg(ui.accent))
+                    .group_hover("dock-resize", |this| this.bg(ui.accent_muted)),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    this.resize = Some(ResizeStart {
+                        x: event.position.x,
+                        width,
+                    });
+                    cx.stop_propagation();
+                }),
+            )
+            .on_drag(DockResize, |_, _, _, cx| cx.new(|_| DragGhost::empty()))
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<DockResize>, window, cx| {
+                    this.drag_width(event.event.position.x, window, cx);
+                }),
+            )
+            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                this.resize = None;
+                if event.click_count() == 2 {
+                    this.model
+                        .update(cx, |model, cx| model.set_dock_width(None, cx));
+                }
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    /// Ancho nuevo con el puntero en `x`: el panel crece hacia la izquierda.
+    fn drag_width(&mut self, x: Pixels, window: &Window, cx: &mut Context<'_, Self>) {
+        let Some(start) = self.resize else {
+            return;
+        };
+        self.resizing = true;
+        let metrics = theme::metrics(cx);
+        let wanted = start.width + (start.x - x);
+        let width = wanted
+            .min(window.viewport_size().width * PANEL_MAX_FRACTION)
+            .max(metrics.font_size * PANEL_MIN_UNITS);
+        let stored = stored_width(metrics, width);
+        self.model
+            .update(cx, |model, cx| model.set_dock_width(Some(stored), cx));
+    }
+
+    /// Studio: abre el explorador y le aplica `f`.
+    #[cfg(feature = "studio")]
+    pub(crate) fn studio_explorer(
+        &mut self,
+        f: impl FnOnce(&mut ExplorerView, &mut Window, &mut Context<'_, ExplorerView>),
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.focus_explorer(window, cx);
+        self.explorer
+            .update(cx, |explorer, cx| f(explorer, window, cx));
+    }
+
+    /// Studio: abre Git en `state`.
+    #[cfg(feature = "studio")]
+    pub(crate) fn studio_git(
+        &mut self,
+        state: crate::git::StudioGit,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.focus_git(window, cx);
+        self.git
+            .update(cx, |git, cx| git.studio_show(state, window, cx));
+    }
+
+    /// Studio: abre Contenedores en `state`.
+    #[cfg(feature = "studio")]
+    pub(crate) fn studio_containers(
+        &mut self,
+        state: crate::containers::StudioContainers,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.focus_containers(window, cx);
+        self.containers
+            .update(cx, |view, cx| view.studio_show(state, window, cx));
+    }
+
+    /// Studio: abre Puertos en `state`.
+    #[cfg(feature = "studio")]
+    pub(crate) fn studio_ports(
+        &mut self,
+        state: crate::ports::StudioPorts,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.focus_ports(window, cx);
+        self.ports
+            .update(cx, |view, cx| view.studio_show(state, window, cx));
+    }
+
     /// Clic en una sección del raíl: la activa con el panel abierto la
     /// cierra; cualquier otra la muestra (abriendo el panel si hace falta).
     fn rail_select(&mut self, panel: DockPanel, cx: &mut Context<'_, Self>) {
@@ -393,6 +561,11 @@ impl Render for RightDockView {
         let ui = theme::tokens(cx);
         let model = self.model.read(cx);
         let active = model.dock_visible().then(|| model.dock_panel());
+        let width = dock_width(metrics, window, model.dock_width());
+        self.resizing &= cx.has_active_drag();
+        let handle = active
+            .filter(|_| can_resize(metrics, window.viewport_size().width))
+            .map(|_| self.render_resize_handle(width, cx));
         let view = active.map(|panel| match panel {
             DockPanel::Explorer => self.explorer.clone().into_any_element(),
             DockPanel::Containers => self.containers.clone().into_any_element(),
@@ -408,14 +581,35 @@ impl Render for RightDockView {
             .when_some(view, |this, view| {
                 this.child(
                     div()
+                        .relative()
                         .flex_shrink_0()
                         .h_full()
-                        .w(dock_width(metrics, window))
-                        .overflow_hidden()
-                        .side_surface(ui, metrics)
-                        .child(view),
+                        .w(width)
+                        .child(
+                            div()
+                                .size_full()
+                                .overflow_hidden()
+                                .side_surface(ui, metrics)
+                                .child(view),
+                        )
+                        .children(handle),
                 )
             })
             .child(self.render_rail(active, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axf_ui::gpui::px;
+
+    #[test]
+    fn a_narrow_window_has_a_single_width() {
+        let metrics = UiMetrics::new(px(14.0));
+        assert!(can_resize(metrics, px(1280.0)));
+        // 640 × 0.35 = 224 = 14 × 16.
+        assert!(!can_resize(metrics, px(640.0)));
+        assert!(!can_resize(UiMetrics::new(px(20.0)), px(900.0)));
     }
 }

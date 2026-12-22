@@ -130,7 +130,7 @@ impl GitView {
         let Some((index, row)) = self.cursor_row() else {
             return;
         };
-        let depth = usize::from(super::row_depth(&row));
+        let depth = usize::from(super::cursor::row_depth(&row));
         let position = self.row_position(index, depth, cx);
         let weak = cx.entity().downgrade();
         let view = PopupMenu::build(window, cx, |menu, _, _| build(menu, weak.clone(), row));

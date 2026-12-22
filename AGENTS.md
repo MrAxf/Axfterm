@@ -21,36 +21,17 @@ UI. El código original es solo referencia; este workspace no depende de él.
 2. **Tests junto al módulo** en `#[cfg(test)] mod tests`; si son muy largos,
    `foo/tests.rs`. Código de test o benchmark nunca en rutas de producción:
    va tras `#[cfg(test)]` o la feature `testing`.
-3. **Una vista GPUI = una `Entity` propia** con su estado (`WorkspaceView`,
-   `SidebarView`, `PaneGroupView`, `PaneView`, `TerminalView`, `Palette`,
-   `SshDialog`, `SshWizard`, `AskpassDialog`, `FolderBrowser`, `LauncherPopover`,
-   `RightDockView`, `ExplorerView`, `ContainersView`, `PortsView`, `GitView`). Se
-   comunican por eventos y por el modelo compartido. No existe un "Shell" dios.
+3. **Una vista GPUI = una `Entity` propia** con su estado. Se comunican
+   por eventos y por el modelo compartido. No existe un "Shell" dios.
 4. **Tablas en vez de `match` disperso** para conocimiento de dominio (agentes,
    candidatos de perfiles, reglas de apertura de archivos, iconos por tipo).
 
 ## Crates
 
-| Crate | Paquete | Responsabilidad | Puede depender de |
-|---|---|---|---|
-| `crates/core` | `axf_core` | PTY, motor VT (alacritty), OSC, snapshot/damage, paleta ANSI, paths | — |
-| `crates/agents` | `axf_agents` | registro de agentes, escaneo de procesos, máquina de estados | — |
-| `crates/config` | `axf_config` | rutas, esquema TOML, perfiles + descubrimiento, escritura atómica, watcher | — |
-| `crates/files` | `axf_files` | árbol de archivos local/WSL, filtros, reglas de apertura por tipo, plantillas de comando, watcher | `config`, `core` |
-| `crates/containers` | `axf_containers` | CLI de contenedores local/WSL, inspección, pertenencia a proyectos, árbol de Compose | `files` |
-| `crates/git` | `axf_git` | CLI git local/WSL, estado porcelain, numstat, worktrees, instantáneas de agente, vigilancia de `.git` | `files` |
-| `crates/ports` | `axf_ports` | puertos TCP en escucha (tabla de sockets del sistema), URL, pertenencia por árbol de procesos, cierre del proceso dueño, puertos dentro de WSL | `files` |
-| `crates/ipc` | `axf_ipc` | named pipe local con DACL de dueño y tokens por pestaña | — |
-| `crates/control` | `axf_control` | control desde las terminales: protocolo, servidor y cliente | `ipc` |
-| `crates/cli` | `axf_cli` | binario `axf`: órdenes, salida y esperas | `control` |
-| `crates/askpass` | `axf_askpass` | askpass de `ssh`: named pipe local con tokens por pestaña que lleva cada prompt de contraseña/passphrase al modal y la respuesta de vuelta, sin guardarla; modo cliente del ejecutable | `ipc` |
-| `crates/workspace` | `axf_workspace` | proyectos, `PaneTree`, paneles, pestañas, foco, sesión | `config`, `core` |
-| `crates/ui` | `axf_ui` | **único que declara `gpui-kit`**; temas, métricas, iconos, componentes | — |
-| `crates/term_view` | `axf_term_view` | `TerminalView`/`TerminalElement`, input, IME, ratón, selección | `core`, `ui` |
-| `crates/app` | `axfterm` | binario: ventana, sidebar, paneles, acciones, keymap, paleta | todos |
-
-`core`, `agents`, `config`, `files`, `containers`, `git`, `ports`, `ipc`, `control`, `cli`, `askpass` y `workspace` no conocen GPUI. Todo GPUI se importa
-como `axf_ui::gpui`.
+Cada crate se describe en su `lib.rs`/`main.rs`; el grafo de dependencias
+permitido está al principio de `Cargo.toml`. Solo `ui`, `term_view` y `app`
+conocen GPUI; solo `axf_ui` declara `gpui-kit` y el resto lo importa como
+`axf_ui::gpui`.
 
 ## Restricciones de producto
 

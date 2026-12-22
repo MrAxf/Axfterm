@@ -137,21 +137,24 @@ impl WorkspaceView {
                     ModelEvent::AppearanceChanged => {
                         model.update(cx, |model, cx| model.restyle_terminals(window, cx));
                     }
-                    ModelEvent::ConfigFileChanged => {}
+                    ModelEvent::ConfigFileChanged | ModelEvent::GitRead(_) => {}
                     ModelEvent::ConfirmClose(target) => this.confirm_close(*target, window, cx),
                     ModelEvent::ShowAgentChanges(tab) => {
                         let target = model.read(cx).agent_changes(*tab).map(|changes| {
-                            let label = model
-                                .read(cx)
-                                .agents
-                                .badge(*tab)
-                                .map_or_else(|| "el agente".to_owned(), |badge| badge.label);
-                            (changes.project, changes.touched.paths(), label)
+                            let badge = model.read(cx).agents.badge(*tab);
+                            let label =
+                                badge.map_or_else(|| "el agente".to_owned(), |badge| badge.label);
+                            (changes.project, label)
                         });
-                        if let Some((project, paths, label)) = target {
-                            this.right_dock.update(cx, |dock, cx| {
-                                dock.show_git_filtered(project, paths, label, cx)
-                            });
+                        if let Some((project, label)) = target {
+                            // El panel enseña el proyecto actual.
+                            if model.read(cx).workspace.current_project() != Some(project) {
+                                model.update(cx, |model, cx| {
+                                    model.select_project(project, window, cx)
+                                });
+                            }
+                            this.right_dock
+                                .update(cx, |dock, cx| dock.show_agent_changes(*tab, label, cx));
                         }
                     }
                     ModelEvent::RestartTab(tab) => {

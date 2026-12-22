@@ -19,6 +19,7 @@ pub struct SelectField<D: SearchableListDelegate + 'static> {
     size: ControlSize,
     full_width: bool,
     accessibility_label: Option<SharedString>,
+    search_placeholder: Option<SharedString>,
 }
 
 impl<D: SearchableListDelegate + 'static> SelectField<D> {
@@ -29,6 +30,7 @@ impl<D: SearchableListDelegate + 'static> SelectField<D> {
             size: ControlSize::Sm,
             full_width: false,
             accessibility_label: None,
+            search_placeholder: None,
         }
     }
 
@@ -41,6 +43,12 @@ impl<D: SearchableListDelegate + 'static> SelectField<D> {
     /// Ocupa todo el ancho disponible.
     pub fn full_width(mut self) -> Self {
         self.full_width = true;
+        self
+    }
+
+    /// Texto del buscador de la lista (si el estado es `searchable`).
+    pub fn search_placeholder(mut self, text: impl Into<SharedString>) -> Self {
+        self.search_placeholder = Some(text.into());
         self
     }
 
@@ -57,6 +65,9 @@ impl<D: SearchableListDelegate + 'static> RenderOnce for SelectField<D> {
             .with_size(self.size.kit_size())
             .cursor_pointer()
             .when(self.full_width, |select| select.w_full())
+            .when_some(self.search_placeholder, |select, text| {
+                select.search_placeholder(text)
+            })
             .when_some(self.accessibility_label, |select, label| {
                 select.accessibility_label(label)
             })

@@ -37,6 +37,7 @@ impl TerminalView {
         }
         let metrics = Metrics::new(window, &style);
         let state = Rc::new(RefCell::new(RenderState::new()));
+        state.borrow_mut().set_default_shape(style.cursor_shape);
         let blink = CursorBlink::new(style.cursor_blink);
 
         let mut view = Self {

@@ -3,10 +3,15 @@
 
 use axf_git::{FileStatus, Group, Remote, ops};
 use axf_ui::gpui::{Context, Task, Window};
+use axf_workspace::ProjectId;
 
+use super::GitView;
+use super::confirm::Confirm;
 use super::rows::{self, Row};
-use super::{Confirm, GitView};
 use crate::model::BranchChoice;
+
+/// Clave de «Preparar todo» en las ocupadas.
+pub(super) const STAGE_ALL: &str = "stage-all";
 
 /// Acción de una fila.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +56,12 @@ fn describe(files: &[&FileStatus]) -> String {
     }
 }
 
+/// Órdenes para preparar `files`, por tandas.
+fn stage_steps(files: &[&FileStatus]) -> Vec<Vec<String>> {
+    let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
+    ops::batches(&paths).into_iter().map(ops::stage).collect()
+}
+
 impl GitView {
     /// Ejecuta `action` sobre `row`.
     pub(crate) fn run(
@@ -75,11 +86,11 @@ impl GitView {
         let files: Vec<&FileStatus> = match row {
             Row::File { index, .. } => status.files.get(index).into_iter().collect(),
             Row::Group { group, .. } => {
-                rows::files_in(&status, group, self.filter.as_ref()).collect()
+                rows::files_in(&status, group, self.path_filter()).collect()
             }
             Row::Dir { group, dir, .. } => {
                 let path = self.dir_path(dir).unwrap_or_default();
-                rows::files_under(&status, group, path, self.filter.as_ref()).collect()
+                rows::files_under(&status, group, path, self.path_filter()).collect()
             }
         };
         // Carpeta: revelar y copiar usan su ruta, no la de un archivo.
@@ -90,7 +101,6 @@ impl GitView {
         let Some(first) = files.first() else {
             return;
         };
-        let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
         let key = row.key(&status, &self.dirs);
         match action {
             RowAction::OpenDiff => {
@@ -103,28 +113,43 @@ impl GitView {
             }
             RowAction::Stage => {
                 let what = format!("No se pudo preparar {}", describe(&files));
-                let task = self.model.update(cx, |model, cx| {
-                    model.run_git_op(project, ops::stage(&paths), what, cx)
-                });
-                self.track(key, task, cx);
+                let steps = stage_steps(&files);
+                let task = self
+                    .model
+                    .update(cx, |model, cx| model.run_git_ops(project, steps, what, cx));
+                self.track(project, key, task, cx);
             }
             RowAction::Unstage => {
                 let initial = status.branch.oid.is_none();
                 let what = format!("No se pudo quitar {} del índice", describe(&files));
-                let task = self.model.update(cx, |model, cx| {
-                    model.run_git_op(project, ops::unstage(&paths, initial), what, cx)
-                });
-                self.track(key, task, cx);
+                let paths = ops::index_paths(files.iter().copied());
+                let steps = ops::batches(&paths)
+                    .into_iter()
+                    .map(|paths| ops::unstage(paths, initial))
+                    .collect();
+                let task = self
+                    .model
+                    .update(cx, |model, cx| model.run_git_ops(project, steps, what, cx));
+                self.track(project, key, task, cx);
             }
             RowAction::Discard => {
-                let (untracked, tracked): (Vec<&FileStatus>, Vec<&FileStatus>) = files
-                    .iter()
-                    .partition(|file| file.kind == axf_git::StatusKind::Untracked);
-                self.confirm = Some(Confirm {
-                    tracked: tracked.iter().map(|file| file.path.clone()).collect(),
-                    untracked: untracked.iter().map(|file| file.path.clone()).collect(),
-                    label: describe(&files),
-                });
+                self.confirm = Confirm::new(project, &files);
+                if self.confirm.is_none() {
+                    self.model.update(cx, |model, cx| {
+                        model.notify_info(
+                            "No hay nada que descartar aquí",
+                            Some(
+                                "Los submódulos y los repositorios anidados se gestionan \
+                                 desde su carpeta."
+                                    .to_owned(),
+                            ),
+                            None,
+                            cx,
+                        )
+                    });
+                }
+                // Enter la acepta y Esc la cierra.
+                window.focus(&self.focus, cx);
                 cx.notify();
             }
             RowAction::OpenFile | RowAction::Reveal => {
@@ -153,7 +178,7 @@ impl GitView {
     /// Ruta relativa al proyecto de una ruta relativa al repo.
     fn project_rel(
         &self,
-        project: axf_workspace::ProjectId,
+        project: ProjectId,
         path: &str,
         cx: &Context<'_, Self>,
     ) -> Option<String> {
@@ -162,11 +187,18 @@ impl GitView {
             .map(str::to_owned)
     }
 
-    /// Marca `key` como ocupada mientras corre `task`.
-    fn track(&mut self, key: String, task: Option<Task<()>>, cx: &mut Context<'_, Self>) {
+    /// Marca `key` como ocupada en `project` mientras corre `task`.
+    pub(super) fn track(
+        &mut self,
+        project: ProjectId,
+        key: String,
+        task: Option<Task<()>>,
+        cx: &mut Context<'_, Self>,
+    ) {
         let Some(task) = task else {
             return;
         };
+        let key = (project, key);
         self.busy.insert(key.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -180,20 +212,37 @@ impl GitView {
         .detach();
     }
 
-    /// `git add -A`.
+    /// `true` si hay una orden en curso para `key` en `project`.
+    pub(super) fn is_busy(&self, project: ProjectId, key: &str) -> bool {
+        self.busy
+            .iter()
+            .any(|(owner, busy)| *owner == project && busy == key)
+    }
+
+    /// Prepara todo lo que se ve en «Cambios». Sin filtro ni conflictos es
+    /// `git add -A`; con ellos se preparan solo esos archivos, para no
+    /// colar lo que está oculto ni dar un conflicto por resuelto.
     pub(crate) fn stage_all(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(project) = self.project else {
+        let (Some(project), Some(status)) = (self.project, self.status.clone()) else {
             return;
         };
+        let conflicts = rows::files_in(&status, Group::Conflicts, None)
+            .next()
+            .is_some();
+        let steps = if self.filter.is_none() && !conflicts {
+            vec![ops::stage_all()]
+        } else {
+            let files: Vec<&FileStatus> =
+                rows::files_in(&status, Group::Changes, self.path_filter()).collect();
+            stage_steps(&files)
+        };
+        if steps.is_empty() {
+            return;
+        }
         let task = self.model.update(cx, |model, cx| {
-            model.run_git_op(
-                project,
-                ops::stage_all(),
-                "No se pudo preparar todo".to_owned(),
-                cx,
-            )
+            model.run_git_ops(project, steps, "No se pudo preparar todo".to_owned(), cx)
         });
-        self.track("stage-all".to_owned(), task, cx);
+        self.track(project, STAGE_ALL.to_owned(), task, cx);
     }
 
     /// Diff del archivo seleccionado.
@@ -218,70 +267,6 @@ impl GitView {
         });
     }
 
-    /// Confirma lo preparado: con el asistente, desde su paso actual; con
-    /// el campo libre, con su texto.
-    pub(crate) fn commit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.conventional(cx) {
-            if let Some(wizard) = self.wizard.clone() {
-                wizard.update(cx, |wizard, cx| wizard.confirm(window, cx));
-            }
-            return;
-        }
-        let Some(input) = self.message.clone() else {
-            return;
-        };
-        let message = input.read(cx).value().trim().to_owned();
-        if message.is_empty() {
-            self.model.update(cx, |model, cx| {
-                model.notify_info("Escribe el mensaje del commit", None, None, cx)
-            });
-            return;
-        }
-        self.submit(message, cx);
-    }
-
-    /// `git commit` con `message`. Si sale bien, vacía el campo o reinicia
-    /// el asistente en el próximo pintado.
-    pub(super) fn submit(&mut self, message: String, cx: &mut Context<'_, Self>) {
-        let Some(project) = self.project else {
-            return;
-        };
-        if self.busy.contains("commit") {
-            return;
-        }
-        if !self.has_staged() {
-            self.model.update(cx, |model, cx| {
-                model.notify_info(
-                    "No hay cambios preparados",
-                    Some("Prepara archivos con Espacio o «Preparar todo».".to_owned()),
-                    None,
-                    cx,
-                )
-            });
-            return;
-        }
-        let Some(task) = self
-            .model
-            .update(cx, |model, cx| model.git_commit(project, message, cx))
-        else {
-            return;
-        };
-        self.busy.insert("commit".to_owned());
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let ok = task.await;
-            this.update(cx, |this, cx| {
-                this.busy.remove("commit");
-                if ok {
-                    this.clear_message = true;
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
     /// Sincroniza la rama con el remoto en segundo plano.
     pub(crate) fn sync_remote(&mut self, cx: &mut Context<'_, Self>) {
         let Some(project) = self.project else {
@@ -290,7 +275,7 @@ impl GitView {
         let task = self
             .model
             .update(cx, |model, cx| model.git_sync(project, cx));
-        self.track("sync".to_owned(), task, cx);
+        self.track(project, "sync".to_owned(), task, cx);
     }
 
     /// Cambia de rama (o la crea) en segundo plano.
@@ -306,55 +291,7 @@ impl GitView {
                     task.await;
                 })
             });
-        self.track("branch".to_owned(), task, cx);
-    }
-
-    /// `true` si hay algo en el índice.
-    pub(super) fn has_staged(&self) -> bool {
-        self.status.as_ref().is_some_and(|status| {
-            status
-                .files
-                .iter()
-                .any(|file| file.groups().contains(&Group::Staged))
-        })
-    }
-
-    /// Acepta la confirmación abierta: descarta en segundo plano.
-    pub(super) fn accept_confirm(&mut self, cx: &mut Context<'_, Self>) {
-        let (Some(confirm), Some(project)) = (self.confirm.take(), self.project) else {
-            return;
-        };
-        let what = format!("No se pudo descartar {}", confirm.label);
-        let mut tasks = Vec::new();
-        self.model.update(cx, |model, cx| {
-            if !confirm.tracked.is_empty() {
-                tasks.extend(model.run_git_op(
-                    project,
-                    ops::discard_tracked(&confirm.tracked),
-                    what.clone(),
-                    cx,
-                ));
-            }
-            if !confirm.untracked.is_empty() {
-                tasks.extend(model.run_git_op(
-                    project,
-                    ops::discard_untracked(&confirm.untracked),
-                    what,
-                    cx,
-                ));
-            }
-        });
-        for (index, task) in tasks.into_iter().enumerate() {
-            self.track(format!("discard-{index}"), Some(task), cx);
-        }
-        cx.notify();
-    }
-
-    /// Cancela la confirmación abierta.
-    pub(super) fn cancel_confirm(&mut self, cx: &mut Context<'_, Self>) {
-        if self.confirm.take().is_some() {
-            cx.notify();
-        }
+        self.track(project, "branch".to_owned(), task, cx);
     }
 }
 

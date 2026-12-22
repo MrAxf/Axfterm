@@ -5,8 +5,8 @@
 
 use crate::element::GridRow;
 use axf_core::{
-    CursorSnapshot, ExitInfo, HyperlinkSpan, ImageId, ImagePixels, ImageSpan, MatchSpan, ModeFlags,
-    ScreenFrame, SearchStatus, SelectionSpan, SnapshotCell,
+    CursorShape, CursorSnapshot, ExitInfo, HyperlinkSpan, ImageId, ImagePixels, ImageSpan,
+    MatchSpan, ModeFlags, ScreenFrame, SearchStatus, SelectionSpan, SnapshotCell,
 };
 use axf_ui::gpui::{CursorStyle, RenderImage, TextRun};
 use std::collections::HashMap;
@@ -37,7 +37,12 @@ pub(crate) struct RenderState {
     /// Fila shapeada y encajada en la rejilla; `None` = dañada, hay que
     /// volver a shapear.
     pub(crate) cache: Vec<Option<Rc<GridRow>>>,
+    /// Cursor visible, con la forma ya resuelta (nunca `Default`).
     pub(crate) cursor: Option<CursorSnapshot>,
+    /// Forma que pidió el programa, o `Default`.
+    reported_shape: CursorShape,
+    /// Forma de los ajustes, para cuando el programa no pide ninguna.
+    default_shape: CursorShape,
     pub(crate) mode: ModeFlags,
     pub(crate) display_offset: usize,
     pub(crate) history_size: usize,
@@ -80,6 +85,8 @@ impl RenderState {
             dropped: Vec::new(),
             cache: vec![None; rows],
             cursor: None,
+            reported_shape: CursorShape::Default,
+            default_shape: CursorShape::Block,
             mode: ModeFlags::default(),
             display_offset: 0,
             history_size: 0,
@@ -109,6 +116,22 @@ impl RenderState {
             .is_some_and(|input| now.saturating_duration_since(input) < ECHO_WINDOW);
         if !echo {
             self.last_unprompted_output = Some(now);
+        }
+    }
+
+    /// Forma del cursor de los ajustes; se nota al momento.
+    pub(crate) fn set_default_shape(&mut self, shape: CursorShape) {
+        self.default_shape = shape;
+        self.resolve_cursor();
+    }
+
+    fn resolve_cursor(&mut self) {
+        let shape = match self.reported_shape {
+            CursorShape::Default => self.default_shape,
+            shape => shape,
+        };
+        if let Some(cursor) = &mut self.cursor {
+            cursor.shape = shape;
         }
     }
 
@@ -155,6 +178,10 @@ impl RenderState {
         }
 
         self.cursor = frame.cursor;
+        self.reported_shape = frame
+            .cursor
+            .map_or(CursorShape::Default, |cursor| cursor.shape);
+        self.resolve_cursor();
         self.mode = frame.mode;
         self.display_offset = frame.display_offset;
         self.history_size = frame.history_size;
@@ -221,6 +248,27 @@ mod tests {
         let text: String = state.cells[0].iter().take(4).map(|cell| cell.ch).collect();
         assert_eq!(text, "hola");
         assert!(state.cache.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn cursor_shape_comes_from_the_settings_until_a_program_asks() {
+        let shape = |state: &RenderState| state.cursor.map(|cursor| cursor.shape);
+        let mut engine = EngineBench::new(10, 3, 8, 16);
+        let mut state = RenderState::new();
+        state.set_default_shape(CursorShape::Beam);
+        state.apply(engine.frame());
+        assert_eq!(shape(&state), Some(CursorShape::Beam));
+
+        engine.advance(b"\x1b[2 q");
+        state.apply(engine.frame());
+        assert_eq!(shape(&state), Some(CursorShape::Block));
+        state.set_default_shape(CursorShape::Underline);
+        assert_eq!(shape(&state), Some(CursorShape::Block), "manda el programa");
+
+        // `DECSCUSR 0` devuelve la elección a los ajustes.
+        engine.advance(b"\x1b[0 q");
+        state.apply(engine.frame());
+        assert_eq!(shape(&state), Some(CursorShape::Underline));
     }
 
     #[test]

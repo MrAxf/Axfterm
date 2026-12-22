@@ -8,7 +8,7 @@
 #   containers -> {files}
 #   git       -> {files}
 #   agents    : sin dependencias internas (la app traduce ProgramStatus)
-#   ports     : sin dependencias internas
+#   ports     -> {files}
 #   ipc       : sin dependencias internas
 #   askpass   -> {ipc}
 #   control   -> {ipc}

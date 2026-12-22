@@ -104,6 +104,7 @@ impl RenderOnce for TextField {
 pub struct TextArea {
     state: Entity<TextareaState>,
     size: ControlSize,
+    appearance: bool,
     aria_label: Option<&'static str>,
 }
 
@@ -113,6 +114,7 @@ impl TextArea {
         Self {
             state,
             size: ControlSize::Sm,
+            appearance: true,
             aria_label: None,
         }
     }
@@ -120,6 +122,12 @@ impl TextArea {
     /// Tamaño del texto del control.
     pub fn size(mut self, size: ControlSize) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Sin borde ni fondo: la caja la pone quien lo usa.
+    pub fn borderless(mut self) -> Self {
+        self.appearance = false;
         self
     }
 
@@ -133,6 +141,7 @@ impl TextArea {
 impl RenderOnce for TextArea {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         Textarea::new(&self.state)
+            .appearance(self.appearance)
             .with_size(self.size.kit_size())
             .w_full()
             .when_some(self.aria_label, |input, label| input.aria_label(label))

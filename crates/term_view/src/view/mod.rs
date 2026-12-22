@@ -260,8 +260,12 @@ impl TerminalView {
         }
         self.metrics = Metrics::new(window, &style);
         self.blink.set_interval(style.cursor_blink);
+        {
+            let mut state = self.state.borrow_mut();
+            state.set_default_shape(style.cursor_shape);
+            state.invalidate_caches();
+        }
         self.style = style;
-        self.state.borrow_mut().invalidate_caches();
         self.geometry = None;
         self.requested_grid = None;
         cx.notify();

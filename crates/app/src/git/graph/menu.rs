@@ -21,14 +21,19 @@ type Entry = (
 );
 
 /// Entradas de una fila; `None` es un separador. `web` es el texto del
-/// enlace al remoto («Abrir en GitHub»), si lo hay.
-fn entries(row: Item, web: Option<&'static str>) -> Vec<Option<Entry>> {
+/// enlace al remoto («Abrir en GitHub»), si lo hay; `expanded`, si el commit
+/// ya enseña sus archivos.
+fn entries(row: Item, web: Option<&'static str>, expanded: bool) -> Vec<Option<Entry>> {
     let item = |label, keys, icon, action| Some((label, keys, icon, action));
     match row {
         Item::Commit(_) => {
             let mut list = vec![
                 item(
-                    "Ver archivos",
+                    if expanded {
+                        "Ocultar archivos"
+                    } else {
+                        "Ver archivos"
+                    },
                     Some("Enter"),
                     icons::FOLDER_OPEN,
                     GraphAction::Toggle,
@@ -92,9 +97,10 @@ pub(super) fn build(
     view: WeakEntity<GitGraphView>,
     row: Item,
     web: Option<&'static str>,
+    expanded: bool,
 ) -> PopupMenu {
     let mut menu = menu;
-    for entry in entries(row, web) {
+    for entry in entries(row, web, expanded) {
         let Some((label, keys, icon, action)) = entry else {
             menu = menu.separator();
             continue;
@@ -117,12 +123,15 @@ impl GitGraphView {
             return;
         };
         let web = self.web.as_ref().map(WebRemote::label);
-        if entries(row, web).is_empty() {
+        let expanded = self.is_expanded(row);
+        if entries(row, web, expanded).is_empty() {
             return;
         }
         let position = self.row_position(index, cx);
         let weak = cx.entity().downgrade();
-        let view = PopupMenu::build(window, cx, |menu, _, _| build(menu, weak.clone(), row, web));
+        let view = PopupMenu::build(window, cx, |menu, _, _| {
+            build(menu, weak.clone(), row, web, expanded)
+        });
         let subscription =
             cx.subscribe_in(&view, window, |this, _, _: &DismissEvent, window, cx| {
                 this.menu = None;
@@ -157,7 +166,7 @@ mod tests {
     #[test]
     fn commit_and_file_menus() {
         let labels = |row| {
-            entries(row, Some("Abrir en GitHub"))
+            entries(row, Some("Abrir en GitHub"), false)
                 .into_iter()
                 .flatten()
                 .map(|(label, ..)| label)
@@ -166,12 +175,15 @@ mod tests {
         assert!(labels(Item::Commit(0)).contains(&"Copiar hash"));
         assert!(labels(Item::Commit(0)).contains(&"Abrir en GitHub"));
         assert!(
-            entries(Item::Commit(0), None)
+            entries(Item::Commit(0), None, false)
                 .into_iter()
                 .flatten()
                 .all(|(_, _, _, action)| action != GraphAction::OpenWeb)
         );
+        let toggle = |expanded| entries(Item::Commit(0), None, expanded)[0].map(|entry| entry.0);
+        assert_eq!(toggle(false), Some("Ver archivos"));
+        assert_eq!(toggle(true), Some("Ocultar archivos"));
         assert!(labels(Item::File { commit: 0, file: 0 }).contains(&"Ver diff"));
-        assert!(entries(Item::LoadMore, None).is_empty());
+        assert!(entries(Item::LoadMore, None, false).is_empty());
     }
 }

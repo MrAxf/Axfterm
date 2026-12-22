@@ -115,7 +115,7 @@ fn cursor_position_and_shape() {
     let frame = engine.frame();
     let cursor = frame.cursor.expect("cursor visible");
     assert_eq!((cursor.line, cursor.column), (1, 2));
-    assert_eq!(cursor.shape, CursorShape::Block);
+    assert_eq!(cursor.shape, CursorShape::Default);
 
     engine.advance(b"\x1b[3 q");
     let frame = engine.frame();

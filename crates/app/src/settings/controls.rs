@@ -1,135 +1,137 @@
-//! Piezas comunes de las secciones: filas etiqueta + control, sliders con
-//! su valor y selectores de fuente.
+//! Controles de las filas: el que pide la tabla de ajustes, con el estado de
+//! sliders y selectores de fuente.
 
 use axf_config::{Config, ranges};
-use axf_ui::components::SliderField;
+use axf_ui::components::{SegmentedControl, SelectField, SliderField, SwitchField};
 use axf_ui::gpui::component::IndexPath;
 use axf_ui::gpui::component::select::{SearchableVec, SelectEvent, SelectState};
 use axf_ui::gpui::component::slider::{SliderEvent, SliderState};
-use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Subscription, Window, div,
+    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Subscription, Window, div,
 };
 use axf_ui::theme;
 
+use super::catalog::{CURSOR_STYLES, Control, DEFAULT_FONT, FontSlot, Setting, SliderSlot};
 use super::draft::{FINE_STEP, IMAGE_MEMORY_STEP, SCAN_STEP, SCROLLBACK_STEP, SettingsDraft};
 use super::{FontSelect, SettingsView, Sliders};
 
-/// Opción del selector de fuente que deja la cadena recomendada.
-pub(super) const DEFAULT_FONT: &str = "Recomendada";
-
-/// Título y descripción de una sección.
-pub(super) fn section_title(title: &str, description: &str, cx: &App) -> AnyElement {
-    let metrics = theme::metrics(cx);
-    let ui = theme::tokens(cx);
-    div()
-        .flex()
-        .flex_col()
-        .gap(metrics.spacing_xxs())
-        .pb(metrics.spacing_md())
-        .child(
-            div()
-                .text_size(metrics.text_title())
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title.to_owned()),
-        )
-        .child(
-            div()
-                .text_size(metrics.text_sm())
-                .text_color(ui.muted)
-                .child(description.to_owned()),
-        )
-        .into_any_element()
-}
-
-/// Fila de ajuste: etiqueta (y ayuda opcional) a la izquierda, control a la
-/// derecha.
-pub(super) fn row(
-    label: &str,
-    help: Option<&str>,
-    control: impl IntoElement,
-    cx: &App,
-) -> AnyElement {
-    let metrics = theme::metrics(cx);
-    let ui = theme::tokens(cx);
-    div()
-        .flex()
-        .items_center()
-        .gap(metrics.spacing_lg())
-        .py(metrics.spacing_sm())
-        .border_b_1()
-        .border_color(ui.border.opacity(0.35))
-        .child(
-            div()
+impl SettingsView {
+    /// Control de un ajuste de la tabla.
+    pub(super) fn control(
+        &self,
+        setting: &'static Setting,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let metrics = theme::metrics(cx);
+        let ui = theme::tokens(cx);
+        let config = self.draft.config();
+        let enabled = setting.enabled(config);
+        let view = cx.entity().downgrade();
+        match setting.control {
+            Control::Switch { get, set } => {
+                let live = setting.live;
+                SwitchField::new(format!("settings-{}", setting.key))
+                    .checked(get(config))
+                    .disabled(!enabled)
+                    .accessibility_label(setting.label)
+                    .on_click(move |checked, _, cx| {
+                        view.update(cx, |this, cx| {
+                            set(&mut this.draft, *checked);
+                            if live {
+                                this.preview(cx);
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .into_any_element()
+            }
+            Control::Slider(slot) => div()
                 .flex()
-                .flex_col()
                 .flex_shrink_0()
-                .w(metrics.settings_label_width())
-                .gap(metrics.spacing_xxs())
-                .child(div().text_size(metrics.text_md()).child(label.to_owned()))
-                .when_some(help, |this, help| {
-                    this.child(
-                        div()
-                            .text_size(metrics.text_xs())
-                            .text_color(ui.subtle)
-                            .child(help.to_owned()),
+                .items_center()
+                .gap(metrics.spacing_md())
+                .w(metrics.settings_slider_width())
+                .child(div().flex_1().min_w_0().child(
+                    SliderField::new(self.sliders.get(slot), setting.label).disabled(!enabled),
+                ))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .w(metrics.font_size * 4.5)
+                        .text_right()
+                        .whitespace_nowrap()
+                        .text_size(metrics.text_sm())
+                        .text_color(ui.muted)
+                        .child((setting.show)(config)),
+                )
+                .into_any_element(),
+            Control::Font(slot) => {
+                let select = match slot {
+                    FontSlot::Ui => &self.ui_font,
+                    FontSlot::Terminal => &self.term_font,
+                };
+                div()
+                    .flex_shrink_0()
+                    .w(metrics.settings_select_width())
+                    .child(
+                        SelectField::new(select)
+                            .full_width()
+                            .search_placeholder("Buscar una fuente")
+                            .accessibility_label(setting.label),
                     )
-                }),
-        )
-        .child(div().flex().flex_1().min_w_0().child(control))
-        .into_any_element()
-}
-
-/// Slider con su valor formateado a la derecha.
-pub(super) fn slider(
-    state: &Entity<SliderState>,
-    label: &'static str,
-    value: String,
-    cx: &App,
-) -> AnyElement {
-    let metrics = theme::metrics(cx);
-    let ui = theme::tokens(cx);
-    div()
-        .flex()
-        .flex_1()
-        .items_center()
-        .gap(metrics.spacing_md())
-        .child(div().flex_1().child(SliderField::new(state, label)))
-        .child(
-            div()
-                .flex_shrink_0()
-                .w(metrics.font_size * 4.5)
+                    .into_any_element()
+            }
+            Control::CursorStyle => SegmentedControl::new("settings-cursor-style")
+                .options(CURSOR_STYLES.map(|(_, label)| label))
+                .selected(
+                    CURSOR_STYLES
+                        .iter()
+                        .position(|(style, _)| *style == config.terminal.cursor_style)
+                        .unwrap_or(0),
+                )
+                .on_select(move |index, _, cx| {
+                    let Some((style, _)) = CURSOR_STYLES.get(*index).copied() else {
+                        return;
+                    };
+                    view.update(cx, |this, cx| {
+                        this.draft.set_cursor_style(style);
+                        this.preview(cx);
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .into_any_element(),
+            Control::ReadOnly => div()
+                .min_w_0()
+                .max_w(metrics.settings_slider_width())
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .font_family(theme::state(cx).fonts.mono.clone())
                 .text_size(metrics.text_sm())
                 .text_color(ui.muted)
-                .text_right()
-                .child(value),
-        )
-        .into_any_element()
+                .child((setting.show)(config))
+                .into_any_element(),
+            // Los pinta su sección.
+            Control::Theme | Control::Variant | Control::Exclude => div().into_any_element(),
+        }
+    }
 }
 
-/// Texto auxiliar en gris.
-pub(super) fn hint(text: impl Into<SharedString>, cx: &App) -> AnyElement {
-    let metrics = theme::metrics(cx);
-    let ui = theme::tokens(cx);
-    div()
-        .pt(metrics.spacing_sm())
-        .text_size(metrics.text_xs())
-        .text_color(ui.subtle)
-        .child(text.into())
-        .into_any_element()
-}
-
-/// Mensaje de error de una acción de la sección.
-pub(super) fn error(text: impl Into<SharedString>, cx: &App) -> AnyElement {
-    let metrics = theme::metrics(cx);
-    let ui = theme::tokens(cx);
-    div()
-        .py(metrics.spacing_xs())
-        .text_size(metrics.text_sm())
-        .text_color(ui.danger)
-        .child(text.into())
-        .into_any_element()
+impl Sliders {
+    fn get(&self, slot: SliderSlot) -> &Entity<SliderState> {
+        match slot {
+            SliderSlot::UiSize => &self.ui_size,
+            SliderSlot::UiScale => &self.ui_scale,
+            SliderSlot::TermSize => &self.term_size,
+            SliderSlot::LineHeight => &self.line_height,
+            SliderSlot::Scrollback => &self.scrollback,
+            SliderSlot::ImageMemory => &self.image_memory,
+            SliderSlot::Scan => &self.scan,
+        }
+    }
 }
 
 fn new_slider(
@@ -175,7 +177,6 @@ fn bounds(range: std::ops::RangeInclusive<f32>) -> (f32, f32) {
 /// Crea los sliders con los valores del borrador.
 pub(super) fn sliders(
     draft: &SettingsDraft,
-    _window: &mut Window,
     cx: &mut Context<'_, SettingsView>,
     subscriptions: &mut Vec<Subscription>,
 ) -> Sliders {

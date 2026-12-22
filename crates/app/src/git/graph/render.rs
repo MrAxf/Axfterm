@@ -5,7 +5,9 @@
 use axf_git::emoji::emojify;
 use axf_git::graph::{Edge, GraphRow, Half, Lane};
 use axf_git::{Badge, Change, Commit, CommitFile, RefKind, RefLabel, WebRemote};
-use axf_ui::components::{EmptyState, Icon, IconSize, Pill, Tone};
+use axf_ui::components::{
+    EmptyState, Icon, IconSize, ProfileIcon, ProfileIconSource, Tone, text_tooltip,
+};
 use axf_ui::gpui::component::menu::ContextMenuExt as _;
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
@@ -15,15 +17,28 @@ use axf_ui::gpui::{
     div, point, px, transparent_black, uniform_list,
 };
 use axf_ui::metrics::UiMetrics;
-use axf_ui::{icons, theme};
+use axf_ui::{brand, icons, theme};
 
-use super::rows::Item;
+use super::rows::{Item, now, relative_time, short_time};
 use super::{GitGraphView, GraphAction, menu};
 use crate::actions::{GIT_GRAPH_CONTEXT, git as nav};
-use crate::git::badge_color;
+use crate::git::parts;
 
 /// Refs que se ven en una fila; el resto se resume en «+N».
 const MAX_REFS: usize = 2;
+/// Ancho de la lista, en unidades de fuente, por debajo del cual solo cabe
+/// una ref sin comerse el asunto.
+const NARROW_UNITS: f32 = 27.0;
+
+/// Lo que comparten las filas de un pintado.
+struct RowContext {
+    /// El grafo tiene el foco.
+    focused: bool,
+    /// Refs por fila.
+    refs: usize,
+    /// Segundos Unix de ahora.
+    now: i64,
+}
 
 /// Lo que pinta la celda del grafo de una fila.
 #[derive(Clone, Debug)]
@@ -232,34 +247,43 @@ impl GitGraphView {
             .into_any_element()
     }
 
-    fn render_refs(refs: &[RefLabel], cx: &App) -> Vec<AnyElement> {
+    /// Refs en píldora: `shown` como mucho y «+N» con las demás.
+    fn render_refs(index: usize, refs: &[RefLabel], shown: usize, cx: &App) -> Vec<AnyElement> {
         let metrics = theme::metrics(cx);
-        let mut pills: Vec<AnyElement> = refs
+        let hidden = refs.get(shown..).unwrap_or_default();
+        let mut tags: Vec<AnyElement> = refs
             .iter()
-            .take(MAX_REFS)
+            .take(shown)
             .map(|label| {
                 let (tone, icon) = ref_style(label.kind);
                 // Una rama de nombre largo cede antes que el asunto.
-                div()
-                    .flex()
+                parts::tag(label.name.clone(), Some(icon), tone, cx)
                     .flex_shrink(1.0)
-                    .min_w_0()
                     .max_w(metrics.graph_lane() * 9.0)
-                    .child(Pill::new(label.name.clone(), tone).icon(icon))
                     .into_any_element()
             })
             .collect();
-        if refs.len() > MAX_REFS {
-            pills.push(
-                Pill::new(format!("+{}", refs.len() - MAX_REFS), Tone::Neutral).into_any_element(),
+        if !hidden.is_empty() {
+            let names: Vec<&str> = hidden.iter().map(|label| label.name.as_str()).collect();
+            tags.push(
+                parts::tag(format!("+{}", hidden.len()), None, Tone::Neutral, cx)
+                    .id(("git-graph-refs", index))
+                    .flex_shrink_0()
+                    .tooltip(text_tooltip(names.join(", ")))
+                    .into_any_element(),
             );
         }
-        pills
+        tags
     }
 
     /// Refs y, en un único texto que se recorta entero con «…», el asunto
-    /// seguido del autor (atenuado).
-    fn render_commit_content(&self, commit: &Commit, cx: &App) -> AnyElement {
+    /// seguido del autor (atenuado); a la derecha, la fecha corta.
+    fn render_commit_content(
+        index: usize,
+        commit: &Commit,
+        context: &RowContext,
+        cx: &App,
+    ) -> AnyElement {
         let metrics = theme::metrics(cx);
         let ui = theme::tokens(cx);
         let subject = emojify(&commit.subject).into_owned();
@@ -289,7 +313,7 @@ impl GitGraphView {
             .min_w_0()
             .overflow_hidden()
             .whitespace_nowrap()
-            .children(Self::render_refs(&commit.refs, cx))
+            .children(Self::render_refs(index, &commit.refs, context.refs, cx))
             .child(
                 div()
                     .flex_1()
@@ -299,13 +323,23 @@ impl GitGraphView {
                     .text_color(ui.text)
                     .child(StyledText::new(text).with_highlights(highlights)),
             )
+            .child(
+                div()
+                    .id(("git-graph-time", index))
+                    .flex_shrink_0()
+                    .text_size(metrics.palette_meta_size())
+                    .text_color(ui.subtle)
+                    .tooltip(text_tooltip(relative_time(context.now, commit.time)))
+                    .child(short_time(context.now, commit.time)),
+            )
             .into_any_element()
     }
 
-    fn render_file_content(&self, file: &CommitFile, cx: &App) -> AnyElement {
+    fn render_file_content(index: usize, file: &CommitFile, cx: &App) -> AnyElement {
         let metrics = theme::metrics(cx);
         let ui = theme::tokens(cx);
         let badge = change_badge(file.change);
+        let icon = crate::explorer::file_icons::for_file(file.name());
         let detail = match &file.orig_path {
             Some(orig) => format!("← {orig}"),
             None => file.dir().to_owned(),
@@ -320,9 +354,9 @@ impl GitGraphView {
             .whitespace_nowrap()
             .child(
                 div().flex_shrink_0().child(
-                    Icon::new(crate::explorer::file_icons::for_file(file.name()))
+                    ProfileIcon::new(ProfileIconSource::Svg(icon))
                         .size(IconSize::Md)
-                        .color(ui.muted),
+                        .color(brand::icon_color(icon, ui.muted)),
                 ),
             )
             .child(
@@ -348,20 +382,20 @@ impl GitGraphView {
                     .text_color(ui.subtle)
                     .child(detail),
             )
-            .child(
-                div()
-                    .w(metrics.icon_md())
-                    .flex()
-                    .flex_shrink_0()
-                    .justify_center()
-                    .text_size(metrics.palette_detail_size())
-                    .text_color(badge_color(badge, &ui))
-                    .child(badge.letter()),
-            )
+            .child(parts::badge_letter(
+                format!("git-graph-letter-{index}"),
+                badge,
+                cx,
+            ))
             .into_any_element()
     }
 
-    fn render_row(&self, index: usize, focused: bool, cx: &mut Context<'_, Self>) -> AnyElement {
+    fn render_row(
+        &self,
+        index: usize,
+        context: &RowContext,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
         let Some(row) = self.rows.get(index).copied() else {
             return div().into_any_element();
         };
@@ -371,7 +405,7 @@ impl GitGraphView {
         let selected = self.cursor.as_deref() == Some(key.as_str());
         let content = match row {
             Item::Commit(commit) => match self.commits.get(commit) {
-                Some(commit) => self.render_commit_content(commit, cx),
+                Some(commit) => Self::render_commit_content(index, commit, context, cx),
                 None => div().into_any_element(),
             },
             Item::File { commit, file } => match self
@@ -380,7 +414,7 @@ impl GitGraphView {
                 .and_then(|commit| self.files.get(&commit.id))
                 .and_then(|files| files.get(file))
             {
-                Some(file) => self.render_file_content(file, cx),
+                Some(file) => Self::render_file_content(index, file, cx),
                 None => div().into_any_element(),
             },
             Item::Loading(_) => div()
@@ -418,6 +452,7 @@ impl GitGraphView {
         let click_key = key.clone();
         let hover = this.clone();
         let web = self.web.as_ref().map(WebRemote::label);
+        let expanded = self.is_expanded(row);
         div()
             .id(("git-graph-row", index))
             .relative()
@@ -432,19 +467,18 @@ impl GitGraphView {
             .h(metrics.row_height())
             .pl(metrics.spacing_xs())
             .pr(metrics.spacing_sm())
-            .rounded(metrics.item_radius())
+            .rounded(metrics.radius_md())
             .border_1()
-            .border_color(if selected && focused {
-                ui.focus
-            } else {
-                transparent_black()
-            })
+            .border_color(transparent_black())
             .text_size(metrics.text_md())
             .cursor_pointer()
-            .when(selected, |this| this.bg(ui.accent_soft))
-            .when(!selected, |this| {
-                this.hover(move |this| this.bg(ui.sidebar_hover))
-                    .active(move |this| this.bg(ui.sidebar_active))
+            .map(|this| match (selected, context.focused) {
+                (true, true) => this
+                    .bg(ui.ghost_hover)
+                    .border_color(ui.accent_muted)
+                    .shadow(vec![metrics.focus_glow(ui.glow)]),
+                (true, false) => this.bg(ui.ghost_active),
+                (false, _) => this.hover(move |this| this.bg(ui.ghost_hover)),
             })
             .children(cell)
             .when(indent, |this| {
@@ -465,6 +499,7 @@ impl GitGraphView {
                 click
                     .update(cx, |this, cx| {
                         this.select(click_key.clone(), cx);
+                        window.focus(&this.focus, cx);
                         match row {
                             Item::Commit(index) => this.toggle_commit(index, cx),
                             Item::File { .. } if event.click_count() == 2 => {
@@ -476,14 +511,11 @@ impl GitGraphView {
                     })
                     .ok();
             })
-            .context_menu(move |popup, _, _| menu::build(popup, this.clone(), row, web))
+            .context_menu(move |popup, _, _| menu::build(popup, this.clone(), row, web, expanded))
             .into_any_element()
     }
 
     fn render_body(&self, cx: &mut Context<'_, Self>) -> AnyElement {
-        if crate::right_dock::is_ssh(self.model.read(cx), self.project) {
-            return crate::right_dock::ssh_unavailable(icons::GIT_COMMIT);
-        }
         if self.rows.is_empty() {
             let (icon, title, detail) = match (&self.error, self.loading, self.project) {
                 (_, _, None) => (icons::GIT_COMMIT, "Sin proyecto", String::new()),
@@ -500,7 +532,8 @@ impl GitGraphView {
                 ),
             };
             return EmptyState::new(icon, title, detail)
-                .compact()
+                .ring()
+                .when(self.error.is_some() && !self.loading, EmptyState::danger)
                 .into_any_element();
         }
         let metrics = theme::metrics(cx);
@@ -508,16 +541,23 @@ impl GitGraphView {
             "git-graph-rows",
             self.rows.len(),
             cx.processor(|this, range: std::ops::Range<usize>, window, cx| {
-                let focused = this.focus.is_focused(window);
+                let width = this.scroll.0.borrow().base_handle.bounds().size.width;
+                let narrow = width < theme::metrics(cx).font_size * NARROW_UNITS;
+                let context = RowContext {
+                    focused: this.focus.is_focused(window),
+                    refs: if narrow { 1 } else { MAX_REFS },
+                    now: now(),
+                };
                 range
-                    .map(|index| this.render_row(index, focused, cx))
+                    .map(|index| this.render_row(index, &context, cx))
                     .collect::<Vec<_>>()
             }),
         )
         .track_scroll(&self.scroll)
         .flex_1()
         .min_h_0()
-        .px(metrics.spacing_xs())
+        .px(metrics.spacing_sm())
+        .pt(metrics.spacing_xxs())
         .pb(metrics.spacing_sm())
         // Al desplazar, la tarjeta ya no apunta a su fila.
         .on_scroll(cx.listener(|this, _, _, cx| this.hide_card(cx)))

@@ -98,14 +98,16 @@ fn sidebar_rows_scale_with_the_base_font() {
 #[test]
 fn theme_cards_use_available_width_and_shrink_to_fit() {
     let metrics = UiMetrics::scaled(14.0, 1.0, 1.0);
-    let wide = px(640.0);
+    let gap = metrics.spacing_sm();
+    let wide = px(600.0);
     let wide_card = metrics.settings_theme_card_width(wide);
-    assert!(wide_card * 2.0 + metrics.spacing_sm() <= wide);
-    assert!(wide_card >= px(300.0));
+    assert!(wide_card * 3.0 + gap * 2.0 <= wide);
+    assert!(wide_card * 4.0 > wide, "tres por fila");
 
     let compact = px(420.0);
     let compact_card = metrics.settings_theme_card_width(compact);
-    assert!(compact_card * 2.0 + metrics.spacing_sm() <= compact);
+    assert!(compact_card * 2.0 + gap <= compact);
+    assert!(compact_card * 3.0 > compact, "dos por fila");
 
     let narrow = px(120.0);
     assert_eq!(metrics.settings_theme_card_width(narrow), narrow);

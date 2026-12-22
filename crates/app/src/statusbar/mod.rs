@@ -22,6 +22,7 @@ use crate::actions::{OpenConfig, ToggleNotifications};
 use crate::model::AppModel;
 use crate::model::NoticeTone;
 use agents::AgentsPeek;
+pub(crate) use agents::states_summary;
 
 /// Datos de la terminal enfocada.
 #[derive(Debug, Default)]

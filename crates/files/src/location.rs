@@ -7,6 +7,7 @@
 
 use crate::entry::Entry;
 use crate::listing::{ListError, ListOptions, list_local, list_wsl};
+use crate::search::{SearchResult, search_local, search_wsl};
 use std::path::PathBuf;
 
 /// Raíz de un proyecto.
@@ -67,6 +68,15 @@ impl ProjectLocation {
                 };
                 list_wsl(distro, &dir, rel, options)
             }
+        }
+    }
+
+    /// Busca por nombre en todo el proyecto. Bloquea: llamar fuera del hilo
+    /// de UI.
+    pub fn search(&self, query: &str, options: &ListOptions) -> Result<SearchResult, ListError> {
+        match self {
+            Self::Local(root) => search_local(root, query, options),
+            Self::Wsl { distro, root } => search_wsl(distro, root, query, options),
         }
     }
 

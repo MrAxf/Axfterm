@@ -43,8 +43,8 @@ impl Section {
     /// Peso por mil si la sesión no dice otro.
     fn default_weight(self) -> u16 {
         match self {
-            Self::Changes => 600,
-            Self::Graph => 400,
+            Self::Changes => 560,
+            Self::Graph => 440,
         }
     }
 }
@@ -142,7 +142,7 @@ mod tests {
         let open = open_sections(&BTreeSet::new());
         assert_eq!(open, SECTIONS);
         let split = fractions(&weights, &open);
-        assert!(close(split[0], 0.6) && close(split[1], 0.4));
+        assert!(close(split[0], 0.56) && close(split[1], 0.44));
         // Con el grafo plegado, Cambios se queda todo el alto.
         let collapsed: BTreeSet<String> = ["graph".to_owned()].into();
         let open = open_sections(&collapsed);

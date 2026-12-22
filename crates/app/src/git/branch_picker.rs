@@ -1,22 +1,24 @@
 //! Selector de ramas de la sección Git: filtro, ramas locales y remotas y
-//! «Crear rama» con el texto del filtro. Se abre bajo la cabecera al pulsar
-//! la rama (o con `git.switch_branch` / `git.create_branch`).
+//! «Crear rama» con el texto del filtro. Flota bajo la tarjeta de rama al
+//! pulsarla (o con `git.switch_branch` / `git.create_branch`).
 //!
 //! Qué filas hay y en qué orden es puro ([`entries`]); la vista carga las
 //! ramas en segundo plano, filtra y emite la elección.
 
 use axf_git::{BranchRef, GitError, branches};
-use axf_ui::components::{ControlSize, Icon, IconSize, ListRow, SectionHeader, TextField};
+use axf_ui::components::{ControlSize, Icon, IconSize, SurfaceExt as _, TextField, Tone};
 use axf_ui::gpui::component::input::{InputEvent, InputState};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, div,
+    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
+    transparent_black,
 };
 use axf_ui::{icons, theme};
 use axf_workspace::ProjectId;
 
+use super::parts;
 use crate::actions::{GIT_BRANCHES_CONTEXT, palette as nav};
 use crate::fuzzy;
 use crate::model::{AppModel, BranchChoice};
@@ -53,6 +55,8 @@ pub(super) struct Entry {
     pub(super) detail: Option<String>,
     /// Rama actual: elegirla solo cierra el selector.
     pub(super) current: bool,
+    /// El detalle dice por qué no vale (nombre de rama nueva).
+    pub(super) invalid: bool,
     /// `None` si no se puede elegir (nombre de rama nueva no válido).
     pub(super) choice: Option<BranchChoice>,
 }
@@ -88,6 +92,7 @@ pub(super) fn entries(branches: &[BranchRef], query: &str) -> Vec<Entry> {
             label: format!("Crear rama «{query}»"),
             detail: Some(reason.unwrap_or("desde HEAD").to_owned()),
             current: false,
+            invalid: reason.is_some(),
             choice: reason
                 .is_none()
                 .then(|| BranchChoice::Create(query.to_owned())),
@@ -102,6 +107,7 @@ pub(super) fn entries(branches: &[BranchRef], query: &str) -> Vec<Entry> {
             label: branch.name.clone(),
             detail: branch.upstream.clone().map(|up| format!("→ {up}")),
             current: branch.current,
+            invalid: false,
             choice: (!branch.current).then(|| BranchChoice::Switch(branch.name.clone())),
         });
     }
@@ -115,6 +121,7 @@ pub(super) fn entries(branches: &[BranchRef], query: &str) -> Vec<Entry> {
             label: branch.name.clone(),
             detail: Some("crear rama local".to_owned()),
             current: false,
+            invalid: false,
             choice: Some(BranchChoice::Track(branch.name.clone())),
         });
     }
@@ -207,6 +214,12 @@ impl BranchPicker {
         self.input.update(cx, |state, cx| state.focus(window, cx));
     }
 
+    /// `true` si el foco está en el filtro o en el selector.
+    pub(super) fn is_focused(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+            || self.input.read(cx).focus_handle(cx).is_focused(window)
+    }
+
     fn refilter(&mut self, cx: &mut Context<'_, Self>) {
         let query = self.input.read(cx).value().to_string();
         self.rows = match &self.branches {
@@ -245,32 +258,80 @@ impl BranchPicker {
     }
 
     fn render_row(&self, index: usize, row: &Entry, cx: &mut Context<'_, Self>) -> AnyElement {
+        let metrics = theme::metrics(cx);
         let ui = theme::tokens(cx);
         let icon = match row.section {
             Section::Create => icons::GIT_BRANCH_PLUS,
-            Section::Local | Section::Remote => icons::GIT_BRANCH,
+            Section::Local => icons::GIT_BRANCH,
+            Section::Remote => icons::GIT_SYNC,
         };
-        let this = cx.entity().downgrade();
-        ListRow::new(
-            SharedString::from(format!("git-branch-{index}")),
-            row.label.clone(),
-        )
-        .icon(icon)
-        .selected(index == self.selected)
-        .dimmed(row.choice.is_none() && !row.current)
-        .emphasis(row.current)
-        .when_some(row.detail.clone(), |item, detail| item.detail(detail))
-        .when(row.current, |item| {
-            item.trailing(Icon::new(icons::CHECK).size(IconSize::Sm).color(ui.accent))
-        })
-        .on_click(move |_, _, cx| {
-            this.update(cx, |this, cx| {
+        let selected = index == self.selected;
+        let line = || {
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+        };
+        div()
+            .id(SharedString::from(format!("git-branch-{index}")))
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(metrics.spacing_sm())
+            .min_h(metrics.control_height_sm())
+            .px(metrics.spacing_sm())
+            .py(metrics.spacing_xxs())
+            .rounded(metrics.radius_md())
+            .border_1()
+            .border_color(if selected {
+                ui.accent_muted
+            } else {
+                transparent_black()
+            })
+            .map(|this| {
+                if selected {
+                    this.bg(ui.accent_soft)
+                } else {
+                    this.hover(|this| this.bg(ui.ghost_hover))
+                }
+            })
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
                 this.selected = index;
                 this.accept(cx);
+                cx.notify();
+            }))
+            .child(Icon::new(icon).size(IconSize::Sm).color(if selected {
+                ui.accent
+            } else {
+                ui.muted
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        line()
+                            .text_size(metrics.text_md())
+                            .text_color(ui.text)
+                            .when(row.current, |this| this.font_weight(FontWeight::SEMIBOLD))
+                            .child(row.label.clone()),
+                    )
+                    .when_some(row.detail.clone(), |this, detail| {
+                        let text = if row.invalid {
+                            // El motivo se lee entero.
+                            div().text_color(ui.danger)
+                        } else {
+                            line().text_color(ui.subtle)
+                        };
+                        this.child(text.text_size(metrics.palette_meta_size()).child(detail))
+                    }),
+            )
+            .when(row.current, |this| {
+                this.child(parts::tag("Actual", None, Tone::Accent, cx).flex_shrink_0())
             })
-            .ok();
-        })
-        .into_any_element()
+            .into_any_element()
     }
 }
 
@@ -278,22 +339,36 @@ impl Render for BranchPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let metrics = theme::metrics(cx);
         let ui = theme::tokens(cx);
-        let mut list: Vec<AnyElement> = Vec::with_capacity(self.rows.len() + 3);
-        let mut last = None;
+        // Las cabeceras van dentro del primer elemento de su sección: así
+        // cada hijo de la lista es una fila y el scroll sigue a la elegida.
         let rows = self.rows.clone();
-        for (index, row) in rows.iter().enumerate() {
-            if last != Some(row.section) {
-                list.push(
-                    div()
-                        .px(metrics.spacing_sm())
-                        .pt(metrics.spacing_xs())
-                        .child(SectionHeader::new(row.section.label()))
-                        .into_any_element(),
-                );
+        let mut last = None;
+        let list: Vec<AnyElement> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                let heading = (last != Some(row.section)).then(|| row.section.label());
                 last = Some(row.section);
-            }
-            list.push(self.render_row(index, row, cx));
-        }
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_shrink_0()
+                    .when_some(heading, |this, heading| {
+                        this.child(
+                            div()
+                                .px(metrics.spacing_sm())
+                                .pt(metrics.spacing_sm())
+                                .pb(metrics.spacing_xs())
+                                .text_size(metrics.palette_meta_size())
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(ui.subtle)
+                                .child(heading),
+                        )
+                    })
+                    .child(self.render_row(index, row, cx))
+                    .into_any_element()
+            })
+            .collect();
         let status: Option<SharedString> = match &self.branches {
             None => Some("Cargando ramas…".into()),
             Some(Err(error)) => Some(format!("No se pudieron leer las ramas: {error}").into()),
@@ -301,6 +376,7 @@ impl Render for BranchPicker {
             Some(Ok(_)) => None,
         };
         let max_height = metrics.palette_list_max_height(window.viewport_size().height, false);
+        let focused = self.input.read(cx).focus_handle(cx).is_focused(window);
         div()
             .key_context(GIT_BRANCHES_CONTEXT)
             .track_focus(&self.focus)
@@ -310,30 +386,30 @@ impl Render for BranchPicker {
             .on_action(cx.listener(|_, _: &nav::Cancel, _, cx| cx.emit(BranchPickerEvent::Dismiss)))
             .flex()
             .flex_col()
-            .mx(metrics.spacing_sm())
-            .mb(metrics.spacing_xs())
-            .rounded(metrics.radius_md())
-            .border_1()
-            .border_color(ui.border)
-            .bg(ui.surface_raised)
-            .overflow_hidden()
+            .gap(metrics.spacing_xs())
+            .p(metrics.spacing_sm())
+            .overlay_surface(ui, metrics)
             .child(
-                div().p(metrics.spacing_xs()).child(
-                    TextField::new(self.input.clone())
-                        .size(ControlSize::Sm)
-                        .prefix_icon(icons::SEARCH)
-                        .aria_label("Buscar rama")
-                        .full_width(),
-                ),
+                parts::well(focused, cx)
+                    .h(metrics.control_height_sm())
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            TextField::new(self.input.clone())
+                                .size(ControlSize::Sm)
+                                .borderless()
+                                .prefix_icon(icons::SEARCH)
+                                .aria_label("Buscar rama")
+                                .full_width(),
+                        ),
+                    ),
             )
             .child(
                 div()
                     .id("git-branch-list")
                     .flex()
                     .flex_col()
+                    .gap(metrics.hairline())
                     .max_h(max_height * 0.6)
-                    .px(metrics.spacing_xxs())
-                    .pb(metrics.spacing_xs())
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .children(list)
@@ -411,5 +487,6 @@ mod tests {
         let rows = entries(&sample(), "a..b");
         assert_eq!(rows[0].section, Section::Create);
         assert_eq!(rows[0].choice, None);
+        assert!(rows[0].invalid);
     }
 }

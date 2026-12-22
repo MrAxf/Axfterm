@@ -1,10 +1,10 @@
 //! Sidebar plegada: un raíl estrecho con el botón que la despliega, la lupa
 //! que abre la paleta de comandos y un avatar por proyecto (su inicial), con
-//! un aviso si alguno de sus agentes pide atención. Mismas medidas que el
-//! raíl derecho.
+//! un punto en la esquina con el estado más urgente de sus agentes. Mismas
+//! medidas que el raíl derecho.
 
 use axf_agents::AgentState;
-use axf_ui::components::{IconButton, IconSize, text_tooltip};
+use axf_ui::components::{IconButton, IconSize, StatusDot, text_tooltip};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -14,7 +14,10 @@ use axf_ui::{icons, theme};
 
 use crate::actions::{OpenPalette, ToggleSidebar};
 use crate::model::AppModel;
-use crate::titlebar;
+use crate::statusbar::states_summary;
+use crate::{tab_info, titlebar};
+
+use super::rows::urgent_dot;
 
 /// Pinta el raíl.
 pub(super) fn render(model: &Entity<AppModel>, cx: &App) -> AnyElement {
@@ -35,9 +38,17 @@ pub(super) fn render(model: &Entity<AppModel>, cx: &App) -> AnyElement {
         .iter()
         .map(|project| {
             let id = project.id;
-            let attention = data.workspace.tabs().any(|(tab, info)| {
-                info.project_id == id && data.agents.state(tab) == Some(AgentState::NeedsAttention)
-            });
+            let states: Vec<AgentState> = data
+                .workspace
+                .tabs()
+                .filter(|(_, info)| info.project_id == id)
+                .filter_map(|(tab, _)| data.agents.state(tab))
+                .collect();
+            let dot = urgent_dot(states.iter().copied());
+            let tooltip = match states_summary(&states) {
+                Some(summary) => format!("{} · {summary}", project.name),
+                None => project.name.clone(),
+            };
             let is_current = current == Some(id);
             let initial: String = project
                 .name
@@ -71,18 +82,20 @@ pub(super) fn render(model: &Entity<AppModel>, cx: &App) -> AnyElement {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if is_current { ui.accent } else { ui.muted })
                 .child(initial)
-                .when(attention, |this| {
+                .when_some(dot, |this, state| {
+                    // El aro del color del raíl lo separa del avatar.
                     this.child(
                         div()
                             .absolute()
-                            .top(-metrics.spacing_xxs())
-                            .right(-metrics.spacing_xxs())
-                            .size(metrics.status_dot())
+                            .top(-metrics.spacing_xs())
+                            .right(-metrics.spacing_xs())
+                            .p(metrics.hairline())
                             .rounded(metrics.radius_full())
-                            .bg(ui.warning),
+                            .bg(ui.chrome)
+                            .child(StatusDot::new(tab_info::agent_status(state)).plain()),
                     )
                 })
-                .tooltip(text_tooltip(project.name.clone()))
+                .tooltip(text_tooltip(tooltip))
                 .on_click(move |_, window, cx| {
                     press.update(cx, |model, cx| model.press_project(id, window, cx));
                 })

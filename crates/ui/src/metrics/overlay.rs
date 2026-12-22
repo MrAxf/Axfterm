@@ -18,6 +18,21 @@ impl UiMetrics {
         px(self.unit() * 29.0)
     }
 
+    /// Ancho del asistente de commit (rejilla de tipos y vista previa).
+    pub fn commit_dialog_width(self) -> Pixels {
+        px(self.unit() * 42.0)
+    }
+
+    /// Ancho de la columna del ámbito y de los tokens de footer.
+    pub fn commit_token_width(self) -> Pixels {
+        px(self.unit() * 11.0)
+    }
+
+    /// Alto máximo de la vista previa del mensaje de commit.
+    pub fn commit_preview_height(self) -> Pixels {
+        px(self.unit() * 9.0)
+    }
+
     /// Alto máximo de una lista dentro de un diálogo (hosts SSH).
     pub fn dialog_list_max_height(self) -> Pixels {
         px(self.unit() * 14.0)

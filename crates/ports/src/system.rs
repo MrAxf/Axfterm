@@ -28,6 +28,7 @@ const RELAY_PROCESSES: &[(&str, &str)] = &[
     ("com.docker.proxy", "Docker"),
     ("vpnkit", "Docker"),
     ("docker-proxy", "Docker"),
+    ("host-switch", "Rancher"),
     ("gvproxy", "Podman"),
     ("win-sshproxy", "Podman"),
 ];

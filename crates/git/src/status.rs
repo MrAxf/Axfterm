@@ -24,7 +24,9 @@ pub const ARGS: &[&str] = &[
     "--porcelain=v2",
     "-z",
     "--branch",
-    "--untracked-files=normal",
+    // Los archivos de una carpeta nueva, uno a uno: agrupados en `gen/`
+    // no se ven ni se pueden preparar por separado.
+    "--untracked-files=all",
 ];
 
 /// Cambio de un lado (índice o árbol de trabajo).
@@ -77,7 +79,8 @@ pub enum StatusKind {
     Renamed,
     /// Conflicto (`u`).
     Unmerged,
-    /// Sin seguimiento (`?`). Una carpeta entera acaba en `/`.
+    /// Sin seguimiento (`?`). Si acaba en `/` es otro repositorio dentro de
+    /// este: git no mira sus archivos.
     Untracked,
 }
 
@@ -94,6 +97,8 @@ pub struct FileStatus {
     pub worktree: Change,
     /// Tipo de registro.
     pub kind: StatusKind,
+    /// Es un submódulo (una carpeta con su propio historial).
+    pub submodule: bool,
 }
 
 /// Grupo del panel, en orden de presentación.
@@ -227,6 +232,17 @@ impl FileStatus {
         }
     }
 
+    /// Otro repositorio dentro de este, sin seguimiento.
+    pub fn is_nested_repo(&self) -> bool {
+        self.kind == StatusKind::Untracked && self.path.ends_with('/')
+    }
+
+    /// Se puede descartar: ni `restore` ni `clean` tocan lo que hay dentro
+    /// de un submódulo o de otro repositorio.
+    pub fn can_discard(&self) -> bool {
+        !self.submodule && !self.is_nested_repo()
+    }
+
     /// Nombre del archivo (último componente).
     pub fn name(&self) -> &str {
         let path = self.path.trim_end_matches('/');
@@ -287,6 +303,7 @@ impl Status {
                 decorations.untracked_dirs.insert(path.to_owned());
             }
             decorations.raise(path, badge);
+            decorations.changed.insert(path.to_owned(), badge);
             let mut dir = path;
             while let Some((parent, _)) = dir.rsplit_once('/') {
                 decorations.raise(parent, badge);
@@ -302,8 +319,30 @@ impl Status {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Decorations {
     badges: BTreeMap<String, Badge>,
-    /// Carpetas enteras sin seguimiento: todo lo de dentro lo está.
+    /// Repositorios anidados sin seguimiento: todo lo de dentro lo está.
     untracked_dirs: BTreeSet<String>,
+    /// Entradas que git lista (archivos, o repositorios anidados) con su
+    /// decoración, sin las carpetas que las contienen.
+    changed: BTreeMap<String, Badge>,
+}
+
+/// Recuento de cambios bajo una carpeta, por decoración.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChangeSummary {
+    /// Entradas con cambios por decoración, de la más grave a la menos.
+    pub by_badge: Vec<(Badge, usize)>,
+}
+
+impl ChangeSummary {
+    /// Total de entradas con cambios.
+    pub fn total(&self) -> usize {
+        self.by_badge.iter().map(|(_, count)| count).sum()
+    }
+
+    /// Decoración más grave.
+    pub fn worst(&self) -> Option<Badge> {
+        self.by_badge.first().map(|(badge, _)| *badge)
+    }
 }
 
 impl Decorations {
@@ -332,6 +371,43 @@ impl Decorations {
         self.badges.is_empty()
     }
 
+    /// Entradas que git lista, en orden de ruta, y si son repositorios
+    /// anidados.
+    pub fn changed(&self) -> impl Iterator<Item = (&str, Badge, bool)> + '_ {
+        self.changed.iter().map(|(path, badge)| {
+            (
+                path.as_str(),
+                *badge,
+                self.untracked_dirs.contains(path.as_str()),
+            )
+        })
+    }
+
+    /// Número de entradas que git lista.
+    pub fn changed_count(&self) -> usize {
+        self.changed.len()
+    }
+
+    /// Cambios dentro de la carpeta `dir` (`""` es la raíz).
+    pub fn summary(&self, dir: &str) -> ChangeSummary {
+        let prefix = if dir.is_empty() {
+            String::new()
+        } else {
+            format!("{dir}/")
+        };
+        let mut counts: BTreeMap<Badge, usize> = BTreeMap::new();
+        for (_, badge) in self
+            .changed
+            .range(prefix.clone()..)
+            .take_while(|(path, _)| path.starts_with(&prefix))
+        {
+            *counts.entry(*badge).or_default() += 1;
+        }
+        ChangeSummary {
+            by_badge: counts.into_iter().rev().collect(),
+        }
+    }
+
     /// Decoraciones con las rutas desplazadas a otra raíz: `prefix` es la
     /// carpeta del proyecto dentro del repo (`""` si coinciden). Lo que cae
     /// fuera del proyecto se descarta.
@@ -358,6 +434,12 @@ impl Decorations {
                 .untracked_dirs
                 .iter()
                 .filter_map(|path| strip(path))
+                .collect(),
+            changed: self
+                .changed
+                .iter()
+                .filter_map(|(path, badge)| Some((strip(path)?, *badge)))
+                .filter(|(path, _)| !path.is_empty())
                 .collect(),
         }
     }
@@ -394,6 +476,7 @@ pub fn parse(output: &str) -> Status {
                 index: Change::Unmodified,
                 worktree: Change::Unmodified,
                 kind: StatusKind::Untracked,
+                submodule: false,
             }),
             _ => None,
         };
@@ -431,6 +514,11 @@ fn xy(field: &str) -> Option<(Change, Change)> {
     Some((Change::from_char(x), Change::from_char(y)))
 }
 
+/// `<sub>`: `N...` en un archivo, `S<c><m><u>` en un submódulo.
+fn is_submodule(field: &str) -> bool {
+    field.starts_with('S')
+}
+
 /// `<XY> <sub> <mH> <mI> <mW> <hH> <hI> <ruta>`.
 fn ordinary(rest: &str) -> Option<FileStatus> {
     let fields: Vec<&str> = rest.splitn(8, ' ').collect();
@@ -447,6 +535,7 @@ fn ordinary(rest: &str) -> Option<FileStatus> {
         index,
         worktree,
         kind: StatusKind::Ordinary,
+        submodule: is_submodule(fields[1]),
     })
 }
 
@@ -466,6 +555,7 @@ fn renamed(rest: &str) -> Option<FileStatus> {
         index,
         worktree,
         kind: StatusKind::Renamed,
+        submodule: is_submodule(fields[1]),
     })
 }
 
@@ -485,6 +575,7 @@ fn unmerged(rest: &str) -> Option<FileStatus> {
         index,
         worktree,
         kind: StatusKind::Unmerged,
+        submodule: is_submodule(fields[1]),
     })
 }
 

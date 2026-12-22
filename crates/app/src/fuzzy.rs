@@ -28,6 +28,12 @@ fn fold(ch: char) -> char {
     }
 }
 
+/// Texto en minúsculas y sin diacríticos, carácter a carácter: los índices de
+/// caracteres coinciden con los del original.
+pub(crate) fn fold_text(text: &str) -> String {
+    text.chars().map(fold).collect()
+}
+
 /// `true` si el carácter separa palabras y por tanto un match ahí vale más.
 fn is_boundary(ch: char) -> bool {
     matches!(

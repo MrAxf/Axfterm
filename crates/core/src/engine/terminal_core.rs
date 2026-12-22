@@ -14,7 +14,7 @@ use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::{Config, Term, TermMode};
-use alacritty_terminal::vte::ansi::Processor;
+use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, Processor};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -72,6 +72,12 @@ impl TerminalCore {
             .map(|restore| usize::from(restore.cols()))
             .unwrap_or_else(|| initial.columns());
         let config = Config {
+            // `DECSCUSR` no puede pedir un bloque hueco: sirve de marca de
+            // «sin elegir», y la vista pinta ahí la forma de los ajustes.
+            default_cursor_style: CursorStyle {
+                shape: CursorShape::HollowBlock,
+                blinking: false,
+            },
             scrolling_history: effective_scrollback(scrollback, restore_cols),
             ..Default::default()
         };

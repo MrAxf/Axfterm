@@ -122,6 +122,20 @@ impl AppModel {
         }
     }
 
+    /// Ancho guardado del panel (base de 14 px), si el usuario lo cambió.
+    pub(crate) fn dock_width(&self) -> Option<u16> {
+        self.workspace.dock().width
+    }
+
+    /// Guarda el ancho del panel (base de 14 px); `None` vuelve al
+    /// predeterminado.
+    pub(crate) fn set_dock_width(&mut self, width: Option<u16>, cx: &mut Context<'_, Self>) {
+        if self.workspace.dock().width != width {
+            self.workspace.dock_mut().width = width;
+            self.changed(cx);
+        }
+    }
+
     /// Recuerda las carpetas desplegadas del explorador en un proyecto.
     pub(crate) fn set_explorer_expanded(
         &mut self,

@@ -53,6 +53,8 @@ icons! {
     BRANCH = "ui/branch" => "icons/tabler/git-branch.svg";
     /// Prompt de terminal sin marco.
     TERMINAL_PROMPT = "ui/terminal" => "icons/tabler/terminal.svg";
+    /// Asa para arrastrar una fila.
+    GRIP = "ui/grip-vertical" => "icons/tabler/grip-vertical.svg";
     /// Alternar la sidebar.
     SIDEBAR = "ui/layout-sidebar" => "icons/tabler/layout-sidebar.svg";
     /// Plegar la sidebar.
@@ -127,6 +129,8 @@ icons! {
     DEVICE_DESKTOP = "ui/device-desktop" => "icons/tabler/device-desktop.svg";
     /// Enlace externo.
     EXTERNAL_LINK = "ui/external-link" => "icons/tabler/external-link.svg";
+    /// Accesible desde la red.
+    WORLD = "ui/world" => "icons/tabler/world.svg";
     /// Importar.
     FILE_IMPORT = "ui/file-import" => "icons/tabler/file-import.svg";
     /// Exportar.

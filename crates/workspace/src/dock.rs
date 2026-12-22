@@ -22,6 +22,10 @@ pub struct DockState {
     /// Dock entero oculto (activity bar incluida), como la sidebar izquierda.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Ancho del panel en la base histórica de 14 px (se escala con la
+    /// fuente); `None` usa el predeterminado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u16>,
     /// Orden de las secciones en el raíl (ids); vacío usa el predeterminado.
     /// Los ids desconocidos se ignoran y los que falten van al final.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

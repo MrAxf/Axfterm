@@ -1,56 +1,101 @@
-//! Sección Apariencia: tema, variante claro/oscuro, fuente, tamaño y escala
-//! de la interfaz.
+//! Sección Apariencia: tarjetas de tema con una miniatura de la app, variante
+//! clara u oscura y grupo de texto y escala.
 
-use axf_ui::components::{SegmentedControl, SelectField};
+use axf_ui::components::{Button, Icon, IconSize, SegmentedControl};
 use axf_ui::gpui::prelude::FluentBuilder as _;
 use axf_ui::gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, relative,
 };
+use axf_ui::icons;
 use axf_ui::theme::{self, Theme, ThemeVariant};
 
 use super::SettingsView;
-use super::controls::{row, section_title, slider};
+use super::catalog::Setting;
+use super::draft::SettingsSection;
+use super::draft::changes::Target;
+use super::fields::active_fill;
+use super::rows::{card, group_header};
 
 impl SettingsView {
     pub(super) fn render_appearance(
         &mut self,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) -> AnyElement {
+    ) -> Vec<AnyElement> {
+        let mut body = vec![self.render_themes(window, cx), self.render_variant(cx)];
+        body.extend(self.render_groups(SettingsSection::Appearance, window, cx));
+        body
+    }
+
+    fn render_themes(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
         let metrics = theme::metrics(cx);
-        let config = self.draft.config().clone();
+        let current = self.draft.config().ui.theme.clone();
         let themes = self.model.read(cx).themes.clone();
-        let current = themes.find(&config.ui.theme).cloned();
+        // Descuenta el raíl, los márgenes del cuerpo y el borde del panel.
         let available = metrics.settings_width(window.viewport_size().width)
             - metrics.settings_rail_width()
-            - metrics.spacing_xl() * 2.0
-            // Bordes de las tarjetas y canal de la barra de scroll.
-            - metrics.spacing_md();
-        let card_width = metrics.settings_theme_card_width(available);
+            - metrics.spacing_lg()
+            - metrics.spacing_sm()
+            - metrics.hairline() * 2.0;
+        let width = metrics.settings_theme_card_width(available);
         let cards: Vec<AnyElement> = themes
             .themes
             .iter()
             .enumerate()
             .map(|(index, theme)| {
-                let card = self.theme_card(index, theme, theme.meta.name == config.ui.theme, cx);
-                div().w(card_width).child(card).into_any_element()
+                let card = self.theme_card(index, theme, theme.meta.name == current, cx);
+                div().w(width).child(card).into_any_element()
             })
             .collect();
+        let mut trailing = Setting::find("ui.theme")
+            .map(|setting| self.setting_undo(setting, cx))
+            .unwrap_or_default();
+        trailing.push(
+            Button::new("settings-themes", "Carpeta de temas")
+                .xsmall()
+                .ghost()
+                .icon(icons::FOLDER_OPEN)
+                .on_click(cx.listener(|this, _, _, cx| this.open_themes(cx)))
+                .into_any_element(),
+        );
+        let target = Target::Setting("ui.theme");
+        self.anchored(div().id("settings-row-ui.theme"), &target)
+            .relative()
+            .children(self.flash_layer(&target, cx))
+            .child(group_header("Tema", trailing, cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(metrics.spacing_sm())
+                    .children(cards),
+            )
+            .into_any_element()
+    }
 
-        let variant = current.as_ref().map(|theme| theme.meta.variant);
-        let family = current.as_ref().map(|theme| theme.meta.family.clone());
+    /// Oscuro o claro: cambia al tema hermano de la misma familia.
+    fn render_variant(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let metrics = theme::metrics(cx);
+        let ui = theme::tokens(cx);
+        let themes = &self.model.read(cx).themes;
+        let meta = themes
+            .find(&self.draft.config().ui.theme)
+            .map(|theme| (theme.meta.family.clone(), theme.meta.variant));
+        let light = meta
+            .as_ref()
+            .is_some_and(|(_, variant)| *variant == ThemeVariant::Light);
         let view = cx.entity().downgrade();
-        let variants = SegmentedControl::new("settings-variant")
+        let control = SegmentedControl::new("settings-variant")
             .options(["Oscuro", "Claro"])
-            .selected(usize::from(variant == Some(ThemeVariant::Light)))
+            .selected(usize::from(light))
             .on_select(move |index, _, cx| {
                 let wanted = if *index == 1 {
                     ThemeVariant::Light
                 } else {
                     ThemeVariant::Dark
                 };
-                let Some(family) = family.clone() else {
+                let Some((family, _)) = &meta else {
                     return;
                 };
                 view.update(cx, |this, cx| {
@@ -58,7 +103,7 @@ impl SettingsView {
                         .model
                         .read(cx)
                         .themes
-                        .counterpart(&family, wanted)
+                        .counterpart(family, wanted)
                         .map(|theme| theme.meta.name.clone());
                     if let Some(name) = name {
                         this.draft.set_theme(&name);
@@ -68,64 +113,32 @@ impl SettingsView {
                 })
                 .ok();
             });
-
-        div()
+        let target = Target::Setting("ui.variant");
+        let help = Setting::find("ui.variant").map_or("", |setting| setting.help);
+        let row = self
+            .anchored(div().id("settings-row-ui.variant"), &target)
+            .relative()
             .flex()
-            .flex_col()
-            .child(section_title(
-                "Apariencia",
-                "La interfaz y las terminales comparten tema. Los cambios se ven al momento \
-                 y se guardan con Ctrl+S.",
-                cx,
-            ))
+            .items_center()
+            .gap(metrics.spacing_sm())
+            .min_h(metrics.settings_row_height())
+            .px(metrics.spacing_md())
+            .py(metrics.spacing_sm())
+            .children(self.flash_layer(&target, cx))
             .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(metrics.spacing_sm())
-                    .pb(metrics.spacing_md())
-                    .children(cards),
+                div().flex_1().min_w_0().child("Variante").child(
+                    div()
+                        .text_size(metrics.text_xs())
+                        .text_color(ui.subtle)
+                        .child(help),
+                ),
             )
-            .child(row(
-                "Variante",
-                Some("Cambia entre la versión clara y oscura del tema."),
-                variants,
-                cx,
-            ))
-            .child(row(
-                "Fuente de la interfaz",
-                None,
-                SelectField::new(&self.ui_font)
-                    .full_width()
-                    .accessibility_label("Fuente de la interfaz"),
-                cx,
-            ))
-            .child(row(
-                "Tamaño de la interfaz",
-                Some("Todo el espaciado se deriva de él."),
-                slider(
-                    &self.sliders.ui_size,
-                    "Tamaño de la interfaz",
-                    format!("{} px", config.ui.font_size),
-                    cx,
-                ),
-                cx,
-            ))
-            .child(row(
-                "Escala",
-                Some("Aparte del DPI del monitor."),
-                slider(
-                    &self.sliders.ui_scale,
-                    "Escala de la interfaz",
-                    format!("{:.0} %", config.ui.scale * 100.0),
-                    cx,
-                ),
-                cx,
-            ))
-            .into_any_element()
+            .child(control)
+            .into_any_element();
+        card(vec![row], cx)
     }
 
-    /// Muestra de un tema con sus colores principales.
+    /// Tarjeta de un tema: miniatura con sus colores, nombre y variante.
     fn theme_card(
         &self,
         index: usize,
@@ -135,81 +148,115 @@ impl SettingsView {
     ) -> AnyElement {
         let metrics = theme::metrics(cx);
         let ui = theme::tokens(cx);
-        let swatch = theme.ui;
         let name = theme.meta.name.clone();
-        let label = SharedString::from(theme.meta.name.clone());
         div()
             .id(("settings-theme", index))
             .flex()
             .flex_col()
-            .gap(metrics.spacing_xs())
+            .gap(metrics.spacing_sm())
             .p(metrics.spacing_xs())
-            .rounded(metrics.radius_md())
+            .pb(metrics.spacing_sm())
+            .rounded(metrics.radius_lg())
             .border_1()
-            .border_color(if selected { ui.accent } else { ui.border })
-            .when(selected, |this| this.bg(ui.accent_soft))
-            .when(!selected, |this| {
-                this.hover(|this| this.bg(ui.surface_hover))
-            })
             .cursor_pointer()
+            .map(|this| {
+                if selected {
+                    this.bg(active_fill(ui))
+                        .border_color(ui.accent_muted)
+                        .shadow(vec![metrics.focus_glow(ui.glow)])
+                } else {
+                    this.bg(ui.background.opacity(0.55))
+                        .border_color(ui.divider)
+                        .hover(|this| this.border_color(ui.border_strong))
+                }
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.draft.set_theme(&name);
                 this.preview(cx);
                 cx.notify();
             }))
+            .child(miniature(theme, cx))
             .child(
                 div()
                     .flex()
-                    .h(metrics.control_height_md())
-                    .rounded(metrics.radius_sm())
-                    .overflow_hidden()
-                    .border_1()
-                    .border_color(swatch.chrome_border)
-                    .child(div().w(metrics.spacing_xl()).bg(swatch.chrome))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .flex_col()
-                            .justify_center()
-                            .gap(metrics.spacing_xxs())
-                            .px(metrics.spacing_sm())
-                            .bg(swatch.background)
-                            .child(
-                                div()
-                                    .h(metrics.spacing_xs())
-                                    .w(metrics.spacing_xxl() * 1.5)
-                                    .rounded(metrics.radius_sm())
-                                    .bg(swatch.accent),
-                            )
-                            .child(
-                                div()
-                                    .h(metrics.spacing_xs())
-                                    .w(metrics.spacing_xxl())
-                                    .rounded(metrics.radius_sm())
-                                    .bg(swatch.text.opacity(0.6)),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .justify_between()
+                    .items_center()
                     .gap(metrics.spacing_xs())
+                    .px(metrics.spacing_xs())
                     .child(
                         div()
-                            .text_size(metrics.text_sm())
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
                             .when(selected, |this| this.font_weight(FontWeight::SEMIBOLD))
-                            .child(label),
+                            .child(theme.meta.name.clone()),
                     )
-                    .child(
-                        div()
-                            .text_size(metrics.text_xs())
-                            .text_color(ui.subtle)
-                            .child(theme.meta.variant.label()),
-                    ),
+                    .map(|this| {
+                        if selected {
+                            this.child(Icon::new(icons::CHECK).size(IconSize::Sm).color(ui.accent))
+                        } else {
+                            this.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(metrics.text_xs())
+                                    .text_color(ui.subtle)
+                                    .child(theme.meta.variant.label()),
+                            )
+                        }
+                    }),
             )
             .into_any_element()
     }
+}
+
+/// La app en pequeño con los colores de `theme`: sidebar, pestaña y texto.
+fn miniature(theme: &Theme, cx: &Context<'_, SettingsView>) -> AnyElement {
+    let metrics = theme::metrics(cx);
+    let swatch = theme.ui;
+    let bar = |color: Hsla, width: f32| -> Div {
+        div()
+            .h(metrics.spacing_xs())
+            .w(relative(width))
+            .rounded(metrics.radius_sm())
+            .bg(color)
+    };
+    let pane = |color: Hsla| {
+        div()
+            .flex()
+            .flex_col()
+            .gap(metrics.spacing_xs())
+            .p(metrics.spacing_xs())
+            .rounded(metrics.radius_sm())
+            .bg(color)
+    };
+    div()
+        .flex()
+        .gap(metrics.spacing_xs())
+        .h(metrics.font_size * 5.0)
+        .p(metrics.spacing_xs())
+        .rounded(metrics.radius_md())
+        .overflow_hidden()
+        .bg(swatch.chrome)
+        .child(
+            pane(swatch.sidebar)
+                .w(relative(0.28))
+                .child(bar(swatch.accent, 0.7))
+                .child(bar(swatch.subtle, 0.9))
+                .child(bar(swatch.subtle, 0.6)),
+        )
+        .child(
+            pane(swatch.background)
+                .flex_1()
+                .child(
+                    bar(swatch.accent_soft, 0.4)
+                        .h(metrics.spacing_sm())
+                        .border_1()
+                        .border_color(swatch.accent),
+                )
+                .child(bar(swatch.success, 0.55))
+                .child(bar(swatch.text.opacity(0.75), 0.8))
+                .child(bar(swatch.info, 0.35)),
+        )
+        .into_any_element()
 }

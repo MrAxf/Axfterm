@@ -20,6 +20,8 @@ pub struct EmptyState {
     description: SharedString,
     action: Option<AnyElement>,
     compact: bool,
+    ring: bool,
+    danger: bool,
 }
 
 impl EmptyState {
@@ -35,12 +37,28 @@ impl EmptyState {
             description: description.into(),
             action: None,
             compact: false,
+            ring: false,
+            danger: false,
         }
     }
 
     /// Variante compacta para regiones pequeñas: sin fondo de página ni alto completo.
     pub fn compact(mut self) -> Self {
         self.compact = true;
+        self
+    }
+
+    /// Variante de los paneles laterales: icono dentro de un anillo, título y
+    /// descripción centrados, sin fondo de página.
+    pub fn ring(mut self) -> Self {
+        self.ring = true;
+        self.compact = true;
+        self
+    }
+
+    /// Anillo en tono de peligro (errores).
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
         self
     }
 
@@ -85,7 +103,26 @@ impl RenderOnce for EmptyState {
             .text_color(ui.text)
             .child(self.title.clone());
 
-        let root = if self.compact {
+        let root = if self.ring {
+            let (ring_bg, ring_fg) = if self.danger {
+                (ui.danger_soft, ui.danger)
+            } else {
+                (ui.ghost_hover, ui.subtle)
+            };
+            root.flex_1()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(metrics.control_height_md() * 1.25)
+                        .mb(metrics.spacing_xxs())
+                        .rounded(metrics.radius_full())
+                        .bg(ring_bg)
+                        .child(Icon::new(self.icon).size(IconSize::Lg).color(ring_fg)),
+                )
+                .child(title)
+        } else if self.compact {
             // Fila de una sola línea: el icono no compite con el texto y el
             // estado vacío cabe incluso a 200 % de escala.
             root.child(

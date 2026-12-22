@@ -87,7 +87,8 @@ impl TerminalCore {
                             shape: match shape {
                                 AlacrittyCursor::Underline => CursorShape::Underline,
                                 AlacrittyCursor::Beam => CursorShape::Beam,
-                                AlacrittyCursor::HollowBlock => CursorShape::HollowBlock,
+                                // La que pone `terminal_core` por defecto.
+                                AlacrittyCursor::HollowBlock => CursorShape::Default,
                                 _ => CursorShape::Block,
                             },
                         })

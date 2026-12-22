@@ -209,8 +209,10 @@ impl GridPainter<'_> {
                     Bounds::new(point(x, y + line_height - stroke), size(cell_width, stroke));
                 window.paint_quad(fill(bounds, color.opacity(alpha)));
             }
-            CursorShape::Block if paint.focused => window.paint_quad(fill(cell, color)),
-            CursorShape::Block | CursorShape::HollowBlock => {
+            CursorShape::Block | CursorShape::Default if paint.focused => {
+                window.paint_quad(fill(cell, color))
+            }
+            CursorShape::Block | CursorShape::Default | CursorShape::HollowBlock => {
                 window.paint_quad(outline(cell, color.opacity(0.8), BorderStyle::Solid));
             }
         }

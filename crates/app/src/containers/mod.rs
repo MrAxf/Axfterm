@@ -8,32 +8,41 @@
 //! (`axf_containers::ownership`), y los stacks de Compose se agrupan en
 //! árbol.
 //!
+//! - `compose_card`: tarjeta del Compose del proyecto.
 //! - `actions`: qué hace cada acción sobre un contenedor o un stack.
 //! - `menu`: menú contextual (clic derecho y teclado).
-//! - `render`: cabecera, confirmación, filas y estados vacíos.
+//! - `render`: cabecera, filtro, confirmación y estados vacíos.
+//! - `row`: filas de un stack y de un contenedor.
 
 mod actions;
+mod compose_card;
 mod menu;
 mod render;
+mod row;
+#[cfg(feature = "studio")]
+mod studio;
 
 use std::collections::{BTreeSet, HashSet};
 use std::time::Duration;
 
 use axf_containers::ownership::{self, OwnerSource};
 use axf_containers::tree::{self, Row};
-use axf_containers::{CliError, Container, Engine, compose, correlate, inspect};
+use axf_containers::{CliError, Container, Engine, compose, inspect};
 use axf_files::ProjectLocation;
 use axf_ui::gpui::component::menu::PopupMenu;
 use axf_ui::gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Point, ScrollStrategy,
-    Subscription, Task, UniformListScrollHandle, Window,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Point, ScrollHandle,
+    Subscription, Task, Window,
 };
 use axf_workspace::ProjectId;
 
 use crate::model::AppModel;
 use crate::right_dock::DockPanel;
+use crate::right_dock::filter::{FilterHost, ListFilter, Scope};
 
 pub(crate) use actions::RowAction;
+#[cfg(feature = "studio")]
+pub(crate) use studio::{StudioContainers, studio_containers};
 
 /// Espera máxima entre reintentos con Docker caído.
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
@@ -86,11 +95,32 @@ struct KeyboardMenu {
     _subscription: Subscription,
 }
 
+/// ¿Coincide con la consulta (normalizada)? Busca en nombre, servicio,
+/// stack, imagen, puertos, estado y proyecto.
+fn matches(container: &Container, project: Option<&str>, query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    let status = container.status_text();
+    let ports: Vec<String> = container.ports.iter().map(|port| port.label()).collect();
+    [
+        container.name.as_str(),
+        container.display_name(),
+        container.image.as_str(),
+        status.as_str(),
+    ]
+    .into_iter()
+    .chain(project)
+    .chain(container.compose.as_ref().map(|info| info.project.as_str()))
+    .chain(ports.iter().map(String::as_str))
+    .any(|text| axf_files::name_matches(text, query))
+}
+
 /// Vista de la sección.
 pub(crate) struct ContainersView {
     model: Entity<AppModel>,
     focus: FocusHandle,
-    scroll: UniformListScrollHandle,
+    scroll: ScrollHandle,
     project: Option<ProjectId>,
     location: Option<ProjectLocation>,
     engine: Option<Engine>,
@@ -109,6 +139,13 @@ pub(crate) struct ContainersView {
     /// Clave de la fila seleccionada (`Row::key`).
     cursor: Option<String>,
     show_all: bool,
+    scope: Scope,
+    filter: ListFilter,
+    /// Fila bajo el ratón.
+    hovered: Option<usize>,
+    /// Studio: datos de muestra, sin sondeo.
+    #[cfg(feature = "studio")]
+    frozen: bool,
     compose_file: Option<&'static str>,
     /// Invalida las lecturas en curso al cambiar de proyecto o engine.
     generation: u64,
@@ -143,7 +180,7 @@ impl ContainersView {
         let mut view = Self {
             model,
             focus: cx.focus_handle(),
-            scroll: UniformListScrollHandle::new(),
+            scroll: ScrollHandle::new(),
             project: None,
             location: None,
             engine: None,
@@ -157,6 +194,15 @@ impl ContainersView {
             rows: Vec::new(),
             cursor: None,
             show_all: false,
+            scope: Scope {
+                all: false,
+                own: 0,
+                total: 0,
+            },
+            filter: ListFilter::default(),
+            hovered: None,
+            #[cfg(feature = "studio")]
+            frozen: false,
             compose_file: None,
             generation: 0,
             poll: None,
@@ -189,9 +235,7 @@ impl ContainersView {
 
     /// Alterna entre los contenedores del proyecto y todos.
     pub(crate) fn toggle_all(&mut self, cx: &mut Context<'_, Self>) {
-        self.show_all = !self.show_all;
-        self.rebuild(cx);
-        cx.notify();
+        self.set_scope(!self.show_all, cx);
     }
 
     /// Sigue al proyecto actual, a `[containers]` y a la visibilidad.
@@ -219,6 +263,7 @@ impl ContainersView {
             self.confirm = None;
             self.menu = None;
             self.compose_file = None;
+            self.filter.reset();
             if !same_engine {
                 self.containers.clear();
                 self.owners.clear();
@@ -252,6 +297,10 @@ impl ContainersView {
     /// (Re)arranca el sondeo: lee ya y luego cada `refresh` (o con espera
     /// creciente si el CLI falla).
     fn start_poll(&mut self, cx: &mut Context<'_, Self>) {
+        #[cfg(feature = "studio")]
+        if self.frozen {
+            return;
+        }
         self.generation = self.generation.wrapping_add(1);
         let Some(engine) = self.engine.clone() else {
             self.poll = None;
@@ -293,8 +342,12 @@ impl ContainersView {
             Ok(containers) => {
                 self.load = Load::Ready;
                 self.backoff = Duration::ZERO;
+                if let Some(engine) = self.engine.clone() {
+                    self.model.update(cx, |model, cx| {
+                        model.attribute_containers(&engine, &containers, cx);
+                    });
+                }
                 self.containers = containers;
-                self.track_owners(cx);
                 self.refresh
             }
             Err(error) => {
@@ -312,42 +365,18 @@ impl ContainersView {
         Some(next)
     }
 
-    /// Poda las asignaciones de contenedores desaparecidos y atribuye los
-    /// nuevos sin Compose al proyecto de la pestaña que lanzó su CLI.
-    fn track_owners(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(engine) = self.engine.clone() else {
-            return;
+    /// ¿Algún contenedor del proyecto actual se ha caído en la última
+    /// lectura? (aviso del raíl; solo se sondea con la sección a la vista).
+    pub(crate) fn has_failing(&self) -> bool {
+        let Some(project) = self.project else {
+            return false;
         };
-        let live: BTreeSet<String> = self
-            .containers
+        self.containers
             .iter()
-            .map(|container| container.id.clone())
-            .collect();
-        let model = self.model.read(cx);
-        let roots = model.container_roots();
-        let unowned: Vec<&Container> = self
-            .containers
-            .iter()
-            .filter(|container| model.container_owner(&container.id).is_none())
-            .filter(|container| {
-                !matches!(
-                    ownership::resolve(container, &roots, None),
-                    Some((_, OwnerSource::Compose))
-                )
+            .zip(&self.owners)
+            .any(|(container, owner)| {
+                owner.is_some_and(|(owner, _)| owner == project) && container.is_failing()
             })
-            .collect();
-        let invocations = model.container_invocations();
-        let found = if unowned.is_empty() || invocations.is_empty() {
-            Vec::new()
-        } else {
-            correlate::attribute(unowned, &invocations)
-        };
-        self.model.update(cx, |model, cx| {
-            model.prune_container_owners(&engine, &live, cx);
-            if !found.is_empty() {
-                model.assign_containers(&found, cx);
-            }
-        });
     }
 
     /// Recalcula pertenencia, filtro y filas.
@@ -363,18 +392,41 @@ impl ContainersView {
             .collect();
         self.shown.clear();
         self.shown_owners.clear();
+        self.scope = Scope {
+            all: self.show_all,
+            own: 0,
+            total: 0,
+        };
+        let query = self.filter.query();
+        let show_stopped = model.config.containers.show_stopped;
         for (container, owner) in self.containers.iter().zip(&self.owners) {
             let owner = owner.map(|(project, _)| project);
-            if self.show_all || (owner.is_some() && owner == self.project) {
+            let project = owner.and_then(|id| model.workspace.project(id));
+            if !matches(
+                container,
+                project.map(|project| project.name.as_str()),
+                query,
+            ) {
+                continue;
+            }
+            let own = owner.is_some() && owner == self.project;
+            if show_stopped || container.state.is_active() {
+                self.scope.total += 1;
+                self.scope.own += usize::from(own);
+            }
+            if self.show_all || own {
                 self.shown.push(container.clone());
                 self.shown_owners.push(owner);
             }
         }
-        self.rows = tree::rows(
-            &self.shown,
-            model.collapsed_stacks(),
-            model.config.containers.show_stopped,
-        );
+        // Filtrando se ve todo desplegado.
+        let none = BTreeSet::new();
+        let collapsed = if query.is_empty() {
+            model.collapsed_stacks()
+        } else {
+            &none
+        };
+        self.rows = tree::rows(&self.shown, collapsed, show_stopped);
         // El cursor sobrevive si su fila sigue visible.
         if let Some(cursor) = &self.cursor
             && !self.rows.iter().any(|row| &row.key(&self.shown) == cursor)
@@ -385,6 +437,10 @@ impl ContainersView {
 
     /// Busca el fichero Compose de la raíz en segundo plano.
     fn detect_compose(&mut self, cx: &mut Context<'_, Self>) {
+        #[cfg(feature = "studio")]
+        if self.frozen {
+            return;
+        }
         let (Some(location), Some(project)) = (self.location.clone(), self.project) else {
             return;
         };
@@ -402,18 +458,6 @@ impl ContainersView {
             .ok();
         })
         .detach();
-    }
-
-    /// `true` si el proyecto tiene stack propio o fichero Compose.
-    fn has_compose(&self) -> bool {
-        self.compose_file.is_some()
-            || self
-                .shown
-                .iter()
-                .zip(&self.shown_owners)
-                .any(|(container, owner)| {
-                    container.compose.is_some() && *owner == self.project && owner.is_some()
-                })
     }
 
     /// Qué representa una fila.
@@ -457,11 +501,15 @@ impl ContainersView {
             (None, _) => 0,
         };
         self.cursor = Some(self.rows[next].key(&self.shown));
-        self.scroll.scroll_to_item(next, ScrollStrategy::Center);
+        self.scroll.scroll_to_item(next);
         cx.notify();
     }
 
     fn set_collapsed(&mut self, stack: &str, collapsed: bool, cx: &mut Context<'_, Self>) {
+        // Filtrando están todos desplegados.
+        if !self.filter.query().is_empty() {
+            return;
+        }
         let stack = stack.to_owned();
         self.model.update(cx, |model, cx| {
             model.set_stack_collapsed(&stack, collapsed, cx)
@@ -538,5 +586,71 @@ impl ContainersView {
         } else {
             cx.emit(ContainersEvent::Dismiss);
         }
+    }
+}
+
+impl FilterHost for ContainersView {
+    const ID: &'static str = "containers";
+    const PLACEHOLDER: &'static str = "Filtrar contenedores…";
+
+    fn filter(&self) -> &ListFilter {
+        &self.filter
+    }
+
+    fn filter_mut(&mut self) -> &mut ListFilter {
+        &mut self.filter
+    }
+
+    fn filter_changed(&mut self, cx: &mut Context<'_, Self>) {
+        self.hovered = None;
+        self.rebuild(cx);
+    }
+
+    fn focus_rows(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.focus_list(window, cx);
+    }
+
+    fn set_scope(&mut self, all: bool, cx: &mut Context<'_, Self>) {
+        self.show_all = all;
+        self.hovered = None;
+        self.rebuild(cx);
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axf_containers::{ComposeInfo, ContainerState, PortBinding};
+
+    #[test]
+    fn the_filter_looks_at_names_image_ports_state_and_project() {
+        let container = Container {
+            id: "id".into(),
+            name: "shop-db-1".into(),
+            image: "postgres:17".into(),
+            state: ContainerState::Paused,
+            exit_code: None,
+            health: None,
+            created: None,
+            ports: vec![PortBinding {
+                host_port: 5433,
+                container_port: 5432,
+                protocol: "tcp".into(),
+                host_ip: String::new(),
+            }],
+            binds: Vec::new(),
+            compose: Some(ComposeInfo {
+                project: "tienda".into(),
+                service: "db".into(),
+                ..ComposeInfo::default()
+            }),
+        };
+        for query in [
+            "", "shop-db", "postgres", "5433", "tienda", "pausa", "atlas",
+        ] {
+            assert!(matches(&container, Some("atlas"), query), "{query}");
+        }
+        assert!(!matches(&container, None, "atlas"));
     }
 }
