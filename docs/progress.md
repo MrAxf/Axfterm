@@ -2,6 +2,8 @@
 
 Lo más reciente arriba.
 
+- 2026-12-22: release 0.17.0: rediseño de la bienvenida.
+
 - 2026-12-22: rediseño de la bienvenida (prototipo en `docs/design/welcome/`).
   Pasa a ser una vista propia con foco (`panes/welcome/`, `WelcomeView`): las
   flechas recorren las tarjetas, Inicio vuelve a la primera, Enter abre y el
